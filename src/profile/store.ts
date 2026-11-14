@@ -1,0 +1,785 @@
+/**
+ * Profiles saved locally (localStorage by default; injectable Storage for tests), with JSON export/import.
+ *
+ * Implementation decisions (where the contract leaves room):
+ * - All profiles live in ONE JSON value under {@link STORAGE_KEY}: `{ version: 1, profiles: [...] }`.
+ *   The whole state is loaded once at construction and cached in memory; every change rewrites the value.
+ * - Corrupt storage (unparsable JSON, wrong shape, or individual unusable entries) never crashes the app:
+ *   the raw value is copied to `STORAGE_KEY + '.corrupt'` and the store starts with whatever could be
+ *   recovered (possibly nothing).
+ * - Missing/invalid fields of stored profiles are filled with defaults on load ("migration"), so older
+ *   saves keep working. Values of the wrong type are replaced by the default rather than rejected.
+ * - When storage is unavailable or throws on read, the store runs purely in memory ({@link persistent} is
+ *   false). A failing write (e.g. quota exceeded) keeps the in-memory state, records `lastSaveError`, and
+ *   is retried on the next change.
+ * - Profiles handed out by list()/get()/update() are snapshots that must be treated as read-only; all
+ *   changes go through update() (whose callback receives a private deep copy). list() returns the same
+ *   array instance until something changes, so it can be used directly as a React external-store snapshot.
+ * - lastProfileId() returns null when the remembered profile no longer exists.
+ * - setMemoryBest keeps the best (highest) level; it never lowers a stored best.
+ * - removeImportedSong also drops the song from the active songs (its progress is kept).
+ * - addToRepertoire keeps the original completedAt when the song is already in the repertoire.
+ * - importProfile requires `id` and `name`; every other field is optional (filled with defaults like an
+ *   older save) but must have the right type when present. Both the export envelope
+ *   `{ app: 'piano-tutor', version: 1, profile }` and a bare profile object are accepted.
+ */
+import type {
+  GuideLevel,
+  LightConfig,
+  PracticeDay,
+  Profile,
+  ProfileSettings,
+  SessionStats,
+  SessionSummary,
+  Song,
+  SongProgress,
+  SongStage,
+} from '../core/types';
+import { MAX_ACTIVE_SONGS } from '../core/types';
+import { DEFAULT_LIGHT_CONFIG } from '../lights/drivers';
+import { applySession, localDate as coachLocalDate, newSongProgress } from '../practice/coach';
+
+export const STORAGE_KEY = 'pianoTutor.profiles.v1';
+export const LAST_PROFILE_KEY = 'pianoTutor.lastProfile';
+export const MAX_SESSIONS_KEPT = 200;
+
+/** Backup key used when the stored profiles could not be read. */
+export const CORRUPT_BACKUP_KEY = STORAGE_KEY + '.corrupt';
+/** Persisted format version. */
+export const STORAGE_VERSION = 1;
+/** Export file header values. */
+export const EXPORT_APP = 'piano-tutor';
+export const EXPORT_VERSION = 1;
+/** Minimum accuracy for the chords of a session to count as "known". */
+export const CHORDS_KNOWN_MIN_ACCURACY = 0.8;
+
+export const DEFAULT_AVATAR = '🎹';
+/** Colours given to new profiles in turn (when no colour is chosen). */
+export const PROFILE_COLORS = ['#4f7cff', '#ff7a59', '#2bb673', '#b45cff', '#ffb020', '#e8467c', '#14a3b8'];
+
+export function defaultSettings(): ProfileSettings {
+  return {
+    lights: { ...DEFAULT_LIGHT_CONFIG },
+    keyboardLowest: 21,
+    keyboardHighest: 108,
+    monitorInput: false,
+    backingVolume: 0.7,
+    defaultGuideLevel: 0,
+    sessionMinutes: 10,
+  };
+}
+
+export interface KVStorage {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}
+
+/** Simple in-memory KVStorage (fallback when localStorage is unavailable; handy in tests). */
+export class MemoryStorage implements KVStorage {
+  private readonly map = new Map<string, string>();
+  getItem(key: string): string | null {
+    return this.map.has(key) ? (this.map.get(key) as string) : null;
+  }
+  setItem(key: string, value: string): void {
+    this.map.set(key, String(value));
+  }
+  removeItem(key: string): void {
+    this.map.delete(key);
+  }
+}
+
+function defaultStorage(): KVStorage | null {
+  try {
+    const ls = (globalThis as { localStorage?: KVStorage }).localStorage;
+    if (!ls) return null;
+    const probe = '__pianoTutor_probe__';
+    ls.setItem(probe, '1');
+    ls.removeItem(probe);
+    return ls;
+  } catch {
+    return null;
+  }
+}
+
+// ─── Small validation helpers ────────────────────────────────────────────────
+
+type Rec = Record<string, unknown>;
+
+function isRecord(x: unknown): x is Rec {
+  return typeof x === 'object' && x !== null && !Array.isArray(x);
+}
+function isFiniteNumber(x: unknown): x is number {
+  return typeof x === 'number' && Number.isFinite(x);
+}
+function isStringArray(x: unknown): x is string[] {
+  return Array.isArray(x) && x.every((s) => typeof s === 'string');
+}
+function str(x: unknown, fallback: string): string {
+  return typeof x === 'string' ? x : fallback;
+}
+function num(x: unknown, fallback: number): number {
+  return isFiniteNumber(x) ? x : fallback;
+}
+function clamp(x: number, lo: number, hi: number): number {
+  return Math.min(hi, Math.max(lo, x));
+}
+function intIn(x: unknown, lo: number, hi: number, fallback: number): number {
+  return isFiniteNumber(x) ? clamp(Math.round(x), lo, hi) : fallback;
+}
+function uniqueStrings(x: unknown): string[] {
+  if (!Array.isArray(x)) return [];
+  const out: string[] = [];
+  for (const s of x) if (typeof s === 'string' && s !== '' && !out.includes(s)) out.push(s);
+  return out;
+}
+function round(x: number, decimals: number): number {
+  const f = 10 ** decimals;
+  return Math.round(x * f) / f;
+}
+function guideLevel(x: unknown, fallback: GuideLevel): GuideLevel {
+  return isFiniteNumber(x) && Number.isInteger(x) && x >= 0 && x <= 4 ? (x as GuideLevel) : fallback;
+}
+const STAGES: readonly SongStage[] = ['chords', 'pattern', 'noLights', 'singer', 'done'];
+function isStage(x: unknown): x is SongStage {
+  return typeof x === 'string' && (STAGES as readonly string[]).includes(x);
+}
+
+function deepClone<T>(x: T): T {
+  if (typeof structuredClone === 'function') return structuredClone(x);
+  return JSON.parse(JSON.stringify(x)) as T;
+}
+
+/** Accuracy of a session's stats in [0, 1] (falls back to hits/total when `accuracy` is not finite). */
+function accuracyOf(stats: SessionStats): number {
+  if (isFiniteNumber(stats.accuracy)) return clamp(stats.accuracy, 0, 1);
+  return stats.stepsTotal > 0 ? clamp(stats.stepsHit / stats.stepsTotal, 0, 1) : 0;
+}
+
+// ─── Normalisation ("migration": fill missing fields with defaults) ──────────
+
+function normalizeLights(x: unknown): LightConfig {
+  const d = DEFAULT_LIGHT_CONFIG;
+  const r = isRecord(x) ? x : {};
+  const lowest = intIn(r.lowest, 0, 127, d.lowest);
+  const highest = intIn(r.highest, 0, 127, d.highest);
+  const out: LightConfig = {
+    enabled: typeof r.enabled === 'boolean' ? r.enabled : d.enabled,
+    channel: intIn(r.channel, 1, 16, d.channel),
+    velocity: intIn(r.velocity, 1, 127, d.velocity),
+    muteChannel: typeof r.muteChannel === 'boolean' ? r.muteChannel : d.muteChannel,
+    lowest: Math.min(lowest, highest),
+    highest: Math.max(lowest, highest),
+    blinkMs: isFiniteNumber(r.blinkMs) && r.blinkMs > 0 ? r.blinkMs : d.blinkMs,
+  };
+  if (typeof r.outputId === 'string') out.outputId = r.outputId;
+  else if (d.outputId !== undefined) out.outputId = d.outputId;
+  return out;
+}
+
+function normalizeSettings(x: unknown): ProfileSettings {
+  const d = defaultSettings();
+  const r = isRecord(x) ? x : {};
+  const lo = intIn(r.keyboardLowest, 0, 127, d.keyboardLowest);
+  const hi = intIn(r.keyboardHighest, 0, 127, d.keyboardHighest);
+  const out: ProfileSettings = {
+    lights: normalizeLights(r.lights),
+    keyboardLowest: Math.min(lo, hi),
+    keyboardHighest: Math.max(lo, hi),
+    monitorInput: typeof r.monitorInput === 'boolean' ? r.monitorInput : d.monitorInput,
+    backingVolume: isFiniteNumber(r.backingVolume) ? clamp(r.backingVolume, 0, 1) : d.backingVolume,
+    defaultGuideLevel: guideLevel(r.defaultGuideLevel, d.defaultGuideLevel),
+    sessionMinutes: isFiniteNumber(r.sessionMinutes) && r.sessionMinutes > 0 ? r.sessionMinutes : d.sessionMinutes,
+  };
+  if (typeof r.midiInputId === 'string') out.midiInputId = r.midiInputId;
+  if (typeof r.midiOutputId === 'string') out.midiOutputId = r.midiOutputId;
+  return out;
+}
+
+function normalizeSongProgress(songId: string, x: unknown, defaultGuide: GuideLevel): SongProgress {
+  const base = newSongProgress(songId, defaultGuide);
+  const r = isRecord(x) ? x : {};
+  const history: SongProgress['transitionHistory'] = {};
+  if (isRecord(r.transitionHistory)) {
+    for (const [key, list] of Object.entries(r.transitionHistory)) {
+      if (!Array.isArray(list)) continue;
+      const entries = list
+        .filter((h): h is Rec => isRecord(h) && typeof h.date === 'string' && isFiniteNumber(h.medianMs))
+        .map((h) => ({ date: h.date as string, medianMs: h.medianMs as number }));
+      if (entries.length > 0) history[key] = entries;
+    }
+  }
+  const out: SongProgress = {
+    songId,
+    stage: isStage(r.stage) ? r.stage : base.stage,
+    bestAccuracy: isFiniteNumber(r.bestAccuracy) ? clamp(r.bestAccuracy, 0, 1) : base.bestAccuracy,
+    bestTempoFactor: isFiniteNumber(r.bestTempoFactor) && r.bestTempoFactor >= 0 ? r.bestTempoFactor : base.bestTempoFactor,
+    tempoFactor: isFiniteNumber(r.tempoFactor) && r.tempoFactor > 0 ? r.tempoFactor : base.tempoFactor,
+    guideLevel: guideLevel(r.guideLevel, base.guideLevel),
+    transitionHistory: history,
+    sessions: isFiniteNumber(r.sessions) && r.sessions >= 0 ? Math.floor(r.sessions) : base.sessions,
+  };
+  if (typeof r.lastPracticed === 'string') out.lastPracticed = r.lastPracticed;
+  if (typeof r.styleId === 'string') out.styleId = r.styleId;
+  return out;
+}
+
+function normalizeStats(x: unknown): SessionStats {
+  const r = isRecord(x) ? x : {};
+  const numbers = (v: unknown): number[] => (Array.isArray(v) ? v.filter(isFiniteNumber) : []);
+  const stepsTotal = Math.max(0, Math.floor(num(r.stepsTotal, 0)));
+  const stepsHit = Math.max(0, Math.floor(num(r.stepsHit, 0)));
+  const transitions = Array.isArray(r.transitions)
+    ? r.transitions
+        .filter((t): t is Rec => isRecord(t) && typeof t.key === 'string')
+        .map((t) => ({ key: t.key as string, gapsMs: numbers(t.gapsMs) }))
+    : [];
+  return {
+    stepsTotal,
+    stepsHit,
+    wrongNotes: Math.max(0, Math.floor(num(r.wrongNotes, 0))),
+    timingErrorsMs: numbers(r.timingErrorsMs),
+    transitions,
+    accuracy: isFiniteNumber(r.accuracy) ? clamp(r.accuracy, 0, 1) : stepsTotal > 0 ? clamp(stepsHit / stepsTotal, 0, 1) : 0,
+    velocityStdDev: Math.max(0, num(r.velocityStdDev, 0)),
+    durationMs: Math.max(0, num(r.durationMs, 0)),
+  };
+}
+
+function normalizeSession(x: unknown): SessionSummary | undefined {
+  if (!isRecord(x) || typeof x.id !== 'string' || typeof x.songId !== 'string') return undefined;
+  const out: SessionSummary = {
+    id: x.id,
+    songId: x.songId,
+    styleId: str(x.styleId, ''),
+    mode: x.mode === 'playalong' ? 'playalong' : 'wait',
+    handsMode: x.handsMode === 'left' || x.handsMode === 'right' ? x.handsMode : 'both',
+    tempoFactor: num(x.tempoFactor, 1),
+    guideLevel: guideLevel(x.guideLevel, 0),
+    startedAt: str(x.startedAt, ''),
+    stats: normalizeStats(x.stats),
+  };
+  if (typeof x.recordingId === 'string') out.recordingId = x.recordingId;
+  return out;
+}
+
+function normalizePracticeLog(x: unknown): PracticeDay[] {
+  if (!Array.isArray(x)) return [];
+  const byDate = new Map<string, PracticeDay>();
+  for (const d of x) {
+    if (!isRecord(d) || typeof d.date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(d.date)) continue;
+    const minutes = Math.max(0, num(d.minutes, 0));
+    const sessions = Math.max(0, Math.floor(num(d.sessions, 0)));
+    const prev = byDate.get(d.date);
+    if (prev) byDate.set(d.date, { date: d.date, minutes: round(prev.minutes + minutes, 1), sessions: prev.sessions + sessions });
+    else byDate.set(d.date, { date: d.date, minutes, sessions });
+  }
+  return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+}
+
+function normalizeSong(x: unknown): Song | undefined {
+  // Imported songs are produced by midi/midiFile; only a light structural check is done here.
+  if (!isRecord(x) || typeof x.id !== 'string' || typeof x.title !== 'string') return undefined;
+  if (!isRecord(x.chart) || !Array.isArray(x.chart.events)) return undefined;
+  return { ...(x as unknown as Song), tags: isStringArray(x.tags) ? x.tags : [] };
+}
+
+function numberRecord(x: unknown, lo: number, hi: number): Record<string, number> {
+  const out: Record<string, number> = {};
+  if (!isRecord(x)) return out;
+  for (const [k, v] of Object.entries(x)) if (isFiniteNumber(v)) out[k] = clamp(v, lo, hi);
+  return out;
+}
+
+/**
+ * Turn any stored/imported value into a complete Profile, filling defaults for missing or invalid fields.
+ * Returns undefined when the value can't be a profile at all (not an object or no usable id).
+ */
+export function normalizeProfile(x: unknown): Profile | undefined {
+  if (!isRecord(x) || typeof x.id !== 'string' || x.id.trim() === '') return undefined;
+  const settings = normalizeSettings(x.settings);
+
+  const repertoire: Profile['repertoire'] = [];
+  if (Array.isArray(x.repertoire)) {
+    for (const r of x.repertoire) {
+      if (!isRecord(r) || typeof r.songId !== 'string' || r.songId === '') continue;
+      if (repertoire.some((e) => e.songId === r.songId)) continue;
+      repertoire.push({ songId: r.songId, completedAt: str(r.completedAt, '') });
+    }
+  }
+
+  const songProgress: Record<string, SongProgress> = {};
+  if (isRecord(x.songProgress)) {
+    for (const [songId, p] of Object.entries(x.songProgress)) {
+      if (!isRecord(p)) continue;
+      songProgress[songId] = normalizeSongProgress(songId, p, settings.defaultGuideLevel);
+    }
+  }
+
+  const sessions = Array.isArray(x.sessions)
+    ? x.sessions.map(normalizeSession).filter((s): s is SessionSummary => s !== undefined).slice(-MAX_SESSIONS_KEPT)
+    : [];
+
+  const importedSongs: Song[] = [];
+  if (Array.isArray(x.importedSongs)) {
+    for (const s of x.importedSongs) {
+      const song = normalizeSong(s);
+      if (song && !importedSongs.some((e) => e.id === song.id)) importedSongs.push(song);
+    }
+  }
+
+  const memoryBest: Record<string, number> = {};
+  if (isRecord(x.memoryBest)) for (const [k, v] of Object.entries(x.memoryBest)) if (isFiniteNumber(v)) memoryBest[k] = v;
+
+  const name = typeof x.name === 'string' && x.name.trim() !== '' ? x.name.trim() : 'Player';
+  return {
+    id: x.id,
+    name,
+    avatar: typeof x.avatar === 'string' && x.avatar !== '' ? x.avatar : DEFAULT_AVATAR,
+    color: typeof x.color === 'string' && x.color !== '' ? x.color : PROFILE_COLORS[0],
+    createdAt: typeof x.createdAt === 'string' && x.createdAt !== '' ? x.createdAt : new Date().toISOString(),
+    settings,
+    activeSongIds: uniqueStrings(x.activeSongIds).slice(0, MAX_ACTIVE_SONGS),
+    repertoire,
+    songProgress,
+    patternMastery: numberRecord(x.patternMastery, 0, 1),
+    chordsKnown: uniqueStrings(x.chordsKnown),
+    pathCompleted: uniqueStrings(x.pathCompleted),
+    colourTechniquesTried: uniqueStrings(x.colourTechniquesTried),
+    practiceLog: normalizePracticeLog(x.practiceLog),
+    sessions,
+    importedSongs,
+    memoryBest,
+  };
+}
+
+/** Strict type checks for an imported profile (throws a friendly Error on the first problem). */
+function validateImported(p: unknown): void {
+  const fail = (msg: string): never => {
+    throw new Error(`Invalid profile file: ${msg}`);
+  };
+  if (!isRecord(p)) fail('the profile is missing.');
+  const r = p as Rec;
+  if (typeof r.id !== 'string' || r.id.trim() === '') fail('"id" must be a non-empty string.');
+  if (typeof r.name !== 'string' || r.name.trim() === '') fail('"name" must be a non-empty string.');
+
+  const optional = (key: string, ok: (v: unknown) => boolean, what: string): void => {
+    if (r[key] !== undefined && !ok(r[key])) fail(`"${key}" must be ${what}.`);
+  };
+  const isRecordOf = (check: (v: unknown) => boolean) => (v: unknown) => isRecord(v) && Object.values(v).every(check);
+  const isArrayOf = (check: (v: unknown) => boolean) => (v: unknown) => Array.isArray(v) && v.every(check);
+
+  optional('avatar', (v) => typeof v === 'string', 'a string');
+  optional('color', (v) => typeof v === 'string', 'a string');
+  optional('createdAt', (v) => typeof v === 'string', 'a date string');
+  optional('settings', isRecord, 'an object');
+  if (isRecord(r.settings) && r.settings.lights !== undefined && !isRecord(r.settings.lights)) {
+    fail('"settings.lights" must be an object.');
+  }
+  optional('activeSongIds', isStringArray, 'a list of song ids');
+  optional('repertoire', isArrayOf((e) => isRecord(e) && typeof e.songId === 'string'), 'a list of { songId, completedAt }');
+  optional('songProgress', isRecordOf(isRecord), 'an object of song progress entries');
+  optional('patternMastery', isRecordOf(isFiniteNumber), 'an object of numbers');
+  optional('chordsKnown', isStringArray, 'a list of chord symbols');
+  optional('pathCompleted', isStringArray, 'a list of step ids');
+  optional('colourTechniquesTried', isStringArray, 'a list of technique ids');
+  optional('practiceLog', isArrayOf((d) => isRecord(d) && typeof d.date === 'string'), 'a list of practice days');
+  optional(
+    'sessions',
+    isArrayOf((s) => isRecord(s) && typeof s.id === 'string' && typeof s.songId === 'string'),
+    'a list of session summaries',
+  );
+  optional(
+    'importedSongs',
+    isArrayOf((s) => normalizeSong(s) !== undefined),
+    'a list of songs (each with id, title and chart)',
+  );
+  optional('memoryBest', isRecordOf(isFiniteNumber), 'an object of numbers');
+}
+
+// ─── The store ───────────────────────────────────────────────────────────────
+
+export class ProfileStore {
+  private storage: KVStorage;
+  private memoryOnly: boolean;
+  private profiles: Profile[] = [];
+  private lastId: string | null = null;
+  private readonly listeners = new Set<() => void>();
+  /** The most recent failed write (null after a successful one). */
+  lastSaveError: Error | null = null;
+  /** True when corrupt data was found on load (a backup was kept under CORRUPT_BACKUP_KEY). */
+  recoveredFromCorruption = false;
+
+  /** storage default: window.localStorage (or an in-memory fallback). */
+  constructor(storage?: KVStorage) {
+    const s = storage ?? defaultStorage();
+    this.memoryOnly = s === null;
+    this.storage = s ?? new MemoryStorage();
+    this.load();
+  }
+
+  /** True while changes actually reach durable storage. */
+  get persistent(): boolean {
+    return !this.memoryOnly && this.lastSaveError === null;
+  }
+
+  /** Re-read storage (e.g. after another tab changed it) and notify subscribers. */
+  reload(): void {
+    this.load();
+    this.notify();
+  }
+
+  list(): Profile[] {
+    return this.profiles;
+  }
+
+  get(id: string): Profile | undefined {
+    return this.profiles.find((p) => p.id === id);
+  }
+
+  create(name: string, avatar?: string, color?: string): Profile {
+    const trimmed = (name ?? '').trim();
+    if (trimmed === '') throw new Error('Please enter a name for the new profile.');
+    const profile = normalizeProfile({
+      id: newId('profile'),
+      name: trimmed,
+      avatar: avatar && avatar.trim() !== '' ? avatar.trim() : DEFAULT_AVATAR,
+      color: color && color.trim() !== '' ? color.trim() : PROFILE_COLORS[this.profiles.length % PROFILE_COLORS.length],
+      createdAt: new Date().toISOString(),
+      settings: defaultSettings(),
+    }) as Profile;
+    this.profiles = [...this.profiles, profile];
+    this.save();
+    this.notify();
+    return profile;
+  }
+
+  /** Immutable update; persists and notifies. Throws if not found. */
+  update(id: string, fn: (p: Profile) => Profile): Profile {
+    const index = this.profiles.findIndex((p) => p.id === id);
+    if (index < 0) throw new Error(`Profile not found: ${id}`);
+    const result = fn(deepClone(this.profiles[index]));
+    if (!isRecord(result)) throw new Error('Profile update must return a profile.');
+    // The id is the identity of the profile; an update can't change it.
+    const next: Profile = result.id === id ? result : { ...result, id };
+    const profiles = [...this.profiles];
+    profiles[index] = next;
+    this.profiles = profiles;
+    this.save();
+    this.notify();
+    return next;
+  }
+
+  remove(id: string): void {
+    if (!this.profiles.some((p) => p.id === id)) return;
+    this.profiles = this.profiles.filter((p) => p.id !== id);
+    this.save();
+    if (this.lastId === id) this.writeLastId(null);
+    this.notify();
+  }
+
+  rename(id: string, name: string): Profile {
+    const trimmed = (name ?? '').trim();
+    if (trimmed === '') throw new Error('A profile needs a name.');
+    return this.update(id, (p) => ({ ...p, name: trimmed }));
+  }
+
+  lastProfileId(): string | null {
+    return this.lastId !== null && this.get(this.lastId) ? this.lastId : null;
+  }
+
+  setLastProfileId(id: string | null): void {
+    if (id === this.lastId) return;
+    this.writeLastId(id);
+    this.notify();
+  }
+
+  subscribe(cb: () => void): () => void {
+    this.listeners.add(cb);
+    return () => {
+      this.listeners.delete(cb);
+    };
+  }
+
+  /** Max 3 active songs; adding a 4th throws an Error with a friendly message. */
+  setActiveSongs(id: string, songIds: string[]): Profile {
+    const unique = uniqueStrings(songIds);
+    if (unique.length > MAX_ACTIVE_SONGS) throw new Error(tooManySongsMessage());
+    return this.update(id, (p) => ({ ...p, activeSongIds: unique }));
+  }
+
+  addActiveSong(id: string, songId: string): Profile {
+    const p = this.require(id);
+    if (p.activeSongIds.includes(songId)) return p;
+    if (p.activeSongIds.length >= MAX_ACTIVE_SONGS) throw new Error(tooManySongsMessage());
+    return this.update(id, (q) => ({ ...q, activeSongIds: [...q.activeSongIds, songId] }));
+  }
+
+  removeActiveSong(id: string, songId: string): Profile {
+    const p = this.require(id);
+    if (!p.activeSongIds.includes(songId)) return p;
+    return this.update(id, (q) => ({ ...q, activeSongIds: q.activeSongIds.filter((s) => s !== songId) }));
+  }
+
+  /** Moves a song from active to repertoire (if active), stamping completedAt. */
+  addToRepertoire(id: string, songId: string, when?: Date): Profile {
+    const completedAt = (when ?? new Date()).toISOString();
+    return this.update(id, (p) => ({
+      ...p,
+      activeSongIds: p.activeSongIds.filter((s) => s !== songId),
+      repertoire: p.repertoire.some((r) => r.songId === songId) ? p.repertoire : [...p.repertoire, { songId, completedAt }],
+    }));
+  }
+
+  /** Adds (or replaces, by id) an imported song. */
+  addImportedSong(id: string, song: Song): Profile {
+    return this.update(id, (p) => {
+      const i = p.importedSongs.findIndex((s) => s.id === song.id);
+      const importedSongs = [...p.importedSongs];
+      if (i >= 0) importedSongs[i] = deepClone(song);
+      else importedSongs.push(deepClone(song));
+      return { ...p, importedSongs };
+    });
+  }
+
+  removeImportedSong(id: string, songId: string): Profile {
+    return this.update(id, (p) => ({
+      ...p,
+      importedSongs: p.importedSongs.filter((s) => s.id !== songId),
+      activeSongIds: p.activeSongIds.filter((s) => s !== songId),
+    }));
+  }
+
+  /**
+   * Record a finished session: append summary (cap MAX_SESSIONS_KEPT), update practiceLog for the local
+   * date (minutes += durationMs/60000 rounded to 0.1, sessions += 1), apply practice/coach.applySession
+   * to songProgress (create via newSongProgress if missing), patternMastery[styleId] = max(old, accuracy
+   * weighted by tempo), and add `chordsPlayed` symbols to chordsKnown if accuracy ≥ 0.8.
+   *
+   * Details: the practice day is the local date of summary.startedAt (today if unparsable). The coach gets
+   * this song's earlier session accuracies for the guide fade. "Accuracy weighted by tempo" =
+   * accuracy × min(1, tempoFactor), rounded to 3 decimals. Sessions without attempted steps
+   * (stepsTotal 0) don't change mastery or chordsKnown.
+   */
+  recordSession(id: string, summary: SessionSummary, chordsPlayed: string[]): Profile {
+    return this.update(id, (p) => {
+      const stats = summary.stats;
+      const attempted = stats.stepsTotal > 0;
+      const acc = accuracyOf(stats);
+
+      const sessions = [...p.sessions, deepClone(summary)].slice(-MAX_SESSIONS_KEPT);
+
+      const started = new Date(summary.startedAt);
+      const date = localDate(Number.isNaN(started.getTime()) ? new Date() : started);
+      const addMinutes = round(Math.max(0, num(stats.durationMs, 0)) / 60000, 1);
+      const practiceLog = [...p.practiceLog];
+      const dayIndex = practiceLog.findIndex((d) => d.date === date);
+      if (dayIndex >= 0) {
+        const d = practiceLog[dayIndex];
+        practiceLog[dayIndex] = { date, minutes: round(d.minutes + addMinutes, 1), sessions: d.sessions + 1 };
+      } else {
+        practiceLog.push({ date, minutes: addMinutes, sessions: 1 });
+        practiceLog.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
+      }
+
+      const previousAccuracies = p.sessions
+        .filter((s) => s.songId === summary.songId && s.stats.stepsTotal > 0)
+        .map((s) => accuracyOf(s.stats));
+      const progress = p.songProgress[summary.songId] ?? newSongProgress(summary.songId, p.settings.defaultGuideLevel);
+      const songProgress = { ...p.songProgress, [summary.songId]: applySession(progress, summary, previousAccuracies) };
+
+      let patternMastery = p.patternMastery;
+      if (attempted && summary.styleId) {
+        const tempo = isFiniteNumber(summary.tempoFactor) ? clamp(summary.tempoFactor, 0, 1) : 0;
+        const weighted = round(acc * tempo, 3);
+        const old = patternMastery[summary.styleId] ?? 0;
+        patternMastery = { ...patternMastery, [summary.styleId]: Math.max(old, weighted) };
+      }
+
+      let chordsKnown = p.chordsKnown;
+      if (attempted && acc >= CHORDS_KNOWN_MIN_ACCURACY - 1e-9) {
+        chordsKnown = [...chordsKnown];
+        for (const c of chordsPlayed) {
+          const sym = typeof c === 'string' ? c.trim() : '';
+          if (sym !== '' && !chordsKnown.includes(sym)) chordsKnown.push(sym);
+        }
+      }
+
+      return { ...p, sessions, practiceLog, songProgress, patternMastery, chordsKnown };
+    });
+  }
+
+  completePathStep(id: string, stepId: string): Profile {
+    const p = this.require(id);
+    if (p.pathCompleted.includes(stepId)) return p;
+    return this.update(id, (q) => ({ ...q, pathCompleted: [...q.pathCompleted, stepId] }));
+  }
+
+  markColourTried(id: string, techniqueId: string): Profile {
+    const p = this.require(id);
+    if (p.colourTechniquesTried.includes(techniqueId)) return p;
+    return this.update(id, (q) => ({ ...q, colourTechniquesTried: [...q.colourTechniquesTried, techniqueId] }));
+  }
+
+  /** Keeps the best level reached in the memory game for a song (never lowers it). */
+  setMemoryBest(id: string, songId: string, level: number): Profile {
+    const p = this.require(id);
+    if (!isFiniteNumber(level)) throw new Error('Memory game level must be a number.');
+    const old = p.memoryBest[songId];
+    if (old !== undefined && old >= level) return p;
+    return this.update(id, (q) => ({ ...q, memoryBest: { ...q.memoryBest, [songId]: level } }));
+  }
+
+  /** Pretty JSON of one profile with a format header { app:'piano-tutor', version:1, profile }. */
+  exportProfile(id: string): string {
+    const profile = this.require(id);
+    return JSON.stringify({ app: EXPORT_APP, version: EXPORT_VERSION, profile }, null, 2);
+  }
+
+  /** Validates and imports; on id clash creates a new id and appends " (imported)" to name. */
+  importProfile(json: string): Profile {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(json);
+    } catch {
+      throw new Error('This file is not valid JSON, so it cannot be a Piano Tutor profile.');
+    }
+    if (!isRecord(parsed)) throw new Error('This file is not a Piano Tutor profile.');
+
+    let raw: unknown;
+    if ('app' in parsed || 'profile' in parsed) {
+      if (parsed.app !== EXPORT_APP) throw new Error('This file is not a Piano Tutor profile.');
+      if (parsed.version !== undefined && (!isFiniteNumber(parsed.version) || parsed.version > EXPORT_VERSION)) {
+        throw new Error('This profile was saved by a newer version of Piano Tutor. Please update the app first.');
+      }
+      raw = parsed.profile;
+    } else {
+      raw = parsed;
+    }
+    validateImported(raw);
+    let profile = normalizeProfile(raw);
+    if (!profile) throw new Error('Invalid profile file: "id" must be a non-empty string.');
+    if (this.get(profile.id)) profile = { ...profile, id: newId('profile'), name: `${profile.name} (imported)` };
+
+    this.profiles = [...this.profiles, profile];
+    this.save();
+    this.notify();
+    return profile;
+  }
+
+  // ─── internals ───
+
+  private require(id: string): Profile {
+    const p = this.get(id);
+    if (!p) throw new Error(`Profile not found: ${id}`);
+    return p;
+  }
+
+  private notify(): void {
+    for (const cb of [...this.listeners]) {
+      try {
+        cb();
+      } catch (err) {
+        console.error('ProfileStore listener failed', err);
+      }
+    }
+  }
+
+  private read(key: string): string | null {
+    try {
+      return this.storage.getItem(key);
+    } catch {
+      // Storage refuses reads (e.g. blocked site data): run in memory from now on.
+      this.memoryOnly = true;
+      this.storage = new MemoryStorage();
+      return null;
+    }
+  }
+
+  private write(key: string, value: string | null): boolean {
+    try {
+      if (value === null) this.storage.removeItem(key);
+      else this.storage.setItem(key, value);
+      // Only a successful write of the profiles themselves clears a pending save error.
+      if (key === STORAGE_KEY) this.lastSaveError = null;
+      return true;
+    } catch (err) {
+      this.lastSaveError = err instanceof Error ? err : new Error(String(err));
+      return false;
+    }
+  }
+
+  private load(): void {
+    this.recoveredFromCorruption = false;
+    const raw = this.read(STORAGE_KEY);
+    this.profiles = raw === null ? [] : this.parseStored(raw);
+    const last = this.read(LAST_PROFILE_KEY);
+    this.lastId = last !== null && last !== '' ? last : null;
+  }
+
+  private parseStored(raw: string): Profile[] {
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(raw);
+    } catch {
+      this.backupCorrupt(raw);
+      return [];
+    }
+    // `{ version, profiles }` is the format; a bare array is accepted too.
+    const list = Array.isArray(parsed) ? parsed : isRecord(parsed) && Array.isArray(parsed.profiles) ? parsed.profiles : null;
+    if (list === null) {
+      this.backupCorrupt(raw);
+      return [];
+    }
+    const out: Profile[] = [];
+    let dropped = false;
+    for (const entry of list) {
+      const p = normalizeProfile(entry);
+      if (!p || out.some((q) => q.id === p.id)) {
+        dropped = true;
+        continue;
+      }
+      out.push(p);
+    }
+    if (dropped) this.backupCorrupt(raw);
+    return out;
+  }
+
+  private backupCorrupt(raw: string): void {
+    this.recoveredFromCorruption = true;
+    this.write(CORRUPT_BACKUP_KEY, raw);
+  }
+
+  private save(): void {
+    this.write(STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION, profiles: this.profiles }));
+  }
+
+  private writeLastId(id: string | null): void {
+    this.lastId = id;
+    this.write(LAST_PROFILE_KEY, id);
+  }
+}
+
+function tooManySongsMessage(): string {
+  return (
+    `You can have up to ${MAX_ACTIVE_SONGS} active songs at a time (a stretch, a comfort and a fun one). ` +
+    'Finish one or set one aside first.'
+  );
+}
+
+/** Create a unique id (crypto.randomUUID when available). */
+export function newId(prefix?: string): string {
+  let core: string;
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
+  if (c && typeof c.randomUUID === 'function') {
+    core = c.randomUUID();
+  } else {
+    core = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 10)}`;
+  }
+  return prefix ? `${prefix}-${core}` : core;
+}
+
+/** Local date YYYY-MM-DD. */
+export function localDate(d: Date): string {
+  return coachLocalDate(d);
+}

@@ -1,0 +1,482 @@
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { arrange } from '../core/patterns';
+import { chartFromSymbols } from '../core/theory';
+import type { NoteEvent, Recording, Step } from '../core/types';
+import { AudioEngine, MAX_VOICES, type BackingOptions, type DrumKind } from './audioEngine';
+
+const arrangement = arrange(chartFromSymbols(['C', 'G', 'Am', 'F'], { key: 'C' }), 'pulse');
+const PARTS = { drums: true, bass: true, accompaniment: true, guide: true, click: true };
+
+const phrase: NoteEvent[] = [
+  { midi: 60, startBeat: 0, beats: 1, hand: 'R', velocity: 80 },
+  { midi: 64, startBeat: 1, beats: 1, hand: 'R', velocity: 80 },
+  { midi: 67, startBeat: 2, beats: 2, hand: 'R', velocity: 80 },
+];
+const step: Step = arrangement.steps[0];
+const recording: Recording = {
+  id: 'r',
+  profileId: 'p',
+  songId: 's',
+  createdAt: '2026-01-01T00:00:00Z',
+  bpm: 90,
+  notes: [
+    { midi: 60, velocity: 70, startMs: 1000, durMs: 400 },
+    { midi: 64, velocity: 70, startMs: 1500, durMs: 500 },
+  ],
+};
+
+function backingOpts(over: Partial<BackingOptions> = {}): BackingOptions {
+  return { arrangement, bpm: 120, hands: 'left', parts: PARTS, styleId: 'pulse', loop: true, ...over };
+}
+
+const FAKE_TIMERS = { toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] as const };
+
+describe('AudioEngine without AudioContext (node): silent no-op', () => {
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: [...FAKE_TIMERS.toFake] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('constructs and reports unavailable', () => {
+    expect(typeof (globalThis as { AudioContext?: unknown }).AudioContext).toBe('undefined');
+    const e = new AudioEngine();
+    expect(e.isAvailable()).toBe(false);
+    expect(e.now()).toBe(0);
+    expect(e.activeVoices()).toBe(0);
+  });
+
+  it('every method is callable without throwing', async () => {
+    const e = new AudioEngine();
+    await expect(e.resume()).resolves.toBeUndefined();
+    expect(() => {
+      e.setMasterVolume(0.5);
+      e.setMasterVolume(Number.NaN);
+      e.setBackingVolume(0.3);
+      e.playNote(60, 100, 1);
+      e.playNote(60, 100, 1, { when: 2, instrument: 'bass' });
+      e.playNote(48, 100, 1, { instrument: 'pad' });
+      e.noteOn(60, 90);
+      e.noteOn(60, 0);
+      e.noteOff(60);
+      e.noteOff(61);
+      for (const k of ['kick', 'snare', 'hat', 'rim', 'click', 'clickAccent'] as DrumKind[]) e.playDrum(k);
+      e.playDrum('kick', 1, 50);
+      e.playStepAccompaniment(step, 'left', 90, 'pulse');
+      e.playStepAccompaniment(step, 'both', 90, 'reference');
+      e.celebrate();
+      e.playPad([0, 4, 7], 2);
+      e.playPad([], 2);
+      e.stopAll();
+    }).not.toThrow();
+    expect(e.audioTimeToPerfMs(1.5)).toBe(1500);
+  });
+
+  it('playNotes resolves after the phrase duration (not before)', async () => {
+    const e = new AudioEngine();
+    let done = false;
+    const p = e.playNotes(phrase, 120).then(() => {
+      done = true;
+    });
+    // 4 beats at 120 bpm = 2 s (+ small lead).
+    await vi.advanceTimersByTimeAsync(1900);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(done).toBe(true);
+    await p;
+  });
+
+  it('playNotes([]) resolves immediately; bad bpm does not hang', async () => {
+    const e = new AudioEngine();
+    await expect(e.playNotes([], 120)).resolves.toBeUndefined();
+    const p = e.playNotes(phrase, 0);
+    await vi.advanceTimersByTimeAsync(4000);
+    await expect(p).resolves.toBeUndefined();
+  });
+
+  it('playRecording resolves after the recording; stopAll resolves pending promises early', async () => {
+    const e = new AudioEngine();
+    let done = false;
+    const p = e.playRecording(recording).then(() => {
+      done = true;
+    });
+    await vi.advanceTimersByTimeAsync(900);
+    expect(done).toBe(false);
+    await vi.advanceTimersByTimeAsync(200);
+    expect(done).toBe(true);
+    await p;
+
+    let early = false;
+    const q = e.playNotes(phrase, 30).then(() => {
+      early = true;
+    });
+    e.stopAll();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(early).toBe(true);
+    await q;
+    await expect(e.playRecording({ ...recording, notes: [] })).resolves.toBeUndefined();
+  });
+
+  it('startBacking runs on the performance clock: count-in, beats, position and perf mapping', () => {
+    const e = new AudioEngine();
+    const beats: number[] = [];
+    const t0 = performance.now();
+    const h = e.startBacking(backingOpts({ onBeat: (b) => beats.push(b) }));
+    expect(h.currentBeat()).toBe(-4);
+    vi.advanceTimersByTime(100);
+    expect(h.currentBeat()).toBeCloseTo(-4, 6);
+    expect(h.beatToPerfMs(0)).toBeCloseTo(t0 + 100 + 2000, 3);
+    expect(h.beatToPerfMs(1) - h.beatToPerfMs(0)).toBeCloseTo(500, 6);
+    vi.advanceTimersByTime(3000);
+    expect(h.currentBeat()).toBeCloseTo(2, 6);
+    expect(beats).toEqual([-4, -3, -2, -1, 0, 1, 2]);
+    h.setBpm(60);
+    const pos = h.currentBeat();
+    expect(pos).toBeCloseTo(2, 6);
+    vi.advanceTimersByTime(1000);
+    expect(h.currentBeat() - pos).toBeGreaterThan(1);
+    expect(h.currentBeat() - pos).toBeLessThan(2);
+    h.stop();
+    const frozen = h.currentBeat();
+    vi.advanceTimersByTime(5000);
+    expect(h.currentBeat()).toBe(frozen);
+    expect(() => h.stop()).not.toThrow();
+  });
+
+  it('startBacking without loop calls onEnd; countIn=false starts at beat 0', () => {
+    const e = new AudioEngine();
+    const onEnd = vi.fn();
+    const h = e.startBacking(backingOpts({ loop: false, countIn: false, bpm: 240, onEnd }));
+    expect(h.currentBeat()).toBe(0);
+    vi.advanceTimersByTime(4100);
+    expect(onEnd).toHaveBeenCalledTimes(1);
+    expect(h.currentBeat()).toBe(16);
+  });
+
+  it('stopAll stops running backings', () => {
+    const e = new AudioEngine();
+    const onBeat = vi.fn();
+    const h = e.startBacking(backingOpts({ onBeat }));
+    vi.advanceTimersByTime(1000);
+    e.stopAll();
+    const n = onBeat.mock.calls.length;
+    vi.advanceTimersByTime(5000);
+    expect(onBeat.mock.calls.length).toBe(n);
+    expect(Number.isFinite(h.currentBeat())).toBe(true);
+  });
+
+  it("styleId 'reference' and unknown styles do not throw", () => {
+    const e = new AudioEngine();
+    expect(() => e.startBacking(backingOpts({ styleId: 'reference' })).stop()).not.toThrow();
+    expect(() => e.startBacking(backingOpts({ styleId: 'nope' })).stop()).not.toThrow();
+  });
+});
+
+// ─── A minimal fake Web Audio implementation to exercise the graph code ─────
+
+class FakeParam {
+  value: number;
+  events: string[] = [];
+  constructor(v = 0) {
+    this.value = v;
+  }
+  private check(t: number, ...vals: number[]): void {
+    if (!Number.isFinite(t) || t < 0) throw new RangeError(`bad time ${t}`);
+    for (const v of vals) if (!Number.isFinite(v)) throw new RangeError(`bad value ${v}`);
+  }
+  setValueAtTime(v: number, t: number): this {
+    this.check(t, v);
+    this.events.push('set');
+    return this;
+  }
+  linearRampToValueAtTime(v: number, t: number): this {
+    this.check(t, v);
+    this.events.push('lin');
+    return this;
+  }
+  exponentialRampToValueAtTime(v: number, t: number): this {
+    this.check(t, v);
+    if (v <= 0) throw new RangeError('exp ramp to <= 0');
+    this.events.push('exp');
+    return this;
+  }
+  setTargetAtTime(v: number, t: number, tc: number): this {
+    this.check(t, v, tc);
+    if (tc <= 0) throw new RangeError('time constant <= 0');
+    this.events.push('target');
+    return this;
+  }
+  cancelScheduledValues(t: number): this {
+    this.check(t);
+    this.events.push('cancel');
+    return this;
+  }
+  cancelAndHoldAtTime(t: number): this {
+    this.check(t);
+    this.events.push('hold');
+    return this;
+  }
+}
+
+class FakeNode {
+  connections: FakeNode[] = [];
+  constructor(readonly ctx: FakeContext) {
+    ctx.nodes.push(this);
+  }
+  connect<T extends FakeNode>(n: T): T {
+    this.connections.push(n);
+    return n;
+  }
+  disconnect(): void {
+    this.connections = [];
+  }
+}
+
+class FakeGain extends FakeNode {
+  gain = new FakeParam(1);
+}
+class FakeFilter extends FakeNode {
+  type = 'lowpass';
+  frequency = new FakeParam(350);
+  Q = new FakeParam(1);
+}
+class FakeCompressor extends FakeNode {
+  threshold = new FakeParam();
+  knee = new FakeParam();
+  ratio = new FakeParam();
+  attack = new FakeParam();
+  release = new FakeParam();
+}
+class FakeSource extends FakeNode {
+  startedAt: number | null = null;
+  stoppedAt: number | null = null;
+  onended: (() => void) | null = null;
+  start(t = 0): void {
+    if (this.startedAt !== null) throw new Error('InvalidStateError: start twice');
+    if (!Number.isFinite(t) || t < 0) throw new RangeError('bad start');
+    this.startedAt = t;
+  }
+  stop(t = 0): void {
+    if (this.startedAt === null) throw new Error('InvalidStateError: stop before start');
+    if (!Number.isFinite(t) || t < 0) throw new RangeError('bad stop');
+    this.stoppedAt = t;
+  }
+  end(): void {
+    this.onended?.();
+  }
+}
+class FakeOsc extends FakeSource {
+  type = 'sine';
+  frequency = new FakeParam(440);
+  detune = new FakeParam(0);
+}
+class FakeBufferSource extends FakeSource {
+  buffer: unknown = null;
+}
+
+class FakeContext {
+  static instances: FakeContext[] = [];
+  nodes: FakeNode[] = [];
+  currentTime = 0;
+  sampleRate = 8000;
+  state: 'suspended' | 'running' | 'closed' = 'suspended';
+  baseLatency = 0.005;
+  outputLatency = 0.02;
+  destination: FakeNode;
+  constructor() {
+    FakeContext.instances.push(this);
+    this.destination = new FakeNode(this);
+  }
+  resume(): Promise<void> {
+    this.state = 'running';
+    return Promise.resolve();
+  }
+  getOutputTimestamp(): { contextTime: number; performanceTime: number } {
+    return { contextTime: this.currentTime, performanceTime: 5000 + this.currentTime * 1000 };
+  }
+  createGain(): FakeGain {
+    return new FakeGain(this);
+  }
+  createBiquadFilter(): FakeFilter {
+    return new FakeFilter(this);
+  }
+  createDynamicsCompressor(): FakeCompressor {
+    return new FakeCompressor(this);
+  }
+  createOscillator(): FakeOsc {
+    return new FakeOsc(this);
+  }
+  createBufferSource(): FakeBufferSource {
+    return new FakeBufferSource(this);
+  }
+  createBuffer(_ch: number, len: number, _sr: number): { getChannelData(i: number): Float32Array } {
+    const data = new Float32Array(len);
+    return { getChannelData: () => data };
+  }
+  sources(): FakeSource[] {
+    return this.nodes.filter((n): n is FakeSource => n instanceof FakeSource);
+  }
+}
+
+describe('AudioEngine with a (fake) AudioContext', () => {
+  beforeEach(() => {
+    FakeContext.instances = [];
+    vi.stubGlobal('AudioContext', FakeContext);
+    vi.useFakeTimers({ toFake: [...FAKE_TIMERS.toFake] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  const ctxOf = (): FakeContext => FakeContext.instances[0];
+
+  it('creates the context lazily and resumes it', async () => {
+    const e = new AudioEngine();
+    expect(e.isAvailable()).toBe(true);
+    expect(FakeContext.instances).toHaveLength(0);
+    await e.resume();
+    expect(FakeContext.instances).toHaveLength(1);
+    expect(ctxOf().state).toBe('running');
+    await e.resume();
+    expect(FakeContext.instances).toHaveLength(1);
+  });
+
+  it('plays every instrument and drum without errors (each becomes a voice)', () => {
+    const e = new AudioEngine();
+    e.playNote(60, 100, 1);
+    e.playNote(36, 100, 1, { instrument: 'bass' });
+    e.playNote(48, 80, 2, { instrument: 'pad', when: 0.5 });
+    expect(e.activeVoices()).toBe(3);
+    for (const k of ['kick', 'snare', 'hat', 'rim', 'click', 'clickAccent'] as DrumKind[]) e.playDrum(k, 0.1, 100);
+    expect(e.activeVoices()).toBe(9);
+    const srcs = ctxOf().sources();
+    expect(srcs.every((s) => s.startedAt !== null && s.stoppedAt !== null && s.stoppedAt > s.startedAt)).toBe(true);
+    // Velocity 0 / non-finite notes are ignored.
+    e.playNote(60, 0, 1);
+    e.playNote(Number.NaN, 100, 1);
+    expect(e.activeVoices()).toBe(9);
+  });
+
+  it('kick sweeps 120 → 45 Hz', () => {
+    const e = new AudioEngine();
+    e.playDrum('kick', 0);
+    const osc = ctxOf().sources().find((s): s is FakeOsc => s instanceof FakeOsc)!;
+    expect(osc.frequency.events).toEqual(['set', 'exp']);
+  });
+
+  it('caps polyphony at MAX_VOICES by stealing the oldest', () => {
+    const e = new AudioEngine();
+    for (let i = 0; i < MAX_VOICES + 10; i++) e.playNote(40 + (i % 40), 90, 3, { when: i * 0.001 });
+    expect(e.activeVoices()).toBe(MAX_VOICES);
+    // The first voices were killed: their sources stop almost immediately.
+    const first = ctxOf().sources()[0];
+    expect(first.stoppedAt).toBeLessThan(0.1);
+  });
+
+  it('ended voices are removed', () => {
+    const e = new AudioEngine();
+    e.playNote(60, 100, 0.2);
+    expect(e.activeVoices()).toBe(1);
+    ctxOf().sources()[0].end();
+    expect(e.activeVoices()).toBe(0);
+  });
+
+  it('noteOn holds until noteOff, which starts the release', () => {
+    const e = new AudioEngine();
+    e.noteOn(60, 100);
+    const ctx = ctxOf();
+    const srcs = ctx.sources();
+    const naturalStop = srcs[0].stoppedAt!;
+    expect(naturalStop).toBeGreaterThan(2);
+    ctx.currentTime = 0.5;
+    e.noteOff(60);
+    expect(srcs[0].stoppedAt!).toBeLessThan(naturalStop);
+    expect(srcs[0].stoppedAt!).toBeGreaterThan(0.5);
+    // Re-triggering the same key releases the old voice.
+    e.noteOn(62, 100);
+    e.noteOn(62, 100);
+    expect(e.activeVoices()).toBe(3);
+  });
+
+  it('master volume is applied to the master gain', () => {
+    const e = new AudioEngine();
+    e.setMasterVolume(0.3);
+    e.playNote(60, 100, 1);
+    const ctx = ctxOf();
+    const master = ctx.nodes.find((n): n is FakeGain => n instanceof FakeGain && n.connections.includes(ctx.destination))!;
+    expect(master.gain.value).toBeCloseTo(0.3);
+    e.setMasterVolume(2);
+    expect(master.gain.events).toContain('target');
+  });
+
+  it('startBacking schedules sounds ahead on the audio clock and stop() silences them', () => {
+    const e = new AudioEngine();
+    const h = e.startBacking(backingOpts());
+    const ctx = ctxOf();
+    expect(ctx.state).toBe('running');
+    const scheduled = ctx.sources().length;
+    expect(scheduled).toBeGreaterThan(0); // count-in click at 0.1 s
+    // Advance the audio clock with the timers.
+    for (let i = 0; i < 40; i++) {
+      ctx.currentTime += 0.025;
+      vi.advanceTimersByTime(25);
+    }
+    expect(ctx.sources().length).toBeGreaterThan(scheduled);
+    expect(h.currentBeat()).toBeCloseTo(-4 + (1 - 0.1) * 2, 6);
+    // getOutputTimestamp mapping: perf = 5000 + t·1000.
+    expect(h.beatToPerfMs(0)).toBeCloseTo(5000 + (0.1 + 2) * 1000, 3);
+    h.stop();
+    // Sounding voices fade within ~30 ms; future ones are stopped at their start (never sound).
+    const live = ctx.sources().filter((s) => (s.stoppedAt ?? 0) > Math.max(ctx.currentTime + 0.05, s.startedAt ?? 0));
+    expect(live).toHaveLength(0);
+  });
+
+  it('playStepAccompaniment plays the other hand plus a groove hit', () => {
+    const e = new AudioEngine();
+    const lh = step.notes.filter((n) => n.hand === 'L').length;
+    e.playStepAccompaniment(step, 'right', 90, 'pulse');
+    expect(e.activeVoices()).toBe(lh + 1);
+    e.stopAll();
+    expect(e.activeVoices()).toBe(0);
+  });
+
+  it('celebrate and playNotes/playRecording create voices; stopAll clears them', async () => {
+    const e = new AudioEngine();
+    e.celebrate();
+    expect(e.activeVoices()).toBeGreaterThan(5);
+    const p = e.playNotes(phrase, 120, { instrument: 'pad' });
+    const r = e.playRecording(recording);
+    e.stopAll();
+    await expect(p).resolves.toBeUndefined();
+    await expect(r).resolves.toBeUndefined();
+    expect(e.activeVoices()).toBe(0);
+  });
+
+  it('playPad voices pitch classes in C3–B3 with the root doubled below, on the pad', () => {
+    const e = new AudioEngine();
+    e.playPad([9, 0, 4, 16], 2); // Am (16 ≡ 4 is deduplicated)
+    expect(e.activeVoices()).toBe(4); // A2 + A3 C3 E3
+    const freqs = ctxOf()
+      .sources()
+      .filter((s): s is FakeOsc => s instanceof FakeOsc && s.type === 'triangle')
+      .map((o) => Math.round(o.frequency.value * 2 * 100) / 100); // pad's triangle is an octave down
+    expect(freqs).toEqual([110, 220, 130.81, 164.81]);
+  });
+
+  it('a throwing AudioContext constructor degrades to no-op', () => {
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        constructor() {
+          throw new Error('blocked');
+        }
+      },
+    );
+    const e = new AudioEngine();
+    expect(() => e.playNote(60, 100, 1)).not.toThrow();
+    expect(e.isAvailable()).toBe(false);
+    expect(e.now()).toBe(0);
+  });
+});

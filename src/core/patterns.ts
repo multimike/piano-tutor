@@ -1,0 +1,750 @@
+/**
+ * Styles (rhythm + texture patterns) and the arrangement engine:
+ *   arrange(chart, styleId) → Arrangement (notes + steps).
+ * Song harmony (chart) and pattern (style) are independent: any chart × any style.
+ *
+ * Internals
+ * - A style is a StyleInfo plus a bar pattern: a list of per-hand "cells"
+ *   { hand, beat, beats, sel, velocity } generated for a given number of beats per bar.
+ *   `beat`/`beats` are on a STRAIGHT grid; offbeat 8ths (x.5) are moved to x + swing when arranging
+ *   (0.5 → straight, 0.66 → swung). Ends are mapped the same way, so swung 8ths last 0.66 / 0.34.
+ * - RH `sel`: 'all' | 'top' | 'bottom' | 'middle' | index (clamped) | 'passing'.
+ *   LH `sel`: 'bass' (root + octave; root only when simplified) | 'root' | 'fifth' | 'octave' |
+ *   'approach'.
+ * - The pattern is laid on the chart's bar grid (bars at multiples of beatsPerBar from beat 0). Each
+ *   chord event takes the cells that START inside it (cells are truncated to the event end), so
+ *   events longer than a bar repeat the bar pattern and shorter ones take part of it. When an event
+ *   starts mid-bar and a hand has no cell starting exactly there, the cell(s) of that hand sounding at
+ *   that moment are re-struck at the chord change, so every chord change is played.
+ * - Voicings come from core/voicing (whole chart voiced with minimal total movement). The RH is kept
+ *   above the LH's highest note of each chord so the hands never need the same key.
+ * - Re-strikes: within one hand, a note always ends (at least 0.05 beat) before the same MIDI note
+ *   starts again; identical notes starting together are merged.
+ * - 'gospel' passing chord: on the last beat of each chord event (when the next chord has a different
+ *   bass), the RH plays a diminished-7th chord built a semitone below the next bass note (from above
+ *   if that would fall below the LH range) and the LH plays that approach note — the classic
+ *   chromatic "passing diminished" that resolves up by step into the next chord (C → C#°7 → Dm).
+ *   The chart is treated as a loop: the last event leads into the first.
+ */
+import type {
+  Arrangement,
+  Chord,
+  ChordChart,
+  ChordEvent,
+  DrumPattern,
+  Hand,
+  HandsMode,
+  Midi,
+  NoteEvent,
+  StyleInfo,
+  Step,
+} from './types';
+import { CHORD_INTERVALS, chordAtBeat, pc } from './theory';
+import { DEFAULT_BASS_LOWEST, DEFAULT_RH_RANGE, bassNotes, voiceChord, voiceSequence } from './voicing';
+
+// ─── Cells ──────────────────────────────────────────────────────────────────
+
+type RhSel = 'all' | 'top' | 'bottom' | 'middle' | 'passing' | number;
+type LhSel = 'bass' | 'root' | 'fifth' | 'octave' | 'approach';
+
+type Cell =
+  | { hand: 'R'; beat: number; beats: number; sel: RhSel; velocity: number }
+  | { hand: 'L'; beat: number; beats: number; sel: LhSel; velocity: number };
+
+interface StyleDef {
+  info: StyleInfo;
+  /** The bar pattern for a bar of `bpb` beats (straight grid). */
+  cells: (bpb: number) => Cell[];
+}
+
+/** Keep cells inside the bar: drop those starting at/after the bar end, clip their length. */
+function fit(bpb: number, cells: Cell[]): Cell[] {
+  const out: Cell[] = [];
+  for (const c of cells) {
+    if (c.beat < 0 || c.beat >= bpb - 1e-9) continue;
+    const beats = Math.min(c.beats, bpb - c.beat);
+    if (beats > 1e-9) out.push({ ...c, beats });
+  }
+  return out;
+}
+
+const R = (beat: number, beats: number, sel: RhSel, velocity: number): Cell => ({ hand: 'R', beat, beats, sel, velocity });
+const L = (beat: number, beats: number, sel: LhSel, velocity: number): Cell => ({ hand: 'L', beat, beats, sel, velocity });
+
+function range(n: number, step = 1): number[] {
+  const out: number[] = [];
+  for (let x = 0; x < n - 1e-9; x += step) out.push(x);
+  return out;
+}
+
+/** Root on 1 and the fifth on 3 (or halfway through other bar lengths). */
+function rootFifth(bpb: number, rootSel: LhSel, vRoot: number, vFifth: number, len = 2): Cell[] {
+  if (bpb < 3) return [L(0, bpb, rootSel, vRoot)];
+  const half = bpb === 3 ? 2 : Math.floor(bpb / 2);
+  return [L(0, Math.min(len, half), rootSel, vRoot), L(half, Math.min(len, bpb - half), 'fifth', vFifth)];
+}
+
+const STRAIGHT_8THS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5];
+
+const DEFS: StyleDef[] = [
+  {
+    info: {
+      id: 'whole',
+      name: 'Whole notes',
+      description: 'Both hands play the chord once per bar and let it ring. The first thing anyone plays.',
+      difficulty: 1,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Change chords with both hands together on beat 1',
+      bpmRange: [60, 100],
+      drums: { kick: [0, 2], snare: [], hat: [0, 1, 2, 3], rim: [1, 3] },
+      singerFriendly: true,
+    },
+    cells: (bpb) => fit(bpb, [L(0, bpb, 'bass', 80), R(0, bpb, 'all', 76)]),
+  },
+  {
+    info: {
+      id: 'half',
+      name: 'Half notes',
+      description: 'The right hand plays the chord twice per bar; the left hand holds a whole note.',
+      difficulty: 1,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Re-strike the chord in a steady half-note rhythm',
+      bpmRange: [60, 110],
+      drums: { kick: [0, 2], snare: [1, 3], hat: [0, 1, 2, 3] },
+      singerFriendly: true,
+    },
+    cells: (bpb) => fit(bpb, [L(0, bpb, 'bass', 80), ...range(bpb, 2).map((b) => R(b, 2, 'all', b === 0 ? 78 : 68))]),
+  },
+  {
+    info: {
+      id: 'pulse',
+      name: 'Ballad pulse',
+      description: 'Right-hand chords on every beat over a held left-hand octave.',
+      difficulty: 2,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Keep a steady beat with your right hand',
+      bpmRange: [60, 120],
+      drums: { kick: [0, 2], snare: [1, 3], hat: STRAIGHT_8THS },
+      singerFriendly: true,
+    },
+    cells: (bpb) =>
+      fit(bpb, [L(0, bpb, 'bass', 80), ...range(bpb).map((b) => R(b, 1, 'all', b === 0 ? 80 : b % 2 === 0 ? 70 : 66))]),
+  },
+  {
+    info: {
+      id: 'broken',
+      name: 'Broken ballad',
+      description: 'The right hand plays the chord one note at a time (1-3-5-3) in 8ths; the left hand plays the root on 1.',
+      difficulty: 2,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Break the chord into single notes (1-3-5-3)',
+      bpmRange: [60, 100],
+      drums: { kick: [0, 2.5], snare: [2], hat: [0, 1, 2, 3] },
+      singerFriendly: true,
+    },
+    cells: (bpb) => {
+      const seq: RhSel[] = ['bottom', 1, 'top', 1];
+      return fit(bpb, [
+        L(0, bpb, 'root', 78),
+        ...range(bpb, 0.5).map((b, i) => R(b, 0.5, seq[i % 4], i === 0 ? 74 : b % 1 === 0 ? 68 : 62)),
+      ]);
+    },
+  },
+  {
+    info: {
+      id: 'pop8',
+      name: 'Pop drive',
+      description: 'Even 8th-note chords in the right hand over left-hand octaves on 1 and 3.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Drive even 8th-note chords over a moving left-hand octave',
+      bpmRange: [90, 140],
+      drums: { kick: [0, 1.5, 2], snare: [1, 3], hat: STRAIGHT_8THS },
+      singerFriendly: false,
+    },
+    cells: (bpb) =>
+      fit(bpb, [
+        ...range(bpb, 2).map((b) => L(b, 2, 'bass', b === 0 ? 88 : 80)),
+        ...range(bpb, 0.5).map((b) => R(b, 0.5, 'all', b === 0 ? 88 : b % 1 === 0 ? 78 : 66)),
+      ]),
+  },
+  {
+    info: {
+      id: 'ballad-push',
+      name: 'Ballad push',
+      description: 'Left-hand octave on 1 and fifth on 3; right-hand quarters with an accented push on the "and" of 4.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: "The push: an accented chord on the 'and' of 4",
+      bpmRange: [60, 100],
+      drums: { kick: [0, 2, 3.5], snare: [1, 3], hat: STRAIGHT_8THS },
+      singerFriendly: true,
+    },
+    cells: (bpb) =>
+      fit(bpb, [
+        ...rootFifth(bpb, 'bass', 82, 72),
+        ...range(bpb - 1).map((b) => R(b, 1, 'all', b === 0 ? 80 : 68)),
+        R(bpb - 0.5, 0.5, 'all', 90),
+      ]),
+  },
+  {
+    info: {
+      id: 'arpeggio',
+      name: 'Flowing arpeggio',
+      description: 'One flowing line across both hands in 8ths: left hand root-5-8, right hand up the chord and back.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Pass a flowing arpeggio from the left hand to the right',
+      bpmRange: [60, 100],
+      drums: { kick: [0], snare: [2], hat: [0, 1, 2, 3] },
+      singerFriendly: true,
+    },
+    cells: (bpb) => {
+      // LH root-5-8, then RH bottom-middle-top-middle-bottom; notes ring to the end of the bar.
+      const seq: Cell[] = [
+        L(0, 0, 'root', 76), L(0, 0, 'fifth', 64), L(0, 0, 'octave', 66),
+        R(0, 0, 'bottom', 66), R(0, 0, 1, 66), R(0, 0, 'top', 72), R(0, 0, 1, 64), R(0, 0, 'bottom', 62),
+      ];
+      return fit(bpb, range(bpb, 0.5).map((b, i) => ({ ...seq[i % seq.length], beat: b, beats: bpb - b })));
+    },
+  },
+  {
+    info: {
+      id: 'waltz',
+      name: 'Waltz',
+      description: 'Three beats per bar: left-hand root on 1, right-hand chords on 2 and 3 ("oom-pah-pah").',
+      difficulty: 2,
+      beatsPerBar: 3,
+      swing: 0.5,
+      newSkill: 'Feel three beats in a bar: oom-pah-pah',
+      bpmRange: [84, 160],
+      drums: { kick: [0], snare: [], hat: [0, 1, 2], rim: [1, 2] },
+      singerFriendly: true,
+    },
+    cells: (bpb) => fit(bpb, [L(0, 1, 'root', 84), ...range(bpb).slice(1).map((b) => R(b, 1, 'all', 64))]),
+  },
+  {
+    info: {
+      id: 'reggae',
+      name: 'Reggae skank',
+      description: 'Short, crisp right-hand chords on beats 2 and 4; left-hand root on 1 and 3.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Short off-beat chords (the skank): let go quickly',
+      bpmRange: [70, 110],
+      drums: { kick: [0, 2], snare: [], hat: STRAIGHT_8THS, rim: [1, 3] },
+      singerFriendly: true,
+    },
+    cells: (bpb) =>
+      fit(bpb, [
+        ...range(bpb, 2).map((b) => L(b, 1.5, 'root', b === 0 ? 84 : 76)),
+        ...range(bpb).filter((b) => b % 2 === 1).map((b) => R(b, 0.35, 'all', 92)),
+      ]),
+  },
+  {
+    info: {
+      id: 'alberti',
+      name: 'Alberti bass',
+      description: 'The right hand plays low-high-middle-high in even 8ths over a left-hand whole note.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Even, light 8ths in the low-high-middle-high Alberti shape',
+      bpmRange: [70, 120],
+      drums: { kick: [0, 2], snare: [], hat: [0, 1, 2, 3] },
+      singerFriendly: false,
+    },
+    cells: (bpb) => {
+      const seq: RhSel[] = ['bottom', 'top', 'middle', 'top'];
+      const vel = [70, 60, 64, 60];
+      return fit(bpb, [
+        L(0, bpb, 'root', 74),
+        ...range(bpb, 0.5).map((b, i) => R(b, 0.5, seq[i % 4], i === 0 ? 76 : vel[i % 4])),
+      ]);
+    },
+  },
+  {
+    info: {
+      id: 'swing',
+      name: 'Swing comping',
+      description: 'Swung 8ths: left-hand root and fifth on 1 and 3, right-hand comping on 2 and the "and" of 3.',
+      difficulty: 4,
+      beatsPerBar: 4,
+      swing: 0.66,
+      newSkill: 'Swing the 8ths and comp off the beat',
+      bpmRange: [90, 180],
+      // Drum offsets are already swung (ride: ding, ding-a, ding, ding-a).
+      drums: { kick: [0, 2], snare: [1, 3], hat: [0, 1, 1.66, 2, 3, 3.66] },
+      singerFriendly: true,
+    },
+    cells: (bpb) => fit(bpb, [...rootFifth(bpb, 'root', 78, 70), R(1, 0.5, 'all', 70), R(bpb - 1.5, 1, 'all', 86)]),
+  },
+  {
+    info: {
+      id: 'bossa',
+      name: 'Bossa nova',
+      description: 'Syncopated right-hand stabs (1, "and" of 2, "and" of 3) over an alternating left-hand root and fifth.',
+      difficulty: 4,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Syncopation: chords between the beats against a steady bass',
+      bpmRange: [110, 150],
+      drums: { kick: [0, 1.5, 2, 3.5], snare: [], hat: STRAIGHT_8THS, rim: [0, 1.5, 3] },
+      singerFriendly: true,
+    },
+    cells: (bpb) =>
+      fit(bpb, [
+        ...rootFifth(bpb, 'root', 78, 70, 1.5),
+        R(0, 1, 'all', 80),
+        R(1.5, 1, 'all', 76),
+        R(2.5, 1.5, 'all', 78),
+      ]),
+  },
+  {
+    info: {
+      id: 'gospel',
+      name: 'Gospel passing chords',
+      description: 'Octave bass and syncopated right-hand chords, with a passing diminished chord on beat 4 leading into the next chord.',
+      difficulty: 5,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Lead into the next chord with a passing diminished chord on beat 4',
+      bpmRange: [60, 100],
+      drums: { kick: [0, 2.5], snare: [1, 3], hat: STRAIGHT_8THS },
+      singerFriendly: false,
+    },
+    cells: (bpb) => {
+      if (bpb === 4) {
+        return [
+          L(0, 2, 'bass', 86), L(2, 1, 'bass', 76), L(3, 1, 'approach', 74),
+          R(0, 1.5, 'all', 82), R(1.5, 1.5, 'all', 80), R(3, 1, 'passing', 72),
+        ];
+      }
+      return fit(bpb, [
+        L(0, bpb - 1, 'bass', 86),
+        L(bpb - 1, 1, 'approach', 74),
+        ...range(bpb - 1).map((b) => R(b, 1, 'all', b === 0 ? 82 : 74)),
+        R(bpb - 1, 1, 'passing', 72),
+      ]);
+    },
+  },
+];
+
+const DEF_BY_ID = new Map<string, StyleDef>(DEFS.map((d) => [d.info.id, d]));
+
+/**
+ * Required styles (ids are part of the contract, the UI and curriculum reference them):
+ *  'whole'        Whole-note chords, both hands (difficulty 1) — the first thing anyone plays
+ *  'half'         Half-note chords, LH whole (1)
+ *  'pulse'        Ballad pulse: RH chords on every beat, LH whole note (2)
+ *  'broken'       Broken ballad: RH chord tones one at a time upward (1-3-5-3 / 8ths), LH root on 1 (2)
+ *  'pop8'         Pop drive: RH even 8th chords, LH octaves on 1 and 3 (3)
+ *  'ballad-push'  LH octave on 1, fifth on 3; RH quarters + push on the "and" of 4 (3)
+ *  'arpeggio'     Flowing arpeggio across both hands (LH root-5-8, RH 3-5-8) in 8ths (3)
+ *  'waltz'        3/4: LH root on 1, RH chords on 2 and 3 (2) — forces beatsPerBar 3 when arranging
+ *  'reggae'       Short RH chords on beats 2 and 4 (offbeat skank), LH root on 1 and 3 (3)
+ *  'alberti'      RH low-high-mid-high in 8ths, LH whole note (3)
+ *  'swing'        Swung 8ths, LH root-fifth on 1/3, RH comping on 2 and "and of 3" (4)
+ *  'bossa'        Syncopated RH stabs (1, and-of-2, and-of-3...), LH root-fifth alternating (4)
+ *  'gospel'       Octave bass, RH chords with passing approach chord on beat 4 (5)
+ * Each style also defines a DrumPattern for the backing track.
+ */
+export const STYLES: StyleInfo[] = DEFS.map((d) => d.info);
+
+/** Recommended learning order of style ids (easy → hard). */
+export const STYLE_LADDER: string[] = [
+  'whole', 'half', 'pulse', 'broken', 'waltz', 'ballad-push', 'pop8',
+  'arpeggio', 'reggae', 'alberti', 'swing', 'bossa', 'gospel',
+];
+
+export function hasStyle(id: string): boolean {
+  return DEF_BY_ID.has(id);
+}
+
+/** Throws for an unknown id (use hasStyle to check first). */
+export function getStyle(id: string): StyleInfo {
+  const d = DEF_BY_ID.get(id);
+  if (!d) throw new Error(`Unknown style: ${id}`);
+  return d.info;
+}
+
+/** The style's drum pattern cut to a bar of `beatsPerBar` beats (hits at/after the bar end dropped). */
+export function drumPatternFor(id: string, beatsPerBar: number): DrumPattern {
+  const d = getStyle(id).drums;
+  const cut = (xs: number[]): number[] => xs.filter((x) => x < beatsPerBar - 1e-9);
+  const out: DrumPattern = { kick: cut(d.kick), snare: cut(d.snare), hat: cut(d.hat) };
+  if (d.rim) out.rim = cut(d.rim);
+  return out;
+}
+
+export interface ArrangeOptions {
+  /** Default: chart key title. */
+  title?: string;
+  /** RH range [lo, hi]. Default [53, 79]. */
+  rhRange?: [Midi, Midi];
+  /** Lowest LH note. Default 33. */
+  lhLowest?: Midi;
+  /** Simplify for beginners: drop to 2-note RH voicings (top two) and single LH notes. */
+  simplify?: boolean;
+  /** Override the style's swing ratio (0.5 straight … ~0.66 swung). */
+  swing?: number;
+}
+
+// ─── Helpers ────────────────────────────────────────────────────────────────
+
+const EPS = 1e-6;
+/** Minimum gap between a note's end and the same note re-starting in the same hand. */
+const RESTRIKE_GAP = 0.05;
+
+/** Move offbeat 8ths (x.5) to x + swing; everything else unchanged. */
+function swingPos(x: number, swing: number): number {
+  const whole = Math.floor(x + 1e-9);
+  return Math.abs(x - whole - 0.5) < 1e-9 ? whole + swing : x;
+}
+
+function fnv1a(s: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h.toString(36);
+}
+
+function chartHash(chart: ChordChart, extra: string): string {
+  const body = JSON.stringify({
+    k: chart.key, m: chart.mode, b: chart.beatsPerBar, t: chart.bpm, n: chart.totalBeats,
+    e: chart.events.map((e) => [e.chord.root, e.chord.quality, e.chord.bass ?? null, e.startBeat, e.beats]),
+  });
+  return fnv1a(body + extra);
+}
+
+/**
+ * Re-time a chart to 3 beats per bar (for 'waltz'). Each bar of `beatsPerBar` beats becomes a bar of
+ * 3; positions inside a bar are scaled by 3/beatsPerBar and snapped to the half beat (falling back to
+ * the exact scaled value if snapping would collide with the previous chord). Chords that would
+ * collapse to nothing are dropped. bpm (the quarter-note pulse) is kept.
+ */
+export function retimeChart(chart: ChordChart, toBeatsPerBar = 3): ChordChart {
+  const from = chart.beatsPerBar;
+  if (from === toBeatsPerBar || !(from > 0)) return { ...chart, events: chart.events.map((e) => ({ ...e, chord: { ...e.chord } })) };
+  const scale = toBeatsPerBar / from;
+  const split = (b: number): { bar: number; within: number } => {
+    const bar = Math.floor(b / from + 1e-9);
+    return { bar, within: Math.max(0, b - bar * from) };
+  };
+  const exact = (b: number): number => {
+    const { bar, within } = split(b);
+    return bar * toBeatsPerBar + within * scale;
+  };
+  const snapped = (b: number): number => {
+    const { bar, within } = split(b);
+    return bar * toBeatsPerBar + Math.round(within * scale * 2) / 2;
+  };
+  const totalBeats = snapped(chart.totalBeats);
+  const starts: { ev: ChordEvent; start: number; end: number }[] = [];
+  let prevStart = -Infinity;
+  for (const ev of chart.events) {
+    let s = snapped(ev.startBeat);
+    if (s <= prevStart + EPS) s = exact(ev.startBeat);
+    if (s <= prevStart + EPS) continue;
+    starts.push({ ev, start: s, end: Math.min(snapped(ev.startBeat + ev.beats), totalBeats) });
+    prevStart = s;
+  }
+  const events: ChordEvent[] = [];
+  starts.forEach((x, i) => {
+    const nextStart = i + 1 < starts.length ? starts[i + 1].start : Infinity;
+    const end = Math.min(x.end, nextStart);
+    if (end - x.start > EPS) events.push({ chord: { ...x.ev.chord }, startBeat: x.start, beats: end - x.start });
+  });
+  const lastEnd = events.length ? events[events.length - 1].startBeat + events[events.length - 1].beats : 0;
+  return { ...chart, beatsPerBar: toBeatsPerBar, events, totalBeats: Math.max(totalBeats, lastEnd) };
+}
+
+/** The chord's fifth (perfect, diminished or augmented) placed above `root` within an octave. */
+function fifthAbove(chord: Chord, root: Midi): Midi {
+  const fifthPc = (chord.root + CHORD_INTERVALS[chord.quality][2]) % 12;
+  let d = (fifthPc - pc(root) + 12) % 12;
+  if (d === 0) d = 12;
+  return root + d;
+}
+
+interface EventVoices {
+  rh: Midi[];
+  root: Midi;
+  fifth: Midi;
+  bass: Midi[];
+  /** Gospel approach (only when the next chord has a different bass). */
+  approach?: { note: Midi; rh: Midi[] };
+}
+
+function pickRh(v: Midi[], sel: Exclude<RhSel, 'passing'>): Midi[] {
+  if (v.length === 0) return [];
+  switch (sel) {
+    case 'all':
+      return v;
+    case 'top':
+      return [v[v.length - 1]];
+    case 'bottom':
+      return [v[0]];
+    case 'middle':
+      return [v[Math.floor(v.length / 2)]];
+    default:
+      return [v[Math.max(0, Math.min(v.length - 1, Math.round(sel)))]];
+  }
+}
+
+function lhFor(ev: EventVoices, sel: Exclude<LhSel, 'approach'>): Midi[] {
+  switch (sel) {
+    case 'bass':
+      return ev.bass;
+    case 'root':
+      return [ev.root];
+    case 'fifth':
+      return [ev.fifth];
+    case 'octave':
+      return [ev.root + 12];
+  }
+}
+
+/** Trim same-hand same-note overlaps, merge duplicates, drop empty notes, sort. */
+function cleanNotes(notes: NoteEvent[]): NoteEvent[] {
+  const groups = new Map<string, NoteEvent[]>();
+  for (const n of notes) {
+    if (!(n.beats > EPS) || n.midi < 0 || n.midi > 127) continue;
+    const k = `${n.hand}:${n.midi}`;
+    const g = groups.get(k);
+    if (g) g.push({ ...n });
+    else groups.set(k, [{ ...n }]);
+  }
+  const out: NoteEvent[] = [];
+  for (const g of groups.values()) {
+    g.sort((a, b) => a.startBeat - b.startBeat);
+    const merged: NoteEvent[] = [];
+    for (const n of g) {
+      const last = merged[merged.length - 1];
+      if (last && Math.abs(last.startBeat - n.startBeat) < EPS) {
+        last.beats = Math.max(last.beats, n.beats);
+        last.velocity = Math.max(last.velocity, n.velocity);
+      } else merged.push(n);
+    }
+    for (let i = 0; i + 1 < merged.length; i++) {
+      const a = merged[i];
+      const nextStart = merged[i + 1].startBeat;
+      if (a.startBeat + a.beats > nextStart - RESTRIKE_GAP) {
+        const room = nextStart - a.startBeat;
+        a.beats = Math.max(room - RESTRIKE_GAP, room * 0.5);
+      }
+    }
+    out.push(...merged);
+  }
+  return out.sort(
+    (a, b) => a.startBeat - b.startBeat || (a.hand === b.hand ? 0 : a.hand === 'L' ? -1 : 1) || a.midi - b.midi,
+  );
+}
+
+// ─── Arrange ────────────────────────────────────────────────────────────────
+
+/**
+ * Generate an arrangement: voice-led voicings (core/voicing) placed with the style's rhythm.
+ * Always returns BOTH hands; the practice engine decides which hand the player plays.
+ * Notes must not overlap identical MIDI numbers in the same hand (re-strikes end before the next start).
+ * Steps are built with buildSteps.
+ *
+ * id = `${styleId}-${key}-${hash}` where the hash covers the chart (plus the options, when given,
+ * so a simplified arrangement never shares an id with the full one). 'waltz' on a chart that is
+ * not in 3 re-times it (see retimeChart) and the returned arrangement carries that 3/4 chart.
+ */
+export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions = {}): Arrangement {
+  const def = DEF_BY_ID.get(styleId);
+  if (!def) throw new Error(`Unknown style: ${styleId}`);
+  const style = def.info;
+  const work = style.beatsPerBar === 3 && chart.beatsPerBar !== 3 ? retimeChart(chart, 3) : retimeChart(chart, chart.beatsPerBar);
+  const bpb = work.beatsPerBar > 0 ? work.beatsPerBar : 4;
+  const swing = opts.swing ?? style.swing;
+  const simplify = opts.simplify ?? false;
+  const rhRange = opts.rhRange ?? DEFAULT_RH_RANGE;
+  const lowest = opts.lhLowest ?? DEFAULT_BASS_LOWEST;
+  const cells = def.cells(bpb);
+
+  const events = work.events;
+  const usesLh = new Set<LhSel>(cells.flatMap((c) => (c.hand === 'L' ? [c.sel] : [])));
+  const usesPassing = cells.some((c) => c.hand === 'R' && c.sel === 'passing');
+
+  // LH: roots voice-led (closest octave to the previous bass).
+  const roots: Midi[] = [];
+  let prevRoot: Midi | undefined;
+  for (const ev of events) {
+    const r = bassNotes(ev.chord, { lowest, previous: prevRoot })[0];
+    roots.push(r);
+    prevRoot = r;
+  }
+  const voices: EventVoices[] = events.map((ev, i) => ({
+    rh: [],
+    root: roots[i],
+    fifth: fifthAbove(ev.chord, roots[i]),
+    bass: simplify ? [roots[i]] : [roots[i], roots[i] + 12],
+  }));
+  if (usesPassing && events.length >= 2) {
+    events.forEach((_ev, i) => {
+      const next = (i + 1) % events.length;
+      const nextBass = roots[next];
+      if (pc(nextBass) === pc(roots[i])) return;
+      const note = nextBass - 1 >= lowest ? nextBass - 1 : nextBass + 1;
+      voices[i].approach = { note, rh: [] };
+    });
+  }
+
+  // Highest LH note per event → the RH stays above it.
+  const lhMax = voices.map((v) => {
+    const ns: Midi[] = [];
+    for (const sel of usesLh) {
+      if (sel === 'approach') ns.push(...(v.approach ? [v.approach.note] : v.bass));
+      else ns.push(...lhFor(v, sel));
+    }
+    return ns.length ? Math.max(...ns) : -Infinity;
+  });
+  const floors = lhMax.map((m) => (Number.isFinite(m) ? m + 1 : undefined));
+  const rh = voiceSequence(events.map((e) => e.chord), { range: rhRange, floors });
+  const top2 = (v: Midi[]): Midi[] => (simplify ? v.slice(-2) : v);
+  voices.forEach((v, i) => {
+    v.rh = top2(rh[i]);
+    if (v.approach) {
+      const lo = Math.max(rhRange[0], v.approach.note + 1, floors[i] ?? -Infinity);
+      const passing: Chord = { root: pc(v.approach.note), quality: 'dim7' };
+      v.approach.rh = top2(voiceChord(passing, { previous: rh[i], range: [lo, rhRange[1]], size: rh[i].length }));
+    }
+  });
+
+  const notes: NoteEvent[] = [];
+  const total = work.totalBeats;
+  events.forEach((ev, i) => {
+    const s = ev.startBeat;
+    const e = Math.min(ev.startBeat + ev.beats, total > 0 ? total : Infinity);
+    if (!(e - s > EPS)) return;
+    const v = voices[i];
+    const emit = (cell: Cell, start: number, end: number): void => {
+      const inLastBeat = start >= e - 1 - EPS;
+      let midis: Midi[];
+      if (cell.hand === 'R') {
+        midis = cell.sel === 'passing' ? (v.approach && inLastBeat ? v.approach.rh : v.rh) : pickRh(v.rh, cell.sel);
+      } else if (cell.sel === 'approach') {
+        midis = v.approach && inLastBeat ? [v.approach.note] : v.bass;
+      } else {
+        midis = lhFor(v, cell.sel);
+      }
+      const velocity = Math.max(1, Math.min(127, Math.round(cell.velocity)));
+      for (const midi of midis) notes.push({ midi, startBeat: start, beats: end - start, hand: cell.hand, velocity });
+    };
+    const firstBar = Math.floor(s / bpb + 1e-9);
+    const lastBar = Math.ceil(e / bpb - 1e-9) - 1;
+    for (let bar = firstBar; bar <= lastBar; bar++) {
+      const barStart = bar * bpb;
+      const placed = cells.map((c) => ({
+        cell: c,
+        start: barStart + swingPos(c.beat, swing),
+        end: barStart + swingPos(c.beat + c.beats, swing),
+      }));
+      for (const p of placed) {
+        if (p.start >= s - EPS && p.start < e - EPS) emit(p.cell, p.start, Math.min(p.end, e));
+      }
+      if (bar === firstBar && s > barStart + EPS) {
+        // Chord change mid-bar: re-strike whatever each hand is sounding at the change.
+        for (const hand of ['L', 'R'] as Hand[]) {
+          const mine = placed.filter((p) => p.cell.hand === hand);
+          if (mine.some((p) => Math.abs(p.start - s) < EPS)) continue;
+          for (const p of mine) {
+            if (p.start < s - EPS && p.end > s + EPS) emit(p.cell, s, Math.min(p.end, e));
+          }
+        }
+      }
+    }
+  });
+
+  const cleaned = cleanNotes(notes);
+  const extra =
+    opts.simplify || opts.rhRange || opts.lhLowest !== undefined || opts.swing !== undefined
+      ? JSON.stringify([simplify, rhRange, lowest, swing])
+      : '';
+  const modeName = chart.mode === 'minor' ? 'minor' : 'major';
+  return {
+    id: `${styleId}-${chart.key}-${chartHash(chart, extra)}`,
+    title: opts.title ?? `${chart.key} ${modeName} · ${style.name}`,
+    chart: work,
+    styleId,
+    level: style.difficulty,
+    notes: cleaned,
+    steps: buildSteps(cleaned, work),
+    totalBeats: work.totalBeats,
+  };
+}
+
+// ─── Steps ──────────────────────────────────────────────────────────────────
+
+/** Index of the chart event for a step at `beat` (a step just before a change counts as the new chord). */
+function eventIndexAt(chart: ChordChart, beat: number, tolerance: number): number {
+  const ahead = chordAtBeat(chart, beat + tolerance);
+  if (ahead) return ahead.index;
+  const at = chordAtBeat(chart, beat);
+  if (at) return at.index;
+  // In a gap / outside: the last event starting before the beat, else the first.
+  let idx = -1;
+  chart.events.forEach((e, i) => {
+    if (e.startBeat <= beat + tolerance) idx = i;
+  });
+  return idx >= 0 ? idx : chart.events.length > 0 ? 0 : -1;
+}
+
+/**
+ * Group notes into steps (notes whose startBeat are within `tolerance` beats share a step).
+ * chordIndex = index of chart event sounding at the step; isChordChange = first step at/after each event start.
+ *
+ * A step's startBeat is its earliest note's start; a note joins the current step when it starts
+ * within `tolerance` (default 0.05 beat) of that. isChordChange is true for the first step and for
+ * every step whose chordIndex differs from the previous step's (so a chord with no notes of its own
+ * cannot steal the flag). Notes within a step are ordered LH first, then by pitch.
+ */
+export function buildSteps(notes: NoteEvent[], chart: ChordChart, tolerance = 0.05): Step[] {
+  const tol = Math.max(0, tolerance);
+  const sorted = [...notes].sort(
+    (a, b) => a.startBeat - b.startBeat || (a.hand === b.hand ? 0 : a.hand === 'L' ? -1 : 1) || a.midi - b.midi,
+  );
+  const groups: NoteEvent[][] = [];
+  for (const n of sorted) {
+    const g = groups[groups.length - 1];
+    if (g && n.startBeat - g[0].startBeat <= tol + 1e-9) g.push(n);
+    else groups.push([n]);
+  }
+  const steps: Step[] = [];
+  let prevChord = Number.NaN;
+  groups.forEach((g, index) => {
+    const startBeat = g[0].startBeat;
+    const chordIndex = eventIndexAt(chart, startBeat, tol);
+    const ordered = [...g].sort((a, b) => (a.hand === b.hand ? 0 : a.hand === 'L' ? -1 : 1) || a.midi - b.midi);
+    steps.push({ index, startBeat, notes: ordered, chordIndex, isChordChange: chordIndex !== prevChord });
+    prevChord = chordIndex;
+  });
+  return steps;
+}
+
+/** Notes in a step that the player must play for the given hands mode. */
+export function playerNotes(step: Step, hands: HandsMode): NoteEvent[] {
+  if (hands === 'both') return [...step.notes];
+  const hand: Hand = hands === 'left' ? 'L' : 'R';
+  return step.notes.filter((n) => n.hand === hand);
+}
+
+/** Notes in a step the APP should play (the hand the player is not practising). */
+export function accompanimentNotes(step: Step, hands: HandsMode): NoteEvent[] {
+  if (hands === 'both') return [];
+  const other: Hand = hands === 'left' ? 'R' : 'L';
+  return step.notes.filter((n) => n.hand === other);
+}

@@ -1,0 +1,368 @@
+/**
+ * Light output drivers. The lesson logic produces GuideFrames; drivers turn them into lights.
+ * Single-colour lit keyboards: steady = now, blink = next, quick flash = correction.
+ */
+import type { GuideFrame, LightConfig, Midi } from '../core/types';
+import type { MidiManager } from '../midi/midiIO';
+import { fitFrameToRange } from './guide';
+
+export interface LightDriver {
+  readonly id: string;
+  readonly label: string;
+  render(frame: GuideFrame): void;
+  clear(): void;
+  /** Left-to-right sweep across the range. */
+  celebrate(): void;
+  dispose(): void;
+}
+
+export const DEFAULT_LIGHT_CONFIG: LightConfig = {
+  enabled: false, channel: 1, velocity: 100, muteChannel: true, lowest: 36, highest: 96, blinkMs: 400,
+};
+
+/** How long a correction flash stays lit. */
+export const FLASH_MS = 250;
+/** `colour` lights use this fraction of the configured velocity, `safe` lights this one. */
+export const COLOUR_VELOCITY_FACTOR = 0.5;
+export const SAFE_VELOCITY_FACTOR = 0.25;
+/** Shortest on/off half-period for blinking (protects the MIDI link from floods). */
+export const MIN_BLINK_HALF_MS = 50;
+/** MIDI default channel volume, restored when the driver stops muting a channel. */
+export const DEFAULT_CHANNEL_VOLUME = 100;
+/** Celebration sweep: number of keys lit at once and total sweep duration target. */
+export const CELEBRATE_TRAIL = 4;
+export const CELEBRATE_TARGET_MS = 900;
+
+export interface LightTimers {
+  setTimeout: typeof setTimeout;
+  clearTimeout: typeof clearTimeout;
+}
+type TimerHandle = ReturnType<typeof setTimeout>;
+
+const EMPTY: GuideFrame = { now: [], next: [], colour: [], safe: [], flash: [] };
+
+function clampInt(n: number, lo: number, hi: number, fallback: number): number {
+  if (!Number.isFinite(n)) return fallback;
+  return Math.max(lo, Math.min(hi, Math.round(n)));
+}
+
+/** Sanitise a config (channel 1–16, velocity 1–127, notes 0–127, sane blink). */
+function normalizeConfig(c: LightConfig): LightConfig {
+  const lowest = clampInt(c.lowest, 0, 127, DEFAULT_LIGHT_CONFIG.lowest);
+  const highest = clampInt(c.highest, 0, 127, DEFAULT_LIGHT_CONFIG.highest);
+  const out: LightConfig = {
+    enabled: !!c.enabled,
+    channel: clampInt(c.channel, 1, 16, 1),
+    velocity: clampInt(c.velocity, 1, 127, DEFAULT_LIGHT_CONFIG.velocity),
+    muteChannel: !!c.muteChannel,
+    lowest: Math.min(lowest, highest),
+    highest: Math.max(lowest, highest),
+    blinkMs: Number.isFinite(c.blinkMs) && c.blinkMs > 0 ? Math.max(2 * MIN_BLINK_HALF_MS, c.blinkMs) : DEFAULT_LIGHT_CONFIG.blinkMs,
+  };
+  if (c.outputId !== undefined) out.outputId = c.outputId;
+  return out;
+}
+
+interface Route {
+  channel: number;
+  outputId?: string;
+}
+
+function sameRoute(a: Route | null, b: Route | null): boolean {
+  if (a === null || b === null) return a === b;
+  return a.channel === b.channel && a.outputId === b.outputId;
+}
+
+/**
+ * Generic "lit keys via note-on on a MIDI channel" driver (common on keyboards with key lighting).
+ * - Diffs frames: only sends note-on/off for changes.
+ * - `now` steady; `next` blinks with blinkMs (timer); `flash` lights 250ms; `colour`/`safe` steady at
+ *   lower velocity (if keyboard ignores velocity it just lights).
+ * - Out-of-range notes are octave-shifted into range (fitToRange).
+ * - If muteChannel: sends CC7=0 on the channel once on start.
+ * - clear(): note-off for everything it lit, and CC123 (all notes off) on the channel.
+ * Uses an injectable clock (setTimeout/clearTimeout) for testability.
+ *
+ * Interpretation details:
+ * - `blinkMs` is the full blink period: `next` lights toggle every blinkMs/2, starting "on".
+ *   During the "off" phase a `next` note falls back to a lower layer (colour/safe) if it is in one.
+ * - When a note is in several layers it gets the highest velocity (flash/now/next = velocity,
+ *   colour = 50 %, safe = 25 %). A velocity change on a lit key is sent as a new note-on.
+ * - Flash is edge-triggered: a note starts a 250 ms flash when it newly appears in `frame.flash`
+ *   (re-rendering the same frame does not keep it lit). `frame.celebrate` likewise triggers once.
+ * - Notes that still don't fit the range (range narrower than an octave) are dropped.
+ * - Muting follows the config: CC7=0 when enabled+muteChannel, CC7=100 (MIDI default) is sent
+ *   back when the driver stops muting that channel (config change or dispose).
+ * - A disabled config makes render()/celebrate() no-ops.
+ */
+export class MidiChannelLightDriver implements LightDriver {
+  readonly id = 'midi-channel';
+  readonly label = 'Lit keys (MIDI channel)';
+
+  private readonly midi: Pick<MidiManager, 'send'>;
+  private readonly timers: LightTimers | undefined;
+  private config: LightConfig;
+  private disposed = false;
+
+  /** Last frame as rendered (unfitted, so a range change can refit it). */
+  private frame: GuideFrame = EMPTY;
+  /** What the keyboard currently shows: note → velocity. */
+  private readonly lit = new Map<Midi, number>();
+  private mutedRoute: Route | null = null;
+
+  private blinkOn = true;
+  private blinkTimer: TimerHandle | null = null;
+  private readonly flashing = new Map<Midi, TimerHandle>();
+  private prevFlash = new Set<Midi>();
+  private prevCelebrate = false;
+  private sweepTimer: TimerHandle | null = null;
+  private sweepNotes = new Set<Midi>();
+
+  constructor(midi: Pick<MidiManager, 'send'>, config: LightConfig, timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }) {
+    this.midi = midi;
+    this.timers = timers;
+    this.config = normalizeConfig(config);
+    this.syncMute();
+  }
+
+  updateConfig(config: LightConfig): void {
+    if (this.disposed) return;
+    const old = this.config;
+    const next = normalizeConfig(config);
+    const routeChanged = old.channel !== next.channel || old.outputId !== next.outputId;
+    if (routeChanged || (old.enabled && !next.enabled)) {
+      // Turn off what we lit on the old route before moving.
+      this.offAll(old);
+      this.stopSweep();
+    }
+    const blinkChanged = old.blinkMs !== next.blinkMs;
+    this.config = next;
+    this.syncMute();
+    if (!next.enabled) {
+      this.stopBlink();
+      this.stopFlashes();
+      return;
+    }
+    if (blinkChanged) this.stopBlink();
+    this.updateBlink();
+    this.apply();
+  }
+
+  render(frame: GuideFrame): void {
+    if (this.disposed || !this.config.enabled) return;
+    const { lowest, highest } = this.config;
+    const fitted = fitFrameToRange(frame, lowest, highest);
+
+    const flashNow = new Set(fitted.flash);
+    for (const m of flashNow) if (!this.prevFlash.has(m)) this.startFlash(m);
+    this.prevFlash = flashNow;
+
+    this.frame = frame;
+    this.updateBlink();
+    this.apply();
+
+    const celebrate = frame.celebrate === true;
+    if (celebrate && !this.prevCelebrate) this.celebrate();
+    this.prevCelebrate = celebrate;
+  }
+
+  clear(): void {
+    if (this.disposed) return;
+    this.stopBlink();
+    this.stopFlashes();
+    this.stopSweep();
+    this.frame = EMPTY;
+    this.prevFlash = new Set();
+    this.prevCelebrate = false;
+    this.offAll(this.config);
+  }
+
+  celebrate(): void {
+    if (this.disposed || !this.config.enabled) return;
+    this.stopSweep();
+    const { lowest, highest } = this.config;
+    const count = highest - lowest + 1;
+    const stepMs = clampInt(CELEBRATE_TARGET_MS / count, 8, 30, 15);
+    let head = lowest;
+    const tick = (): void => {
+      this.sweepTimer = null;
+      this.sweepNotes = new Set();
+      for (let m = Math.max(lowest, head - CELEBRATE_TRAIL + 1); m <= Math.min(highest, head); m++) this.sweepNotes.add(m);
+      this.apply();
+      head++;
+      if (head - CELEBRATE_TRAIL + 1 <= highest) {
+        this.sweepTimer = this.schedule(tick, stepMs);
+      } else if (this.sweepNotes.size > 0) {
+        this.sweepTimer = this.schedule(() => {
+          this.sweepTimer = null;
+          this.sweepNotes = new Set();
+          this.apply();
+        }, stepMs);
+      }
+    };
+    tick();
+  }
+
+  dispose(): void {
+    if (this.disposed) return;
+    this.clear();
+    this.disposed = true;
+    this.syncMute();
+  }
+
+  // ─── internals ───────────────────────────────────────────────────────────────
+
+  private schedule(fn: () => void, ms: number): TimerHandle {
+    const st = this.timers?.setTimeout ?? globalThis.setTimeout;
+    return st(fn, ms);
+  }
+
+  private cancel(h: TimerHandle): void {
+    const ct = this.timers?.clearTimeout ?? globalThis.clearTimeout;
+    ct(h);
+  }
+
+  private sendTo(route: Route, bytes: number[]): void {
+    this.midi.send(bytes, route.outputId);
+  }
+
+  /** Make the channel volume match what the config asks for (mute / restore). */
+  private syncMute(): void {
+    const c = this.config;
+    const desired: Route | null =
+      !this.disposed && c.enabled && c.muteChannel ? { channel: c.channel, outputId: c.outputId } : null;
+    if (sameRoute(desired, this.mutedRoute)) return;
+    if (this.mutedRoute) {
+      const r = this.mutedRoute;
+      this.sendTo(r, [0xb0 | (r.channel - 1), 7, DEFAULT_CHANNEL_VOLUME]);
+    }
+    if (desired) this.sendTo(desired, [0xb0 | (desired.channel - 1), 7, 0]);
+    this.mutedRoute = desired;
+  }
+
+  /** Note-off for everything lit + CC123 on the given route. */
+  private offAll(route: LightConfig): void {
+    const ch = route.channel - 1;
+    for (const m of [...this.lit.keys()].sort((a, b) => a - b)) this.sendTo(route, [0x80 | ch, m, 0]);
+    this.lit.clear();
+    this.sendTo(route, [0xb0 | ch, 123, 0]);
+  }
+
+  private startFlash(m: Midi): void {
+    const existing = this.flashing.get(m);
+    if (existing !== undefined) this.cancel(existing);
+    const h = this.schedule(() => {
+      this.flashing.delete(m);
+      this.apply();
+    }, FLASH_MS);
+    this.flashing.set(m, h);
+  }
+
+  private stopFlashes(): void {
+    for (const h of this.flashing.values()) this.cancel(h);
+    this.flashing.clear();
+  }
+
+  private stopSweep(): void {
+    if (this.sweepTimer !== null) this.cancel(this.sweepTimer);
+    this.sweepTimer = null;
+    this.sweepNotes = new Set();
+  }
+
+  private hasNext(): boolean {
+    return this.frame.next.length > 0;
+  }
+
+  /** Start the blink timer when `next` lights exist, stop it when they are gone. */
+  private updateBlink(): void {
+    if (!this.hasNext()) {
+      this.stopBlink();
+      return;
+    }
+    if (this.blinkTimer !== null) return;
+    this.blinkOn = true;
+    const half = Math.max(MIN_BLINK_HALF_MS, this.config.blinkMs / 2);
+    const tick = (): void => {
+      this.blinkTimer = null;
+      if (this.disposed || !this.hasNext()) {
+        this.blinkOn = true;
+        return;
+      }
+      this.blinkOn = !this.blinkOn;
+      this.apply();
+      this.blinkTimer = this.schedule(tick, half);
+    };
+    this.blinkTimer = this.schedule(tick, half);
+  }
+
+  private stopBlink(): void {
+    if (this.blinkTimer !== null) this.cancel(this.blinkTimer);
+    this.blinkTimer = null;
+    this.blinkOn = true;
+  }
+
+  /** What the keyboard should show right now. */
+  private desired(): Map<Midi, number> {
+    const { velocity, lowest, highest } = this.config;
+    const fitted = fitFrameToRange(this.frame, lowest, highest);
+    const d = new Map<Midi, number>();
+    const set = (m: Midi, v: number): void => {
+      if (!Number.isInteger(m) || m < lowest || m > highest) return;
+      const cur = d.get(m);
+      if (cur === undefined || v > cur) d.set(m, v);
+    };
+    const colourVel = Math.max(1, Math.round(velocity * COLOUR_VELOCITY_FACTOR));
+    const safeVel = Math.max(1, Math.round(velocity * SAFE_VELOCITY_FACTOR));
+    for (const m of fitted.safe) set(m, safeVel);
+    for (const m of fitted.colour) set(m, colourVel);
+    if (this.blinkOn) for (const m of fitted.next) set(m, velocity);
+    for (const m of fitted.now) set(m, velocity);
+    for (const m of this.flashing.keys()) set(m, velocity);
+    for (const m of this.sweepNotes) set(m, velocity);
+    return d;
+  }
+
+  /** Diff desired vs lit and send only the changes (offs first, then ons, ascending). */
+  private apply(): void {
+    if (this.disposed || !this.config.enabled) return;
+    const want = this.desired();
+    const ch = this.config.channel - 1;
+    const route: Route = this.config;
+    const offs = [...this.lit.keys()].filter((m) => !want.has(m)).sort((a, b) => a - b);
+    for (const m of offs) {
+      this.sendTo(route, [0x80 | ch, m, 0]);
+      this.lit.delete(m);
+    }
+    const ons = [...want.entries()].filter(([m, v]) => this.lit.get(m) !== v).sort((a, b) => a[0] - b[0]);
+    for (const [m, v] of ons) {
+      this.sendTo(route, [0x90 | ch, m, v]);
+      this.lit.set(m, v);
+    }
+  }
+}
+
+/** Default probe note (middle C) and duration. */
+export const PROBE_NOTE = 60;
+export const PROBE_MS = 600;
+
+/**
+ * Probe helper for the settings wizard: light `note` on `channel` (1–16) for `ms`, then turn it off.
+ * Used to find which channel lights the keys on the user's model.
+ * Invalid channels/notes are ignored. `timers` is injectable for tests.
+ */
+export function probeChannel(
+  midi: Pick<MidiManager, 'send'>,
+  outputId: string,
+  channel: number,
+  note: Midi = PROBE_NOTE,
+  ms: number = PROBE_MS,
+  timers?: LightTimers,
+): void {
+  if (!Number.isInteger(channel) || channel < 1 || channel > 16) return;
+  if (!Number.isInteger(note) || note < 0 || note > 127) return;
+  const ch = channel - 1;
+  const duration = Number.isFinite(ms) && ms > 0 ? ms : PROBE_MS;
+  midi.send([0x90 | ch, note, 127], outputId);
+  const st = timers?.setTimeout ?? globalThis.setTimeout;
+  st(() => midi.send([0x80 | ch, note, 0], outputId), duration);
+}
