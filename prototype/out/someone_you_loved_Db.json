@@ -1,0 +1,4522 @@
+{
+  "title": "Someone You Loved - accompaniment (simplified)",
+  "key": "Db major",
+  "time_signature": "4/4",
+  "bpm": 110,
+  "ticks_per_quarter": 480,
+  "progression": [
+    {
+      "bar": 1,
+      "chord": "Db",
+      "roman": "I",
+      "left_hand": [
+        "Db2",
+        "Db3"
+      ],
+      "right_hand": [
+        "Ab3",
+        "Db4",
+        "F4"
+      ]
+    },
+    {
+      "bar": 2,
+      "chord": "Gb",
+      "roman": "IV",
+      "left_hand": [
+        "Gb1",
+        "Gb2"
+      ],
+      "right_hand": [
+        "Bb3",
+        "Db4",
+        "Gb4"
+      ]
+    },
+    {
+      "bar": 3,
+      "chord": "Ab",
+      "roman": "V",
+      "left_hand": [
+        "Ab1",
+        "Ab2"
+      ],
+      "right_hand": [
+        "Ab3",
+        "C4",
+        "Eb4"
+      ]
+    },
+    {
+      "bar": 4,
+      "chord": "Bbm",
+      "roman": "vi",
+      "left_hand": [
+        "Bb1",
+        "Bb2"
+      ],
+      "right_hand": [
+        "Bb3",
+        "Db4",
+        "F4"
+      ]
+    }
+  ],
+  "form_note": "The 4-bar loop repeats through the song; follow the recording for section lengths.",
+  "levels": {
+    "1": [
+      {
+        "tick": 0,
+        "notes": [
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 1920,
+        "notes": [
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 3840,
+        "notes": [
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 5760,
+        "notes": [
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 7680,
+        "notes": [
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 9600,
+        "notes": [
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 11520,
+        "notes": [
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 13440,
+        "notes": [
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 15360,
+        "notes": [
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 17280,
+        "notes": [
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 19200,
+        "notes": [
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 21120,
+        "notes": [
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 23040,
+        "notes": [
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 24960,
+        "notes": [
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 26880,
+        "notes": [
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 28800,
+        "notes": [
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 1920
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 1920
+          }
+        ]
+      }
+    ],
+    "2": [
+      {
+        "tick": 0,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 480,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 960,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 1440,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 1920,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 2400,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 2880,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 3360,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 3840,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 4320,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 4800,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 5280,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 5760,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 6240,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 6720,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 7200,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 7680,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 8160,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 8640,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 9120,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 9600,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 10080,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 10560,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 11040,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 11520,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 12000,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 12480,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 12960,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 13440,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 13920,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 14400,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 14880,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 15360,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 15840,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 16320,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 16800,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 17280,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 17760,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 18240,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 18720,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 19200,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 19680,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 20160,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 20640,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 21120,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 21600,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 22080,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 22560,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 23040,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 23520,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 24000,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 24480,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 24960,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 25440,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 25920,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 26400,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 26880,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 27360,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 27840,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 28320,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 28800,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 1920
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 1920
+          }
+        ]
+      },
+      {
+        "tick": 29280,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 29760,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      },
+      {
+        "tick": 30240,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 440
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 440
+          }
+        ]
+      }
+    ],
+    "3": [
+      {
+        "tick": 0,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 480,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 960,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 1440,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 1680,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 1920,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 2400,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 2880,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 3360,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 3600,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 3840,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 4320,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 4800,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 39,
+            "name": "Eb2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 5280,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 5520,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 5760,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 6240,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 6720,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 41,
+            "name": "F2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 7200,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 7440,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 7680,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 8160,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 8640,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 9120,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 9360,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 9600,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 10080,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 10560,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 11040,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 11280,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 11520,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 12000,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 12480,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 39,
+            "name": "Eb2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 12960,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 13200,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 13440,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 13920,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 14400,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 41,
+            "name": "F2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 14880,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 15120,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 15360,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 15840,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 16320,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 16800,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 17040,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 17280,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 17760,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 18240,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 18720,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 18960,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 19200,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 19680,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 20160,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 39,
+            "name": "Eb2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 20640,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 20880,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 21120,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 21600,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 22080,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 41,
+            "name": "F2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 22560,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 22800,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 23040,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 23520,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 24000,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 49,
+            "name": "Db3",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 24480,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 24720,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 24960,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 30,
+            "name": "Gb1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 25440,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 25920,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 37,
+            "name": "Db2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 42,
+            "name": "Gb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 26400,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 26640,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 66,
+            "name": "Gb4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 26880,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 32,
+            "name": "Ab1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 27360,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 27840,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 39,
+            "name": "Eb2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 44,
+            "name": "Ab2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 28320,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 28560,
+        "notes": [
+          {
+            "midi": 56,
+            "name": "Ab3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 60,
+            "name": "C4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 63,
+            "name": "Eb4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      },
+      {
+        "tick": 28800,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 34,
+            "name": "Bb1",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 29280,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 29760,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 41,
+            "name": "F2",
+            "hand": "L",
+            "dur": 960
+          },
+          {
+            "midi": 46,
+            "name": "Bb2",
+            "hand": "L",
+            "dur": 960
+          }
+        ]
+      },
+      {
+        "tick": 30240,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 400
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 400
+          }
+        ]
+      },
+      {
+        "tick": 30480,
+        "notes": [
+          {
+            "midi": 58,
+            "name": "Bb3",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 61,
+            "name": "Db4",
+            "hand": "R",
+            "dur": 220
+          },
+          {
+            "midi": 65,
+            "name": "F4",
+            "hand": "R",
+            "dur": 220
+          }
+        ]
+      }
+    ]
+  }
+}
