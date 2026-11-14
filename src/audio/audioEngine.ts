@@ -32,7 +32,7 @@
 import { accompanimentNotes, getStyle } from '../core/patterns';
 import type { Arrangement, HandsMode, NoteEvent, Recording, Step, TrackSound } from '../core/types';
 import { BackingRun, type BackingSink, type ScheduledSound } from './backingScheduler';
-import { buildBackingTimeline, grooveHitAt, resolveDrumStyleId } from './backingTimeline';
+import { buildBackingTimeline, grooveHitAt, resolveDrumStyleId, restGains } from './backingTimeline';
 import { PhraseRun, type PhraseNote } from './phraseScheduler';
 import { safeBpm } from './tempoMap';
 import { drumVoice, instrumentVoice, makeNoiseBuffer, type NoteParams, type SynthKit, type Voice } from './voices';
@@ -49,7 +49,15 @@ export interface BackingOptions {
   bpm: number;
   hands: HandsMode;
   /** Which parts the app plays. `accompaniment` = the hand(s) the player is NOT practising. */
-  parts: { drums: boolean; bass: boolean; accompaniment: boolean; guide: boolean; click: boolean };
+  parts: {
+    drums: boolean;
+    bass: boolean;
+    accompaniment: boolean;
+    guide: boolean;
+    click: boolean;
+    /** The notes an imported part's level leaves out (arrangement.backingNotes). Default on. */
+    rest?: boolean;
+  };
   /** Drum pattern style id (core/patterns getStyle(id).drums); 'reference' falls back to 'pulse'. */
   styleId: string;
   loop: boolean;
@@ -106,6 +114,12 @@ function perfNow(): number {
 }
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
+
+/** Wait mode can pause for a long time on the next step: a note's ring is capped so it doesn't drone. */
+const WAIT_RING_MAX_SEC = 4;
+function ringSec(beats: number, spb: number): number {
+  return Math.min(Math.max(0.1, (Number.isFinite(beats) ? beats : 0) * spb), WAIT_RING_MAX_SEC);
+}
 
 /** navigator.userActivation.isActive, or undefined when the browser doesn't expose it. */
 function userActivationActive(): boolean | undefined {
@@ -175,6 +189,8 @@ export class AudioEngine {
   private readonly pending = new Set<Pending>();
   /** Held chord sounds — playPad and wait-mode accompaniment — so releasePad can fade them on a chord change. */
   private readonly padVoices = new Set<Voice>();
+  /** Wait mode: the current step's backing notes (Step.backing), so the next step drops those not yet sounded. */
+  private readonly stepBacking = new Set<Voice>();
   /** Voices started by playNotes/playRecording (so stopPhrases can silence only those). */
   private readonly phraseVoices = new Set<Voice>();
   /** Running phrase schedulers (playNotes/playRecording). */
@@ -263,26 +279,31 @@ export class AudioEngine {
    * Play a list of notes (beats) at bpm, e.g. memory-game phrases or "listen first". Resolves when done.
    * The phrase starts right away: times are taken relative to the earliest note (a leading rest is
    * not waited out). Resolves early if stopAll() is called.
+   *
+   * `backing`: notes heard softly with them on the same clock (restGains), e.g. the rest of an imported
+   * part that the level leaves out, so a "listen" sounds like the whole song with the learner's part on top.
    */
-  playNotes(notes: NoteEvent[], bpm: number, opts?: { instrument?: Instrument }): Promise<void> {
+  playNotes(notes: NoteEvent[], bpm: number, opts?: { instrument?: Instrument; backing?: NoteEvent[] }): Promise<void> {
     const valid = notes.filter((n) => Number.isFinite(n.startBeat));
     if (valid.length === 0) return Promise.resolve();
+    const quiet = (opts?.backing ?? []).filter((n) => Number.isFinite(n.startBeat));
     const spb = 60 / safeBpm(bpm);
+    const lenOf = (n: NoteEvent): number => Math.max(0, Number.isFinite(n.beats) ? n.beats : 0);
     let start = Infinity;
     let end = -Infinity;
-    for (const n of valid) {
+    for (const n of [...valid, ...quiet]) {
       start = Math.min(start, n.startBeat);
-      end = Math.max(end, n.startBeat + Math.max(0, Number.isFinite(n.beats) ? n.beats : 0));
+      end = Math.max(end, n.startBeat + lenOf(n));
     }
-    this.startPhrase(
-      valid.map((n) => ({
-        offset: (n.startBeat - start) * spb,
-        midi: n.midi,
-        velocity: n.velocity,
-        durSec: Math.max(0.05, (Number.isFinite(n.beats) ? n.beats : 0) * spb),
-      })),
-      opts?.instrument ?? 'piano',
-    );
+    const toPhrase = (n: NoteEvent, gain?: number): PhraseNote & { gain?: number } => ({
+      offset: (n.startBeat - start) * spb,
+      midi: n.midi,
+      velocity: n.velocity,
+      durSec: Math.max(0.05, lenOf(n) * spb),
+      gain,
+    });
+    const gains = restGains(quiet.map((n) => ({ beat: n.startBeat, beats: lenOf(n) })));
+    this.startPhrase([...valid.map((n) => toPhrase(n)), ...quiet.map((n, i) => toPhrase(n, gains[i]))], opts?.instrument ?? 'piano');
     return this.wait(((end - start) * spb + PHRASE_LEAD_SEC) * 1000);
   }
 
@@ -291,21 +312,44 @@ export class AudioEngine {
    * `beatsPerBar` is the bar length of the chart being played (arrangement.chart.beatsPerBar), so the
    * groove hit lands where the play-along backing would put it (e.g. an imported 3/4 piece uses the
    * 'pulse' drums but 3-beat bars). Defaults to the drum style's own bar length.
+   *
+   * An imported part's step also brings `step.backing` (the notes its level leaves out, up to the next
+   * step): each is played (note.startBeat − step.startBeat) beats later at `bpm`, so the left hand
+   * between two of the learner's chords arrives in rhythm, quieter than the learner (restGains). The
+   * last step also carries any intro before the learner's first note, already moved to the next pass
+   * (midiFile assignStepBacking), so it follows at its real distance instead of piling onto step 0. They
+   * are held like the pad (releasePad fades them), and any of them still waiting to sound when the
+   * next step is played are dropped — the learner moved on, and a late note would land in the wrong place.
    */
   playStepAccompaniment(step: Step, hands: HandsMode, bpm: number, styleId: string, beatsPerBar?: number): void {
     const g = this.ensure();
     if (!g || !this.canSound(g)) return;
     const spb = 60 / safeBpm(bpm);
-    const t = g.ctx.currentTime + 0.005;
-    for (const n of accompanimentNotes(step, hands)) {
-      // Wait mode can pause for a long time on the next step: cap the ring so it doesn't drone.
-      const v = this.sound(g, g.backingBus, 'piano', { midi: n.midi, velocity: n.velocity, when: t, durSec: Math.min(Math.max(0.1, n.beats * spb), 4) });
+    const now = g.ctx.currentTime;
+    const t = now + 0.005;
+    for (const v of this.stepBacking) if (v.start > now) v.kill(now);
+    this.stepBacking.clear();
+    const held = (v: Voice | null): Voice | null => {
       // Held like the pad: faded by releasePad() when the learner moves to the next chord.
       if (v) {
         this.padVoices.add(v);
         v.onEnded(() => this.padVoices.delete(v));
       }
+      return v;
+    };
+    for (const n of accompanimentNotes(step, hands)) {
+      held(this.sound(g, g.backingBus, 'piano', { midi: n.midi, velocity: n.velocity, when: t, durSec: ringSec(n.beats, spb) }));
     }
+    const backing = (step.backing ?? []).filter((n) => Number.isFinite(n.startBeat) && Number.isFinite(n.midi));
+    const offsets = backing.map((n) => Math.max(0, n.startBeat - step.startBeat));
+    const gains = restGains(backing.map((n, i) => ({ beat: offsets[i], beats: Number.isFinite(n.beats) ? Math.max(0, n.beats) : 0 })));
+    backing.forEach((n, i) => {
+      const v = held(this.sound(g, g.backingBus, 'piano', { midi: n.midi, velocity: n.velocity, when: t + offsets[i] * spb, durSec: ringSec(n.beats, spb), gain: gains[i] }));
+      if (v) {
+        this.stepBacking.add(v);
+        v.onEnded(() => this.stepBacking.delete(v));
+      }
+    });
     const drumStyle = resolveDrumStyleId(styleId);
     const bpb = beatsPerBar !== undefined && Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : getStyle(drumStyle).beatsPerBar;
     for (const kind of grooveHitAt(drumStyle, step.startBeat, bpb)) {
@@ -348,6 +392,7 @@ export class AudioEngine {
     const tau = Math.max(0.005, fadeSec / 3); // setTargetAtTime: ~95 % gone after 3 τ
     for (const v of this.padVoices) v.release(now, tau);
     this.padVoices.clear();
+    this.stepBacking.clear();
   }
 
   /**
@@ -432,6 +477,7 @@ export class AudioEngine {
     this.live.clear();
     this.phraseVoices.clear();
     this.padVoices.clear();
+    this.stepBacking.clear();
     this.resolvePending();
   }
 
@@ -609,14 +655,15 @@ export class AudioEngine {
   }
 
   /** Schedule a phrase through the lookahead scheduler (silently skipped when nothing can sound). */
-  private startPhrase(notes: PhraseNote[], instrument: Instrument): void {
+  /** `gain` (optional, per note) is passed through: PhraseRun hands the sink the same note objects. */
+  private startPhrase(notes: (PhraseNote & { gain?: number })[], instrument: Instrument): void {
     const g = this.ensure();
     if (!g || !this.canSound(g)) return;
     const run = new PhraseRun(
       {
         clock: () => g.ctx.currentTime,
-        play: (n, when) => {
-          this.phrase(this.sound(g, g.notesBus, instrument, { midi: n.midi, velocity: n.velocity, when, durSec: n.durSec }));
+        play: (n: PhraseNote & { gain?: number }, when) => {
+          this.phrase(this.sound(g, g.notesBus, instrument, { midi: n.midi, velocity: n.velocity, when, durSec: n.durSec, gain: n.gain }));
         },
       },
       notes,

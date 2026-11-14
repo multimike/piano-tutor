@@ -10,7 +10,7 @@ import { describePlayed } from '../../../core/colour';
 import { playerNotes } from '../../../core/patterns';
 import { chartSymbols, chordPitchClasses } from '../../../core/theory';
 import type {
-  Arrangement, GuideFrame, GuideLevel, HandsMode, Midi, PracticeMode, Profile, SessionSummary, SongProgress, Struggle,
+  Arrangement, GuideFrame, GuideLevel, HandsMode, Midi, NoteEvent, PracticeMode, Profile, SessionSummary, SongProgress, Struggle,
 } from '../../../core/types';
 import { keysToPressOnly } from '../../../lights/drivers';
 import { computeGuide } from '../../../lights/guide';
@@ -513,7 +513,8 @@ export function usePracticeSession(songId: string): PracticeSession {
           arrangement: cfg.arrangement,
           bpm,
           hands: cfg.hands,
-          parts: { drums: true, bass: true, accompaniment: cfg.hands !== 'both', guide: cfg.guideLevel <= 1, click: false },
+          // rest = what an imported part's level leaves out (arrangement.backingNotes): heard, never lit or scored.
+          parts: { drums: true, bass: true, accompaniment: cfg.hands !== 'both', guide: cfg.guideLevel <= 1, click: false, rest: true },
           styleId: cfg.styleId,
           tracks: cfg.tracks && cfg.tracks.length > 0 ? cfg.tracks : undefined,
           loop: true,
@@ -541,15 +542,20 @@ export function usePracticeSession(songId: string): PracticeSession {
     if (rtRef.current || listenRef.current) return;
     void unlockAudio();
     const arr = cfg.arrangement;
-    let notes = arr.notes.filter(n => n.startBeat < cfg.loopBeats - 1e-6);
-    if (!notes.length) notes = arr.notes;
+    // The first loop (or the whole part when nothing starts inside it).
+    const loopOnly = arr.notes.some(n => n.startBeat < cfg.loopBeats - 1e-6);
+    const within = (n: NoteEvent) => !loopOnly || n.startBeat < cfg.loopBeats - 1e-6;
+    const notes = arr.notes.filter(within);
     if (!notes.length) return;
+    // What the level leaves out is heard softly with it (never lit): the song sounds whole.
+    const backing = (arr.backingNotes ?? []).filter(within);
     const bpm = safeBpm(arr.chart.bpm * cfg.tempoFactor); // as the audio engine plays it
     const token = Date.now() + Math.random();
-    const startBeat = Math.min(...notes.map(n => n.startBeat));
+    let startBeat = Infinity; // the phrase's clock starts at its earliest note, backing included
+    for (const n of [...notes, ...backing]) startBeat = Math.min(startBeat, n.startBeat);
     listenRef.current = { token, notes, t0: perf() + 50, msPerBeat: 60000 / bpm, startBeat, frame: EMPTY, frameKey: '' };
     setView({ ...IDLE_VIEW, status: 'listening', mode: cfg.mode });
-    void services.audio.playNotes(notes, bpm).then(() => {
+    void services.audio.playNotes(notes, bpm, { backing }).then(() => {
       if (listenRef.current?.token !== token) return;
       listenRef.current = null;
       services.lights?.clear();

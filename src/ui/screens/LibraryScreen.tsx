@@ -1,6 +1,7 @@
 /**
- * Library: built-in songs, the progressions behind them, and the learner's own MIDI imports.
- * Add/remove active songs, jump to practice / memory game / colour lab, import and remove MIDI songs.
+ * Library: built-in songs, the progressions behind them, and the learner's own MIDI imports and
+ * recorded snippets. Add/remove active songs, jump to practice / memory game / colour lab, import a
+ * MIDI file or record a snippet, and remove them again.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { BUILTIN_SONGS, PROGRESSIONS, playableKeys } from '../../core/curriculum';
@@ -8,6 +9,7 @@ import { MAX_ACTIVE_SONGS, type Progression, type Song } from '../../core/types'
 import { useApp, useProfile } from '../AppContext';
 import { EmptyState, Modal, Segmented } from '../components/common';
 import { FilePicker, IMPORT_NOTE, ImportMidiModal, type PickedFile } from './library/ImportMidiModal';
+import { RECORD_BLURB, RECORD_TITLE, RecordSnippetModal } from './library/RecordSnippetModal';
 import { SongCard } from './library/SongCard';
 import { readFileBytes } from './library/libraryUtils';
 import './LibraryScreen.css';
@@ -28,6 +30,7 @@ export function LibraryScreen(): JSX.Element {
   const [tab, setTab] = useState<Tab>('songs');
   const [picked, setPicked] = useState<PickedFile | null>(null);
   const [removing, setRemoving] = useState<Song | null>(null);
+  const [recording, setRecording] = useState(false);
   const pickId = useRef(0);
 
   // Leave the piano dark when we go.
@@ -60,7 +63,9 @@ export function LibraryScreen(): JSX.Element {
     if (!removing) return;
     try {
       services.profiles.removeImportedSong(profile.id, removing.id);
-      toast(`Removed “${removing.title}”. You can import it again any time.`);
+      toast(removing.source === 'recorded'
+        ? `Removed “${removing.title}”. You can record another any time.`
+        : `Removed “${removing.title}”. You can import it again any time.`);
     } catch (err) {
       toast(err instanceof Error ? err.message : 'Could not remove that song right now', 'warn');
     }
@@ -132,18 +137,29 @@ export function LibraryScreen(): JSX.Element {
       {tab === 'imports' && (
         <section className="lib-panel" aria-labelledby="lib-imp-h">
           <h2 id="lib-imp-h" className="lib-panel-title">My imports</h2>
-          <div className="hero lib-import-hero">
-            <div className="lib-import-hero-text">
-              <h3>Import a MIDI file</h3>
-              <p className="small">{IMPORT_NOTE}</p>
+          <div className="lib-import-ways">
+            <div className="hero lib-import-hero">
+              <div className="lib-import-hero-text">
+                <h3>Import a MIDI file</h3>
+                <p className="small">{IMPORT_NOTE}</p>
+              </div>
+              <FilePicker label="Import a MIDI file" onFile={onFile} big />
             </div>
-            <FilePicker label="Import a MIDI file" onFile={onFile} big />
+            <div className="hero lib-import-hero lib-record-hero">
+              <div className="lib-import-hero-text">
+                <h3>{RECORD_TITLE}</h3>
+                <p className="small">{RECORD_BLURB}</p>
+              </div>
+              <button type="button" className="btn btn-primary btn-big lib-record-open" onClick={() => setRecording(true)}>
+                <span aria-hidden="true" className="lib-rec-btn-dot" /> {RECORD_TITLE}
+              </button>
+            </div>
           </div>
           {imports.length === 0 ? (
             <EmptyState
               icon="🎼"
               title="Nothing imported yet"
-              text="Songs you import live here, with the real rhythm and notes — simplified until you're ready for more."
+              text="Songs you import or record live here, with the real rhythm and notes — simplified until you're ready for more."
             />
           ) : (
             <div className="lib-grid">
@@ -163,6 +179,13 @@ export function LibraryScreen(): JSX.Element {
         />
       )}
 
+      {recording && (
+        <RecordSnippetModal
+          onClose={() => setRecording(false)}
+          onSaved={() => { setRecording(false); setTab('imports'); }}
+        />
+      )}
+
       {removing && (
         <Modal
           title={`Remove “${removing.title}”?`}
@@ -174,7 +197,10 @@ export function LibraryScreen(): JSX.Element {
             </div>
           }
         >
-          <p>It leaves your library and your active songs. Your practice history stays, and you can import the file again any time.</p>
+          <p>
+            It leaves your library and your active songs. Your practice history stays, and you can{' '}
+            {removing.source === 'recorded' ? 'record it again' : 'import the file again'} any time.
+          </p>
         </Modal>
       )}
     </div>

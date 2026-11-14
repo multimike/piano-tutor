@@ -12,7 +12,8 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
    in whole notes, then changes ONE thing at a time: new rhythm on known chords, or new chords in a known
    rhythm — never both.
 3. **Recognisable songs.** A song's default arrangement is its own feel; remixes into other styles are
-   opt-in. Imported MIDI/reference parts are simplified by *removing* detail (rhythm + top note first),
+   opt-in. Imported MIDI parts and recorded snippets are simplified by *moving* detail to the app (level 1
+   = the right-hand pattern, the app plays the left hand; level 2 adds the bass; level 3 = the full part),
    never replaced by a generic pattern.
 4. **Measure what accompanists struggle with.** Chord-change gap per transition (e.g. "G→Am 180 ms"),
    steadiness, evenness of touch. Feedback is specific and never shaming.
@@ -40,11 +41,12 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `core/curriculum.ts` | Progressions, built-in songs, learning path |
 | `core/colour.ts` | Colour techniques, chart transformations, played-chord feedback |
 | `midi/midiIO.ts` | Web MIDI in/out, computer-keyboard & on-screen input |
-| `midi/midiFile.ts` | SMF parse/write, import a reference part, reduction levels |
+| `midi/midiFile.ts` | SMF parse/write, import a reference part, the 3-level ladder (`reduceReference`: learner's notes + `backingNotes` / `Step.backing` the app plays) |
+| `midi/snippet.ts` | Recorded snippets: tempo, beat tracking, metre, pickup and quantising of a free take (`analyseSnippet`), then a `'recorded'` Song via the MIDI import pipeline (`snippetToSong`) |
 | `midi/recorder.ts` | Session recording |
 | `lights/guide.ts` | What to light (pure), adaptive fade |
 | `lights/drivers.ts` | Lit-key MIDI driver, channel probe |
-| `audio/audioEngine.ts` | Web Audio synth, drums, backing scheduler |
+| `audio/audioEngine.ts` | Web Audio synth, drums, backing scheduler; plays the rest of an imported part (`backingTimeline` part `'rest'`, wait-mode `step.backing`) |
 | `practice/engine.ts` | Wait / play-along scoring engine (pure, time injected) |
 | `practice/coach.ts` | Adaptive tempo, struggle, stages, overnight effect, switching |
 | `practice/memoryGame.ts` | Memory game generator + state machine |
@@ -61,7 +63,7 @@ Core/practice/profile modules are pure TypeScript with unit tests (Vitest). Only
 - MIDI 60 = C4. Hands: 'L' / 'R'.
 - No `any`. No new runtime dependencies beyond React.
 - No copyrighted melodies, lyrics or signature parts are shipped. Built-in songs are chord charts;
-  real parts come from the user's own MIDI imports.
+  real parts come from the user's own MIDI imports and recorded snippets.
 
 ## UI
 
@@ -80,7 +82,10 @@ Single-page app, no router library: `Screen` union in `ui/services.ts`, state in
 - **Colour lab** — loop the song's chords with backing; technique palette by level; safe/colour notes lit;
   detection names what you played.
 - **Library** — built-in songs and progressions; import MIDI (pick tracks, title, preview levels);
-  add/remove active songs.
+  record a snippet (`library/RecordSnippetModal`: free or with a click, review key / tempo / metre /
+  chords, half/double time, listen back as played or tidied up, save); add/remove active songs.
+  Imports and snippets are practised alike: the level ladder, with the app playing what the level
+  leaves out (heard only — never lit or scored).
 - **Path** — the learning path with completed / next steps.
 - **Settings** — MIDI input/output, keyboard range, lit-keys setup with channel probe wizard, volumes,
   session length, computer-keyboard help.

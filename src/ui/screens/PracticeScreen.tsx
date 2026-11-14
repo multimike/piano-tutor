@@ -19,7 +19,7 @@ import { useHeldNotes, useScreenKeys } from '../hooks';
 import { BandMix, type MixRole } from './practice/BandMix';
 import { Controls } from './practice/Controls';
 import {
-  backingTracksFor, chordLoop, defaultMode, defaultRefLevel, EMPTY, handsLabel, hasTrackRole, isImported, keyboardRange,
+  asRefLevel, backingTracksFor, refLevelLabel, chordLoop, defaultMode, defaultRefLevel, EMPTY, handsLabel, hasTrackRole, isImported, keyboardRange,
   stageGoal, trackMix, type RefLevel,
 } from './practice/helpers';
 import { LiveFeedback } from './practice/LiveFeedback';
@@ -51,10 +51,6 @@ export function PracticeScreen({ songId, styleId, level }: { songId: string; sty
 
 function clampTempo(f: number): number {
   return Math.min(1, Math.max(0.5, Number.isFinite(f) ? f : 0.7));
-}
-
-function asRefLevel(n: number | undefined): RefLevel | undefined {
-  return n === 1 || n === 2 || n === 3 || n === 4 ? n : undefined;
 }
 
 function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: string; levelProp?: number }): JSX.Element {
@@ -237,7 +233,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
             {song.artist && <span className="muted small">{song.artist}</span>}
             <StageBadge stage={progress.stage} />
             <span className="chip">{keyLabel}</span>
-            <span className="chip">{imported ? `Level ${refLevel}` : feelName}</span>
+            <span className="chip">{imported ? `Level ${refLevel} · ${refLevelLabel(refLevel)}` : feelName}</span>
           </div>
         </div>
         {!busy && !result && (

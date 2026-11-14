@@ -4,7 +4,7 @@ Read the module source/JSDoc for details; these are the gotchas.
 
 ## Theory / patterns
 - Inversions are slash chords: identifyChord([64,67,72]) → C/E. Use `chordsEqualIgnoringBass` when only root+quality matter.
-- `getStyle` throws on unknown ids — use `hasStyle(id)`. `'reference'` is not a style: imported songs use `reduceReference(song, level)` (midi/midiFile) instead of `arrange`.
+- `getStyle` throws on unknown ids — use `hasStyle(id)`. `'reference'` is not a style: imported songs and recorded snippets (`isImported`) use `reduceReference(song, level)` (midi/midiFile, levels 1–3; old level 4 → 3 via `asRefLevel`) instead of `arrange`. Its `backingNotes` / `Step.backing` are played by the app, never lit or scored.
 - 'waltz' re-times charts to 3/4: arrangement.chart (not song.chart) is the truth for chordIndex/beats.
 - 'gospel' plays a passing dim7 on the last beat of each chord (RH notes ≠ chart chord on that step).
 - A song's mode comes from song.chart.mode (minor progressions use key 'A'/'D' with mode 'minor').

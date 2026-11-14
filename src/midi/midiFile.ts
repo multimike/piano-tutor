@@ -6,7 +6,7 @@
  */
 import type {
   Arrangement, BackingTrack, Chord, ChordChart, ChordEvent, Hand, KeyName, Midi, Mode, NoteEvent, PitchClass, Song,
-  TrackRole, TrackSound,
+  Step, TrackRole, TrackSound,
 } from '../core/types';
 import { chordsEqual, chordsEqualIgnoringBass, detectKey, identifyChord, keyToPc, noteName, pc, pcToKey } from '../core/theory';
 import { buildSteps } from '../core/patterns';
@@ -1054,12 +1054,14 @@ function extendChart(chart: ChordChart, end: number): ChordChart {
 
 const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
 
-function fmtBeats(b: number): string {
+/** "1-beat", "1.5-beat" (a pickup's length in the notes line). Shared with midi/snippet. */
+export function fmtBeats(b: number): string {
   const r = Math.round(b * 100) / 100;
   return `${r}-beat`;
 }
 
-function slugify(s: string): string {
+/** A short id-safe slug of a title ("Someone You Loved" → "someone-you-loved"). Shared with midi/snippet. */
+export function slugify(s: string, fallback = 'song'): string {
   const slug = s
     .normalize('NFKD')
     .replace(/[̀-ͯ]/g, '')
@@ -1068,11 +1070,11 @@ function slugify(s: string): string {
     .replace(/^-+|-+$/g, '')
     .slice(0, 40)
     .replace(/-+$/g, '');
-  return slug || 'song';
+  return slug || fallback;
 }
 
-/** FNV-1a 32-bit hash as 8 hex chars. */
-function hashBytes(bytes: Uint8Array): string {
+/** FNV-1a 32-bit hash as 8 hex chars (song ids). Shared with midi/snippet. */
+export function hashBytes(bytes: Uint8Array): string {
   let h = 0x811c9dc5;
   for (const b of bytes) {
     h ^= b;
@@ -1201,10 +1203,7 @@ function onsetGroups(notes: NoteEvent[]): NoteEvent[][] {
   return groups;
 }
 
-function topNotes(notes: NoteEvent[]): NoteEvent[] {
-  return onsetGroups(notes).map((g) => g.reduce((a, b) => (b.midi > a.midi ? b : a)));
-}
-
+/** The lowest note of each onset (a bass line out of a fuller left hand). */
 function bottomNotes(notes: NoteEvent[]): NoteEvent[] {
   return onsetGroups(notes).map((g) => g.reduce((a, b) => (b.midi < a.midi ? b : a)));
 }
@@ -1226,48 +1225,89 @@ function bassOnChordChanges(lh: NoteEvent[], chart: ChordChart): NoteEvent[] {
   return out;
 }
 
+/** Reduction levels of an imported reference part (see reduceReference). */
+export type RefLevel = 1 | 2 | 3;
+
+/** Same order as buildSteps: by start, LH first, then by pitch. */
+function byStartHandPitch(a: NoteEvent, b: NoteEvent): number {
+  return a.startBeat - b.startBeat || (a.hand === b.hand ? 0 : a.hand === 'L' ? -1 : 1) || a.midi - b.midi;
+}
+
 /**
- * Simplified versions of an imported reference that keep what makes it recognisable:
- *  1 = rhythm + top note of the RH only
- *  2 = RH top note + LH lowest note (bass) on chord changes
- *  3 = full RH, LH bass reduced to the lowest note of each LH onset
- *  4 = full reference
- * Steps via core/patterns buildSteps. styleId = 'reference'.
+ * Hands each step the backing notes that fall in its window: from the step's start up to the next
+ * step's start, so in wait mode the app can play them in rhythm after the learner plays the step.
+ * A note that starts within the onset tolerance before a step belongs to that step (it is heard with
+ * it, never early); notes after the last step go to the last step.
  *
- * Notes keep their original timing, duration and velocity (detail is only removed). If the
- * reference has no RH notes, levels 1–2 use the LH's lowest notes as the "melody" line instead so
- * there is always something to play. id = `<song.id>-ref<level>`.
+ * Wait mode loops (every `loopBeats`), so notes before the first step (a left-hand intro or pickup
+ * ahead of the learner's first note) lead into the NEXT pass: they go to the last step with
+ * `startBeat + loopBeats`, i.e. at their real distance after it across the loop, instead of being
+ * piled onto the first step as one cluster. Every step gets a (possibly empty) `backing` array.
+ * Pure: returns new step objects (and new note objects for the moved notes).
  */
-export function reduceReference(song: Song, level: 1 | 2 | 3 | 4): Arrangement {
+export function assignStepBacking(steps: Step[], backing: NoteEvent[], loopBeats: number): Step[] {
+  const out = steps.map((s) => ({ ...s, backing: [] as NoteEvent[] }));
+  if (out.length === 0) return out;
+  const first = out[0].startBeat;
+  const last = out[out.length - 1];
+  const loop = Number.isFinite(loopBeats) && loopBeats > last.startBeat ? loopBeats : last.startBeat + 1;
+  const leadIn: NoteEvent[] = [];
+  let k = 0;
+  for (const n of [...backing].sort(byStartHandPitch)) {
+    if (n.startBeat + ONSET_TOLERANCE + 1e-9 < first) {
+      leadIn.push({ ...n, startBeat: n.startBeat + loop });
+      continue;
+    }
+    while (k + 1 < out.length && out[k + 1].startBeat <= n.startBeat + ONSET_TOLERANCE + 1e-9) k++;
+    out[k].backing.push(n);
+  }
+  last.backing.push(...leadIn);
+  return out;
+}
+
+/**
+ * The accompaniment ladder for an imported reference. The learner plays less, never something
+ * different, and the app plays what the level leaves out (Arrangement.backingNotes, Step.backing), so
+ * every level still sounds like the whole song:
+ *  1 "Right-hand pattern" = every RH note in its real rhythm; the app plays the left hand
+ *  2 "+ bass"             = level 1 + the LH's lowest note on each chord change; the app plays the rest of the LH
+ *  3 "Full part"          = the whole reference (nothing left for the app)
+ * A part with no RH notes (a bass-only or left-hand-only track) climbs the left hand instead:
+ * level 1 = the lowest note of each LH onset, level 2 = the whole LH. Anything above 3 (an old
+ * level-4 link) is the full part.
+ *
+ * Notes keep their original timing, duration and velocity (detail is only moved to the app's part).
+ * The learner's notes and backingNotes together are exactly the reference: no note lost, none doubled.
+ * Steps via core/patterns buildSteps (learner's notes only, so lights and scoring never see the
+ * backing). styleId = 'reference'; id = `<song.id>-ref<level>`.
+ */
+export function reduceReference(song: Song, level: RefLevel): Arrangement {
   const ref = song.reference ?? [];
   const rh = ref.filter((n) => n.hand === 'R');
   const lh = ref.filter((n) => n.hand === 'L');
-  let notes: NoteEvent[];
-  switch (level) {
-    case 1:
-      notes = rh.length > 0 ? topNotes(rh) : bottomNotes(lh);
-      break;
-    case 2:
-      notes = rh.length > 0 ? [...topNotes(rh), ...bassOnChordChanges(lh, song.chart)] : bottomNotes(lh);
-      break;
-    case 3:
-      notes = [...rh, ...bottomNotes(lh)];
-      break;
-    default:
-      notes = [...ref];
-  }
-  notes = notes
-    .map((n) => ({ ...n }))
-    .sort((a, b) => a.startBeat - b.startBeat || (a.hand === b.hand ? 0 : a.hand === 'L' ? -1 : 1) || a.midi - b.midi);
-  const lastEnd = notes.reduce((m, n) => Math.max(m, n.startBeat + n.beats), 0);
-  return {
+  let kept: NoteEvent[];
+  if (level >= 3) kept = ref;
+  else if (rh.length === 0) kept = level === 1 ? bottomNotes(lh) : lh;
+  else kept = level === 1 ? rh : [...rh, ...bassOnChordChanges(lh, song.chart)];
+  // Kept notes are the reference's own objects, so identity tells kept from left out exactly (two
+  // identical notes in the file stay two notes).
+  const keptSet = new Set(kept);
+  const notes = kept.map((n) => ({ ...n })).sort(byStartHandPitch);
+  const backingNotes = ref.filter((n) => !keptSet.has(n)).map((n) => ({ ...n })).sort(byStartHandPitch);
+  const lastEnd = ref.reduce((m, n) => Math.max(m, n.startBeat + n.beats), 0);
+  const steps = buildSteps(notes, song.chart);
+  const totalBeats = Math.max(song.chart.totalBeats, lastEnd);
+  const arr: Arrangement = {
     id: `${song.id}-ref${level}`,
     title: song.title,
     chart: song.chart,
     styleId: 'reference',
     level,
     notes,
-    steps: buildSteps(notes, song.chart),
-    totalBeats: Math.max(song.chart.totalBeats, lastEnd),
+    // The practice engine loops every totalBeats (it is at least the learner's last note end).
+    steps: backingNotes.length > 0 ? assignStepBacking(steps, backingNotes, totalBeats) : steps,
+    totalBeats,
   };
+  if (backingNotes.length > 0) arr.backingNotes = backingNotes;
+  return arr;
 }

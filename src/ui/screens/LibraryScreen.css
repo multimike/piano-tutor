@@ -149,3 +149,43 @@
   .lib-head .seg { align-self: flex-start; }
   .lib-import-hero .lib-picker, .lib-import-hero .lib-file-label { width: 100%; }
 }
+
+/* ─── Record a snippet ──────────────────────────────────────────────────── */
+
+.lib-import-ways { display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 380px), 1fr)); }
+.lib-import-ways .lib-import-hero { margin: 0; }
+
+/* A small steady red dot, like a recorder's button (never blinks). */
+.lib-rec-btn-dot {
+  display: inline-block; width: 0.7em; height: 0.7em; border-radius: 999px; flex-shrink: 0;
+  background: var(--danger); box-shadow: 0 0 0 2px var(--surface);
+}
+
+.lib-rec p { margin: 0; }
+.lib-rec-input { color: var(--ink-2); }
+.lib-rec-intro { color: var(--ink); }
+
+.lib-rec-live {
+  display: flex; align-items: center; gap: 12px; padding: 14px 16px;
+  border-radius: var(--radius-sm); background: var(--surface-2); border: 1.5px solid var(--line);
+}
+.lib-rec-live.lib-rec-on { border-color: var(--danger); }
+.lib-rec-dot { width: 16px; height: 16px; border-radius: 999px; flex-shrink: 0; background: var(--muted); }
+.lib-rec-on .lib-rec-dot { background: var(--danger); }
+.lib-rec-status { font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; }
+
+.lib-rec-stats { display: flex; flex-wrap: wrap; gap: 8px 28px; margin: 0; }
+.lib-rec-stats div { display: flex; flex-direction: column; gap: 2px; }
+.lib-rec-stats dt { font-size: 0.82rem; color: var(--muted); font-weight: 600; }
+.lib-rec-stats dd { margin: 0; font-size: 1.6rem; font-weight: 700; color: var(--ink); }
+
+.lib-rec-tempo { display: flex; gap: 6px; align-items: center; }
+.lib-rec-tempo .input { flex: 1 1 80px; min-width: 0; }
+.lib-rec-tempo .btn { flex: none; }
+.lib-rec-warning { color: var(--ink-2); border-left: 3px solid var(--warn); padding-left: 8px; }
+
+@media (max-width: 640px) {
+  .lib-record-hero .lib-record-open { width: 100%; justify-content: center; }
+}
+/* The review heading takes focus so screen readers announce it; no ring needed on a heading. */
+.lib-rec h3[tabindex='-1']:focus { outline: none; }

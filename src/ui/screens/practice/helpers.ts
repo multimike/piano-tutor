@@ -5,29 +5,44 @@ import { chordAtBeat } from '../../../core/theory';
 import type {
   Arrangement, BackingTrack, ChordChart, GuideFrame, HandsMode, Midi, PracticeMode, Song, SongProgress, SongStage,
 } from '../../../core/types';
+import type { RefLevel as ReferenceLevel } from '../../../midi/midiFile';
 import { median, STAGE_INFO } from '../../../practice/coach';
 import { playerChordChanges } from '../../../practice/engine';
 
-/** Reduction levels of an imported reference part. */
-export type RefLevel = 1 | 2 | 3 | 4;
+/** Reduction levels of an imported reference part (the ladder lives in midi/midiFile reduceReference). */
+export type RefLevel = ReferenceLevel;
 
-export const REF_LEVELS: { value: RefLevel; label: string; title: string }[] = [
-  { value: 1, label: 'Rhythm & top note', title: 'Just the rhythm and the top note of each chord' },
-  { value: 2, label: '+ bass', title: 'Top note plus the bass on each chord change' },
-  { value: 3, label: 'Full right hand', title: 'The whole right hand with a simple bass' },
-  { value: 4, label: 'Full part', title: 'Everything in the part, as written' },
+/**
+ * The one list of level names, used by the practice screen and the import preview alike. The hints say
+ * what the app plays, because at every level the song is heard whole.
+ */
+export const REF_LEVELS: { value: RefLevel; label: string; hint: string }[] = [
+  { value: 1, label: 'Right-hand pattern', hint: 'Every right-hand note in the real rhythm. The app plays the left hand.' },
+  { value: 2, label: '+ bass', hint: 'Add the bass note on each chord change. The app plays the rest of the left hand.' },
+  { value: 3, label: 'Full part', hint: 'Both hands, everything as written.' },
 ];
+
+export function refLevelLabel(level: RefLevel): string {
+  return REF_LEVELS.find((l) => l.value === level)?.label ?? '';
+}
+
+/** A level from a link, a saved screen or an older version (which had a level 4) → today's ladder. */
+export function asRefLevel(n: number | undefined): RefLevel | undefined {
+  if (n === undefined || !Number.isFinite(n) || n < 1) return undefined;
+  return n >= 3 ? 3 : n >= 2 ? 2 : 1;
+}
 
 /** Default reduction level for an imported song by its stage. */
 export function defaultRefLevel(stage: SongStage): RefLevel {
   if (stage === 'chords') return 1;
   if (stage === 'pattern') return 2;
-  if (stage === 'noLights') return 3;
-  return 4;
+  return 3;
 }
 
+/** A song with its own reference part (a MIDI import or a recorded snippet): practised on the level ladder. */
 export function isImported(song: Song): boolean {
-  return song.source === 'imported' || (song.reference !== undefined && song.reference.length > 0);
+  if (song.source === 'imported' || song.source === 'recorded') return true;
+  return song.reference !== undefined && song.reference.length > 0;
 }
 
 /** Default practice mode for a stage: learn the chords waiting, everything after plays along. */

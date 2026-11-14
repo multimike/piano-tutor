@@ -29,7 +29,8 @@ npm run build     # production build in dist/
 - **Memory game** built from the song you're learning: musical call and response.
 - **2–3 active songs**, a repertoire, "Day 1 vs today" recordings, and gentle "days played this week" instead of streaks.
 - **Lit-key keyboards**: Settings → Lit keys has a "Find my channel" wizard.
-- **MIDI import**: bring the real part of a song from your own MIDI file. It's simplified in levels (rhythm and top note first).
+- **MIDI import**: bring the real part of a song from your own MIDI file. You learn it in three levels: the right-hand pattern, then the bass, then the full part. At every level the app plays the notes you leave out, so it always sounds like the whole song.
+- **Record a snippet**: play a melody or some chords (freely, or with a click) and the app works out the key, tempo, beats per bar, chords and rhythm. Check what it heard, fix half or double time if needed, and save it to practise like an import.
 - **Profiles** are saved on this computer, in this browser (localStorage + IndexedDB). Export a profile to a JSON file as a backup.
 
 No copyrighted melodies, lyrics or signature parts are included. Built-in songs are chord charts only.

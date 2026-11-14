@@ -74,6 +74,8 @@ export interface Step {
   /**
    * Imported parts: notes of the full part that this level leaves out, starting in this step's window
    * (from startBeat up to the next step). The app plays them so the song stays whole; never lit or scored.
+   * The last step's window runs on into the next pass of the loop: notes before the first step are
+   * listed there at startBeat + the loop length (see midi/midiFile assignStepBacking).
    */
   backing?: NoteEvent[];
 }
@@ -84,7 +86,7 @@ export interface Arrangement {
   chart: ChordChart;
   /** Style id used to generate, or 'reference' for imported parts. */
   styleId: string;
-  /** Reduction level for imported references (1–4), or style difficulty. */
+  /** Reduction level for imported references (1–3, see midi/midiFile reduceReference), or style difficulty. */
   level: number;
   notes: NoteEvent[];
   steps: Step[];

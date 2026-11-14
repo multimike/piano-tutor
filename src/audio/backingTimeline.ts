@@ -13,11 +13,16 @@
  *     · otherwise one bass note per chord event = the lowest LH note starting inside the event
  *       (or the chord's bass/root when the event has no LH notes), re-struck at each bar line.
  *     Bass notes are moved down by octaves into MIDI 28–47 (E1–B2).
- *     Skipped while an imported band track plays a bass (up to the bar where its last note ends, see
+ *     Skipped while the rest of the part holds left-hand notes (restPlaysBass: the real bass is in it),
+ *     and while an imported band track plays a bass (up to the bar where its last note ends, see
  *     bandBassEnd) — never doubled, and back on for the rest of the pass if the band's bass stops early.
  * - accompaniment: accompanimentNotes(step, hands) — the hand the player is NOT practising (none when
  *   hands = 'both'). Notes are already swung by the arrangement.
  * - guide: playerNotes(step, hands), very quietly, so the player hears what they should play.
+ * - rest: an imported part's notes that the chosen level leaves out (arrangement.backingNotes), note for
+ *   note on the piano, below the learner (restGains), so the song still sounds whole at level 1. On unless
+ *   parts.rest is false. When they include left-hand notes the generated bass is left out (the real
+ *   bass line is already there — see restPlaysBass).
  * - band / singer: an imported song's own tracks (BackingOptions.tracks), note for note: same beats,
  *   lengths and velocities, NOT swung or re-voiced, cut at the end of the pass. Each sounds on its
  *   track's instrument at the track's 0–1 mix level × at most BAND_GAIN / SINGER_GAIN, scaled down
@@ -31,7 +36,7 @@ import type { Arrangement, DrumPattern, HandsMode, NoteEvent } from '../core/typ
 import { SUSTAIN_LEVEL } from './voices';
 import type { BackingOptions, BackingTrackPart, DrumKind, Instrument } from './audioEngine';
 
-export type NotePart = 'bass' | 'accompaniment' | 'guide' | 'band' | 'singer';
+export type NotePart = 'bass' | 'accompaniment' | 'guide' | 'rest' | 'band' | 'singer';
 export type DrumPart = 'drums' | 'click' | 'countIn';
 
 export type TimelineEvent =
@@ -89,6 +94,16 @@ export const PLAYER_LEVEL = SUSTAIN_LEVEL.piano;
  */
 export const BAND_BUDGET = BAND_GAIN * SUSTAIN_LEVEL.pad;
 export const SINGER_BUDGET = SINGER_GAIN * SUSTAIN_LEVEL.voice;
+/**
+ * Most gain of one note of the rest of the part (what a lone note gets). Below the learner's own notes
+ * (gain 1), so the part the learner plays stays on top.
+ */
+export const REST_GAIN = 0.6;
+/**
+ * The most the rest of the part may add up to at any moment (heardLevel units): under one of the
+ * learner's notes (PLAYER_LEVEL), however many left-hand and inner notes sound together.
+ */
+export const REST_BUDGET = 0.9 * PLAYER_LEVEL;
 /** Lowest / highest MIDI note the bass part uses. */
 export const BASS_LOW = 28;
 export const BASS_HIGH = 47;
@@ -197,6 +212,24 @@ export function bandBassEnd(tracks: readonly BackingTrackPart[] | undefined, bea
     }
   }
   return end > 0 ? Math.ceil(end / bpb - EPS) * bpb : 0;
+}
+
+/**
+ * Gains for the rest of the part (notes the level leaves out, played on the piano): each note at most
+ * REST_GAIN, shared out where several sound together so they never add up to more than REST_BUDGET.
+ * Used by the play-along timeline and by wait mode (audioEngine.playStepAccompaniment) alike.
+ */
+export function restGains(notes: readonly { beat: number; beats: number }[]): number[] {
+  const weight = heardLevel('piano');
+  return importedGains(notes.map((n) => ({ beat: n.beat, beats: n.beats, weight, level: 1 })), REST_GAIN, REST_BUDGET);
+}
+
+/**
+ * Whether the rest of the part (the notes the app plays for the learner) holds left-hand notes: then
+ * the real bass line is in it, and a generated bass on top would double it.
+ */
+export function restPlaysBass(arr: Pick<Arrangement, 'backingNotes'>, parts: BackingOptions['parts']): boolean {
+  return parts.rest !== false && (arr.backingNotes ?? []).some((n) => n.hand === 'L');
 }
 
 /**
@@ -353,13 +386,27 @@ export function buildBackingTimeline(opts: TimelineOptions): BackingTimeline {
     }
   }
 
+  // The rest of the part (what this level leaves out), quieter than the learner.
+  if (parts.rest !== false && arr.backingNotes && arr.backingNotes.length > 0) {
+    const rest = arr.backingNotes
+      .filter((n) => Number.isFinite(n.startBeat) && Number.isFinite(n.midi) && n.startBeat >= -EPS && n.startBeat < total - EPS)
+      .map((n) => {
+        const beat = Math.max(0, n.startBeat);
+        return { n, beat, beats: Math.max(0, Math.min(Number.isFinite(n.beats) ? n.beats : 0, total - beat)) };
+      });
+    const gains = restGains(rest);
+    rest.forEach(({ n, beat, beats }, i) => {
+      events.push({ type: 'note', part: 'rest', beat, beats, midi: n.midi, velocity: n.velocity, instrument: 'piano', gain: gains[i] });
+    });
+  }
+
   // Imported band / singer tracks.
   // A loop, not push(...spread): a long imported song can hold more notes than the call stack takes args.
   for (const e of trackEvents(opts.tracks, total)) events.push(e);
 
-  // Bass (not while the imported band plays its own).
+  // Bass (not while the rest of the part or the imported band plays its own).
   const bassFrom = bandBassEnd(opts.tracks, bpb);
-  if (parts.bass && bassFrom < total - EPS) {
+  if (parts.bass && !restPlaysBass(arr, parts) && bassFrom < total - EPS) {
     const pushBass = (e: TimelineEvent) => {
       if (e.beat >= bassFrom - EPS) events.push(e);
     };

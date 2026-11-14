@@ -124,14 +124,14 @@ export function Controls(p: ControlsProps): JSX.Element {
       {p.imported ? (
         <div className="pr-control">
           <span className="pr-label" id={`${guideId}-lvl`}>Part</span>
-          <div className="pr-levels" role="group" aria-labelledby={`${guideId}-lvl`}>
+          <div className="pr-levels" role="group" aria-labelledby={`${guideId}-lvl`} aria-describedby={`${guideId}-lvl-hint`}>
             {REF_LEVELS.map(l => (
               <button
                 key={l.value}
                 type="button"
                 className="pr-level"
                 aria-pressed={l.value === p.refLevel}
-                title={l.title}
+                title={l.hint}
                 disabled={p.disabled}
                 onClick={() => p.onRefLevel(l.value)}
               >
@@ -140,7 +140,9 @@ export function Controls(p: ControlsProps): JSX.Element {
               </button>
             ))}
           </div>
-          <p className="pr-hint small muted">Your own part, simplified by leaving detail out — the rhythm stays the real one.</p>
+          <p id={`${guideId}-lvl-hint`} className="pr-hint small muted">
+            {REF_LEVELS.find(l => l.value === p.refLevel)?.hint}
+          </p>
         </div>
       ) : (
         <div className="pr-control">

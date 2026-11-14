@@ -1,7 +1,8 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { parseMidiFile } from '../../../midi/midiFile';
+import type { NoteEvent } from '../../../core/types';
+import { parseMidiFile, writeMidiFile } from '../../../midi/midiFile';
 import { StorageFullError } from '../../../profile/store';
 import { renderWithApp, settle } from '../../testUtils';
 import { bandFile } from './testBandFile';
@@ -54,6 +55,16 @@ describe('ImportMidiModal: track roles', () => {
     expect(d.getByText('C major')).toBeTruthy();
     const symbols = within(d.getByRole('list', { name: 'Detected chords' })).getAllByRole('listitem').map(li => li.textContent);
     expect(symbols.slice(0, 4)).toEqual(['C', 'G', 'Am', 'F']);
+  });
+
+  it('previews the same three levels the practice screen offers', async () => {
+    const { d } = renderModal();
+    await settle();
+    expect(d.getByRole('button', { name: /Listen to level 1: Right-hand pattern/ })).toBeTruthy();
+    expect(d.getByRole('button', { name: /Listen to level 2: \+ bass/ })).toBeTruthy();
+    expect(d.getByRole('button', { name: /Listen to level 3: Full part/ })).toBeTruthy();
+    expect(d.queryByRole('button', { name: /Listen to level 4/ })).toBeNull();
+    expect(d.getByRole('button', { name: /Listen to level 1/ }).getAttribute('title')).toMatch(/The app plays the left hand/);
   });
 
   it('needs at least one Learn track before it can be heard or saved', async () => {
@@ -136,5 +147,27 @@ describe('ImportMidiModal: track roles', () => {
     fireEvent.click(d.getByRole('button', { name: 'Save to my library' }));
     await settle();
     expect(services.profiles.get(profile!.id)!.importedSongs[0].backingTracks).toBeUndefined();
+  });
+});
+
+describe('ImportMidiModal: listening to a level', () => {
+  it('a part that comes in after a long intro is still heard: the preview starts where it comes in', async () => {
+    // 9 bars of left hand alone, then the right hand joins in bar 10 (beat 36) over it.
+    const notes: NoteEvent[] = [];
+    for (let b = 0; b < 48; b++) notes.push({ midi: b % 4 === 0 ? 36 : 43, startBeat: b, beats: 1, hand: 'L', velocity: 80 });
+    for (let b = 36; b < 48; b++) for (const m of [64, 67, 72]) notes.push({ midi: m, startBeat: b, beats: 1, hand: 'R', velocity: 80 });
+    const { d, services } = renderModal(writeMidiFile(notes, 100, 4));
+    await settle();
+    const play = vi.spyOn(services.audio, 'playNotes').mockResolvedValue(undefined);
+    fireEvent.click(d.getByRole('button', { name: /Listen to level 1/ }));
+    await settle();
+    expect(play).toHaveBeenCalledTimes(1);
+    const [mine, , opts] = play.mock.calls[0];
+    // Level 1 (the right hand) is heard, with the left hand under it from the same bars.
+    expect(mine.length).toBeGreaterThan(0);
+    expect(mine.every(n => n.hand === 'R')).toBe(true);
+    expect(Math.min(...mine.map(n => n.startBeat))).toBe(36);
+    expect(opts?.backing?.length).toBeGreaterThan(0);
+    expect(Math.min(...(opts?.backing ?? []).map(n => n.startBeat))).toBe(36);
   });
 });

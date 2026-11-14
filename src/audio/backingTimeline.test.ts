@@ -4,8 +4,13 @@ import { chartFromSymbols } from '../core/theory';
 import type { Arrangement, NoteEvent } from '../core/types';
 import type { BackingOptions, BackingTrackPart } from './audioEngine';
 import { BackingRun, START_LEAD_SEC, type BackingSink } from './backingScheduler';
+import { importSongFromMidi, reduceReference } from '../midi/midiFile';
 import {
   BAND_BUDGET,
+  REST_BUDGET,
+  REST_GAIN,
+  restGains,
+  restPlaysBass,
   BAND_GAIN,
   GUIDE_GAIN,
   PLAYER_LEVEL,
@@ -401,5 +406,76 @@ describe('imported tracks follow the session tempo (BackingRun)', () => {
     const pad = played.find((p) => p.e.type === 'note' && p.e.part === 'band')!;
     expect(pad.when).toBeCloseTo(clicks.find((x) => x.e.beat === 8)!.when, 9);
     expect(pad.spb).toBe(0.5);
+  });
+});
+
+// ─── The rest of an imported part (what the level leaves out) ───────────────
+
+// node:fs without @types/node: import through a variable specifier and type it locally.
+interface FsLike {
+  readFileSync(path: URL): Uint8Array;
+}
+const fsModule = 'node:fs';
+const fs = (await import(/* @vite-ignore */ fsModule)) as FsLike;
+/** The project's own generated chord accompaniment (single piano track, split into hands by pitch). */
+const ballad = importSongFromMidi(fs.readFileSync(new URL('../../prototype/out/someone_you_loved_Db_level3.mid', import.meta.url)), { title: 'Ballad' });
+
+describe('buildBackingTimeline: the rest of an imported part', () => {
+  const key = (x: { hand?: string; midi: number; beat: number }): string => `${x.midi}@${x.beat}`;
+  const refKeys = (notes: NoteEvent[]): string[] => notes.map((x) => key({ midi: x.midi, beat: x.startBeat })).sort();
+
+  it('plays every left-out note on its beat, on the piano, below the learner', () => {
+    for (const level of [1, 2] as const) {
+      const a = reduceReference(ballad, level);
+      const t = tl({ arrangement: a, parts: { ...NONE, rest: true } });
+      const rest = notesOf(t.events, 'rest');
+      expect(rest.map((x) => key(x)).sort()).toEqual(refKeys(a.backingNotes!));
+      expect(rest.every((x) => x.instrument === 'piano' && x.gain > 0 && x.gain <= REST_GAIN && x.gain < 1)).toBe(true);
+      const first = a.backingNotes![0];
+      expect(rest[0]).toMatchObject({ beat: first.startBeat, beats: first.beats, midi: first.midi, velocity: first.velocity });
+    }
+  });
+
+  it('is on by default, off with parts.rest = false, and absent at the full part', () => {
+    const a1 = reduceReference(ballad, 1);
+    expect(notesOf(tl({ arrangement: a1, parts: NONE }).events, 'rest').length).toBe(a1.backingNotes!.length);
+    expect(notesOf(tl({ arrangement: a1, parts: { ...NONE, rest: false } }).events, 'rest')).toEqual([]);
+    expect(notesOf(tl({ arrangement: reduceReference(ballad, 3), parts: NONE }).events, 'rest')).toEqual([]);
+  });
+
+  it('notes sounding together share a budget under one learner note', () => {
+    const gains = restGains([{ beat: 0, beats: 2 }, { beat: 0, beats: 2 }, { beat: 0, beats: 2 }, { beat: 4, beats: 1 }]);
+    expect(gains[3]).toBeCloseTo(REST_GAIN);
+    const sum = gains.slice(0, 3).reduce((x, y) => x + y, 0) * heardLevel('piano');
+    expect(sum).toBeLessThanOrEqual(REST_BUDGET + 1e-9);
+    expect(REST_BUDGET).toBeLessThan(PLAYER_LEVEL);
+  });
+
+  it('leaves the generated bass out while the rest holds the real left hand', () => {
+    const bassParts = { ...NONE, bass: true };
+    for (const level of [1, 2] as const) {
+      const a = reduceReference(ballad, level);
+      expect(restPlaysBass(a, bassParts)).toBe(true);
+      expect(notesOf(tl({ arrangement: a, parts: bassParts }).events, 'bass')).toEqual([]);
+      // With the rest turned off, the generated bass is back.
+      expect(notesOf(tl({ arrangement: a, parts: { ...bassParts, rest: false } }).events, 'bass').length).toBeGreaterThan(0);
+    }
+    expect(notesOf(tl({ arrangement: reduceReference(ballad, 3), parts: bassParts }).events, 'bass').length).toBeGreaterThan(0);
+    // A rest of right-hand notes only (e.g. a part with no left hand) keeps the generated bass.
+    expect(restPlaysBass({ backingNotes: [{ midi: 72, startBeat: 0, beats: 1, hand: 'R', velocity: 80 }] }, bassParts)).toBe(false);
+  });
+
+  it('with hands = right, the app plays the left hand once: kept LH as accompaniment, the rest as rest', () => {
+    const ref = ballad.reference!;
+    for (const level of [1, 2, 3] as const) {
+      const a = reduceReference(ballad, level);
+      const t = tl({ arrangement: a, hands: 'right', parts: { ...NONE, accompaniment: true, bass: true } });
+      const app = [...notesOf(t.events, 'accompaniment'), ...notesOf(t.events, 'rest')];
+      const learner = a.steps.flatMap((st) => st.notes.filter((x) => x.hand === 'R'));
+      const heard = [...app.map((x) => key(x)), ...learner.map((x) => key({ midi: x.midi, beat: x.startBeat }))].sort();
+      expect(heard).toEqual(refKeys(ref));
+      // The generated bass never doubles the real one when the app has the real LH.
+      if (level < 3) expect(notesOf(t.events, 'bass')).toEqual([]);
+    }
   });
 });

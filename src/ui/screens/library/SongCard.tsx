@@ -2,7 +2,7 @@
 import { useId, type ReactNode } from 'react';
 import type { Song } from '../../../core/types';
 import { useApp, useProfile } from '../../AppContext';
-import { SOURCE_LABEL, bpmLabel, chordPreview, keyLabel, styleName } from './libraryUtils';
+import { SOURCE_LABEL, bpmLabel, chordPreview, feelLabel, keyLabel } from './libraryUtils';
 
 export interface SongCardProps {
   song: Song;
@@ -58,7 +58,7 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
         <span aria-hidden="true" className="lib-dot">·</span>
         <span className="mono">{bpmLabel(song.chart.bpm)}</span>
         <span aria-hidden="true" className="lib-dot">·</span>
-        <span>Feel: {styleName(song.defaultStyleId)}</span>
+        <span>Feel: {feelLabel(song)}</span>
       </p>
 
       {children}

@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
-import { readFixture, renderWithApp, settle } from '../testUtils';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { pressKey, readFixture, renderWithApp, settle } from '../testUtils';
 import { LibraryScreen } from './LibraryScreen';
 import { chordPreview, titleFromFileName } from './library/libraryUtils';
 import { BUILTIN_SONGS } from '../../core/curriculum';
@@ -123,4 +123,49 @@ describe('LibraryScreen', () => {
     await waitFor(() => expect(within(dialog).getByRole('alert').textContent).toMatch(/couldn't read that as a MIDI file/));
     expect(within(dialog).queryByRole('button', { name: 'Save to my library' })).toBeNull();
   });
+
+  it('records a snippet and lists it with the imports', async () => {
+    const { services, profile } = renderWithApp(<LibraryScreen />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: /^My imports/ }));
+    expect(screen.getByText(/Play a melody or some chords and the app works out the key, tempo and rhythm\./)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Record a snippet' }));
+    const d = within(screen.getByRole('dialog', { name: 'Record a snippet' }));
+
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date', 'performance'] });
+    const wait = (ms: number) => act(() => { vi.advanceTimersByTime(ms); });
+    fireEvent.click(d.getByRole('button', { name: /^Record$/ }));
+    await act(async () => { await vi.advanceTimersByTimeAsync(0); });
+    for (const c of [[48, 60, 64, 67], [43, 59, 62, 67], [45, 60, 64, 69], [41, 60, 65, 69]]) {
+      for (let i = 0; i < 4; i++) {
+        for (const m of c) pressKey(services, m, true);
+        wait(540);
+        for (const m of c) pressKey(services, m, false);
+        wait(60);
+      }
+    }
+    wait(7_000);
+    fireEvent.change(d.getByLabelText('Title'), { target: { value: 'Four chords' } });
+    fireEvent.click(d.getByRole('button', { name: 'Save to my library' }));
+    vi.useRealTimers();
+    await settle();
+
+    expect(screen.queryByRole('dialog')).toBeNull();
+    const song = services.profiles.get(profile!.id)!.importedSongs[0];
+    expect(song.source).toBe('recorded');
+    const c = card(song.id);
+    expect(within(c).getByRole('heading', { name: 'Four chords' })).toBeTruthy();
+    expect(within(c).getByText('Your snippet')).toBeTruthy();
+    expect(within(c).getByText('C major')).toBeTruthy();
+    expect(within(c).getByText('Feel: Your own playing')).toBeTruthy();
+
+    // Removing it talks about recording, not importing.
+    fireEvent.click(within(c).getByRole('button', { name: /Remove from library/ }));
+    const confirm = await screen.findByRole('dialog', { name: /Remove/ });
+    expect(within(confirm).getByText(/record it again any time/)).toBeTruthy();
+  });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
 });

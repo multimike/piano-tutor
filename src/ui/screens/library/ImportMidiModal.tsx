@@ -5,7 +5,7 @@
  * and chords; Backing and Singer tracks are heard in play-along and nowhere else.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { MAX_ACTIVE_SONGS, type KeyName, type Mode, type Song, type TrackRole } from '../../../core/types';
+import { MAX_ACTIVE_SONGS, type KeyName, type Mode, type NoteEvent, type Song, type TrackRole } from '../../../core/types';
 import { KEYS, chartSymbols } from '../../../core/theory';
 import {
   importSongFromMidi, isDrumTrack, parseMidiFile, reduceReference, suggestTrackRoles, trackSoundFor, type ImportOptions,
@@ -14,6 +14,7 @@ import {
 import { StorageFullError } from '../../../profile/store';
 import { useApp, useProfile } from '../../AppContext';
 import { Modal } from '../../components/common';
+import { REF_LEVELS, type RefLevel } from '../practice/helpers';
 import { bpmLabel, titleFromFileName } from './libraryUtils';
 
 export interface PickedFile {
@@ -24,15 +25,6 @@ export interface PickedFile {
   /** Set when the file itself could not be read. */
   readError?: string;
 }
-
-type Level = 1 | 2 | 3 | 4;
-
-const LEVELS: { level: Level; label: string; hint: string }[] = [
-  { level: 1, label: 'Melody line', hint: 'Rhythm and top note of the right hand' },
-  { level: 2, label: 'Melody + bass', hint: 'Adds the bass note on each chord change' },
-  { level: 3, label: 'Full right hand', hint: 'All right-hand notes, simple bass' },
-  { level: 4, label: 'Everything', hint: 'The whole part as you imported it' },
-];
 
 /** Bars played by a "Listen" preview. */
 const LISTEN_BARS = 8;
@@ -137,7 +129,7 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
   const [modeOverride, setModeOverride] = useState<Mode | ''>('');
   const activeFull = profile.activeSongIds.length >= MAX_ACTIVE_SONGS;
   const [addActive, setAddActive] = useState(!activeFull);
-  const [playing, setPlaying] = useState<Level | null>(null);
+  const [playing, setPlaying] = useState<RefLevel | null>(null);
   const [saveError, setSaveError] = useState<string | null>(null);
   const playToken = useRef(0);
 
@@ -186,7 +178,7 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
     setPlaying(null);
   };
 
-  const listen = async (level: Level) => {
+  const listen = async (level: RefLevel) => {
     if (!preview) return;
     audio.stopPhrases();
     const token = ++playToken.current;
@@ -194,8 +186,15 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
     await unlockAudio();
     if (playToken.current !== token) return;
     const arr = reduceReference(preview, level);
-    const limit = preview.chart.beatsPerBar * LISTEN_BARS;
-    await audio.playNotes(arr.notes.filter(n => n.startBeat < limit), preview.chart.bpm);
+    const bpb = preview.chart.beatsPerBar;
+    const limit = bpb * LISTEN_BARS;
+    // The first bars, or, when your part at this level comes in later (a long intro), the bars from
+    // where it comes in, so there is always something of yours to hear.
+    const first = arr.notes.reduce((m, n) => Math.min(m, n.startBeat), Infinity);
+    const from = first < limit || !Number.isFinite(first) ? 0 : Math.floor(first / bpb) * bpb;
+    const head = (notes: NoteEvent[] = []) => notes.filter(n => n.startBeat >= from && n.startBeat < from + limit);
+    // Your part at this level, with what it leaves out played softly (as in practice).
+    await audio.playNotes(head(arr.notes), preview.chart.bpm, { backing: head(arr.backingNotes) });
     if (playToken.current === token) setPlaying(null);
   };
 
@@ -368,20 +367,20 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
                   </button>
                 )}
               </div>
-              <p className="small muted">You'll start with level 1 and add detail as it gets comfortable. First {LISTEN_BARS} bars.</p>
+              <p className="small muted">Your part at each level, with the rest played softly by the app. You'll start with level 1 and add detail as it gets comfortable. First {LISTEN_BARS} bars (after a long intro, from where your part comes in).</p>
               <div className="lib-levels">
-                {LEVELS.map(l => (
+                {REF_LEVELS.map(l => (
                   <button
-                    key={l.level}
+                    key={l.value}
                     type="button"
-                    className={`btn btn-sm lib-level${playing === l.level ? ' lib-level-on' : ''}`}
-                    aria-pressed={playing === l.level}
+                    className={`btn btn-sm lib-level${playing === l.value ? ' lib-level-on' : ''}`}
+                    aria-pressed={playing === l.value}
                     title={l.hint}
                     disabled={!preview}
-                    onClick={() => { void listen(l.level); }}
+                    onClick={() => { void listen(l.value); }}
                   >
-                    <span className="lib-level-no" aria-hidden="true">{l.level}</span>
-                    <span>Listen<span className="cm-sr-only"> to level {l.level}:</span> <span className="lib-level-label">{l.label}</span></span>
+                    <span className="lib-level-no" aria-hidden="true">{l.value}</span>
+                    <span>Listen<span className="cm-sr-only"> to level {l.value}:</span> <span className="lib-level-label">{l.label}</span></span>
                   </button>
                 ))}
               </div>

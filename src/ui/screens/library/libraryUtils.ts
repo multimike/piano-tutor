@@ -31,6 +31,12 @@ export function styleName(styleId: string): string {
   return hasStyle(styleId) ? getStyle(styleId).name : styleId;
 }
 
+/** The "Feel:" line of a song card: a recorded snippet is the learner's own playing, not a MIDI part. */
+export function feelLabel(song: Pick<Song, 'source' | 'defaultStyleId'>): string {
+  if (song.source === 'recorded' && song.defaultStyleId === 'reference') return 'Your own playing';
+  return styleName(song.defaultStyleId);
+}
+
 /** "Db major" / "A minor". */
 export function keyLabel(song: Song): string {
   return `${song.chart.key} ${song.chart.mode}`;

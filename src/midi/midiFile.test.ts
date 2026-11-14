@@ -9,9 +9,12 @@ import {
   importSongFromMidi,
   parseMidiFile,
   quantiseNotes,
+  assignStepBacking,
   reduceReference,
   writeMidiFile,
+  type RefLevel,
 } from './midiFile';
+import { buildSteps } from '../core/patterns';
 
 // node:fs without @types/node: import through a variable specifier and type it locally.
 interface FsLike {
@@ -487,59 +490,86 @@ describe('reduceReference', () => {
   const songs: Record<string, Song> = {};
   const load = (level: number): Song =>
     (songs[level] ??= importSongFromMidi(fixture(`someone_you_loved_Db_level${level}.mid`), { title: `L${level}` }));
-  const onsets = (notes: NoteEvent[]): number[] => [...new Set(notes.map((x) => x.startBeat))].sort((a, b) => a - b);
+  const key = (x: NoteEvent): string => `${x.hand}:${x.midi}@${x.startBeat}+${x.beats}v${x.velocity}`;
+  const sortedKeys = (notes: NoteEvent[]): string[] => notes.map(key).sort();
+  const LEVELS: RefLevel[] = [1, 2, 3];
 
   for (const fileLevel of [1, 2, 3]) {
-    it(`keeps the rhythm and reduces note counts (fixture level ${fileLevel})`, () => {
+    it(`every level: the learner's notes + the app's notes are exactly the part (fixture level ${fileLevel})`, () => {
       const song = load(fileLevel);
       const ref = song.reference!;
-      const rhOnsets = onsets(ref.filter((x) => x.hand === 'R'));
-      const a1 = reduceReference(song, 1);
-      const a2 = reduceReference(song, 2);
-      const a3 = reduceReference(song, 3);
-      const a4 = reduceReference(song, 4);
-
-      // level 1: RH rhythm, top note only
-      expect(a1.steps.map((s) => s.startBeat)).toEqual(rhOnsets);
-      expect(a1.notes.every((x) => x.hand === 'R')).toBe(true);
-      expect(a1.notes).toHaveLength(rhOnsets.length);
-      expect(a1.steps[0].notes.map((x) => x.midi)).toEqual([65]); // F4 = top of Ab3 Db4 F4
-
-      // level 2: + one bass note per chord change
-      const lh2 = a2.notes.filter((x) => x.hand === 'L');
-      expect(lh2.map((x) => x.startBeat)).toEqual(song.chart.events.map((e) => e.startBeat));
-      expect(lh2.slice(0, 4).map((x) => x.midi)).toEqual([37, 30, 32, 34]); // Db2 Gb1 Ab1 Bb1
-
-      // level 3: full RH, LH lowest per onset
-      expect(a3.notes.filter((x) => x.hand === 'R')).toHaveLength(ref.filter((x) => x.hand === 'R').length);
-      const lhOnsets = onsets(ref.filter((x) => x.hand === 'L'));
-      expect(a3.notes.filter((x) => x.hand === 'L').map((x) => x.startBeat)).toEqual(lhOnsets);
-
-      // level 4: everything
-      expect(a4.notes).toHaveLength(ref.length);
-
-      expect(a1.notes.length).toBeLessThan(a2.notes.length);
-      expect(a2.notes.length).toBeLessThan(a3.notes.length);
-      expect(a3.notes.length).toBeLessThan(a4.notes.length);
-
-      for (const a of [a1, a2, a3, a4]) {
-        expect(a.styleId).toBe('reference');
-        expect(a.chart).toBe(song.chart);
-        expect(a.totalBeats).toBe(64);
-        expect(a.steps[0].isChordChange).toBe(true);
+      for (const level of LEVELS) {
+        const a = reduceReference(song, level);
+        // No note lost, none doubled.
+        expect(sortedKeys([...a.notes, ...(a.backingNotes ?? [])])).toEqual(sortedKeys(ref));
+        // The steps hold the learner's notes only.
+        expect(sortedKeys(a.steps.flatMap((s) => s.notes))).toEqual(sortedKeys(a.notes));
       }
-      expect([a1.level, a2.level, a3.level, a4.level]).toEqual([1, 2, 3, 4]);
-      expect(new Set([a1.id, a2.id, a3.id, a4.id]).size).toBe(4);
     });
   }
 
-  it('level 3 on the ballad fixture keeps the LH fifth onset on beat 3', () => {
-    const a3 = reduceReference(load(3), 3);
-    const lhBar1 = a3.notes.filter((x) => x.hand === 'L' && x.startBeat < 4);
-    expect(lhBar1.map((x) => [x.startBeat, x.midi])).toEqual([
-      [0, 37],
-      [2, 44],
-    ]);
+  it('level 1 is the whole right hand in its real rhythm; the app plays the left hand', () => {
+    const song = load(3);
+    const ref = song.reference!;
+    const a1 = reduceReference(song, 1);
+    expect(sortedKeys(a1.notes)).toEqual(sortedKeys(ref.filter((x) => x.hand === 'R')));
+    expect(sortedKeys(a1.backingNotes!)).toEqual(sortedKeys(ref.filter((x) => x.hand === 'L')));
+    expect(a1.steps[0].notes.map((x) => x.midi)).toEqual([56, 61, 65]); // Ab3 Db4 F4, the whole chord
+  });
+
+  it('level 2 adds the bass on each chord change, which the app then does not also play', () => {
+    const song = load(3);
+    const a2 = reduceReference(song, 2);
+    const lh2 = a2.notes.filter((x) => x.hand === 'L');
+    expect(lh2.map((x) => x.startBeat)).toEqual(song.chart.events.map((e) => e.startBeat));
+    expect(lh2.slice(0, 4).map((x) => x.midi)).toEqual([37, 30, 32, 34]); // Db2 Gb1 Ab1 Bb1
+    const kept = new Set(lh2.map((x) => `${x.midi}@${x.startBeat}:${x.hand}`));
+    expect(a2.backingNotes!.some((x) => kept.has(`${x.midi}@${x.startBeat}:${x.hand}`))).toBe(false);
+    // Bar 1: the learner has Db2 on beat 1; the octave above it and the fifth + octave on beat 3 are the app's.
+    expect(a2.backingNotes!.filter((x) => x.startBeat < 4).map((x) => [x.startBeat, x.midi])).toEqual([[0, 49], [2, 44], [2, 49]]);
+  });
+
+  it('level 3 is the full part with nothing left for the app', () => {
+    const song = load(3);
+    const a3 = reduceReference(song, 3);
+    expect(a3.notes).toHaveLength(song.reference!.length);
+    expect(a3.backingNotes).toBeUndefined();
+    expect(a3.steps.every((s) => s.backing === undefined)).toBe(true);
+  });
+
+  it('levels share the chart, styleId and length, with distinct ids', () => {
+    const song = load(3);
+    const all = LEVELS.map((l) => reduceReference(song, l));
+    expect(all[0].notes.length).toBeLessThan(all[1].notes.length);
+    expect(all[1].notes.length).toBeLessThan(all[2].notes.length);
+    for (const a of all) {
+      expect(a.styleId).toBe('reference');
+      expect(a.chart).toBe(song.chart);
+      expect(a.totalBeats).toBe(64);
+      expect(a.steps[0].isChordChange).toBe(true);
+    }
+    expect(all.map((a) => a.level)).toEqual([1, 2, 3]);
+    expect(new Set(all.map((a) => a.id)).size).toBe(3);
+  });
+
+  it('each step carries the left-out notes of its own window, in order', () => {
+    const song = load(3);
+    for (const level of [1, 2] as const) {
+      const a = reduceReference(song, level);
+      const steps = a.steps;
+      steps.forEach((s, i) => {
+        for (const x of s.backing!) {
+          if (i > 0) expect(x.startBeat).toBeGreaterThanOrEqual(s.startBeat - 0.05);
+          if (i + 1 < steps.length) expect(x.startBeat).toBeLessThan(steps[i + 1].startBeat - 0.05 + 1e-9);
+        }
+      });
+      expect(steps.flatMap((s) => s.backing!).map(key)).toEqual(a.backingNotes!.map(key));
+    }
+    // Level 1, bar 1: the LH's Db2+Db3 (beat 1) and Ab2+Db3 (beat 3) each land on the step they start with.
+    const a1 = reduceReference(song, 1);
+    expect(a1.steps[0].backing!.map((x) => x.midi)).toEqual([37, 49]);
+    const beat3 = a1.steps.find((s) => s.startBeat === 2)!;
+    expect(beat3.backing!.map((x) => x.midi)).toEqual([44, 49]);
   });
 
   it('chord-change steps follow the chart', () => {
@@ -548,21 +578,74 @@ describe('reduceReference', () => {
     expect(changes).toEqual(load(2).chart.events.map((e) => e.startBeat));
   });
 
-  it('handles a song without reference or without RH', () => {
+  it('handles a song without reference, and climbs the left hand when there is no right hand', () => {
     const chart: ChordChart = { key: 'C', mode: 'major', beatsPerBar: 4, bpm: 90, events: [{ chord: { root: 0, quality: 'maj' }, startBeat: 0, beats: 4 }], totalBeats: 4 };
     const base: Song = { id: 's', title: 'S', source: 'imported', chart, defaultStyleId: 'reference', tags: [] };
     expect(reduceReference(base, 1).notes).toEqual([]);
+    expect(reduceReference(base, 1).backingNotes).toBeUndefined();
     const lhOnly: Song = { ...base, reference: [n(36, 0, 1, 80, 'L'), n(43, 0, 1, 80, 'L'), n(40, 1, 1, 80, 'L')] };
-    expect(reduceReference(lhOnly, 1).notes.map((x) => x.midi)).toEqual([36, 40]);
-    expect(reduceReference(lhOnly, 4).notes).toHaveLength(3);
+    const l1 = reduceReference(lhOnly, 1);
+    expect(l1.notes.map((x) => x.midi)).toEqual([36, 40]);
+    expect(l1.backingNotes!.map((x) => x.midi)).toEqual([43]);
+    expect(l1.steps[0].backing!.map((x) => x.midi)).toEqual([43]);
+    const l2 = reduceReference(lhOnly, 2);
+    expect(l2.notes).toHaveLength(3);
+    expect(l2.backingNotes).toBeUndefined();
+    expect(reduceReference(lhOnly, 3).notes).toHaveLength(3);
+  });
+
+  it('two identical notes in the part stay two notes', () => {
+    const chart: ChordChart = { key: 'C', mode: 'major', beatsPerBar: 4, bpm: 90, events: [{ chord: { root: 0, quality: 'maj' }, startBeat: 0, beats: 4 }], totalBeats: 4 };
+    const song: Song = {
+      id: 'd', title: 'D', source: 'imported', chart, defaultStyleId: 'reference', tags: [],
+      reference: [n(60, 0, 1, 80, 'R'), n(48, 1, 1, 80, 'L'), n(48, 1, 1, 80, 'L')],
+    };
+    const a = reduceReference(song, 1);
+    expect(a.backingNotes).toHaveLength(2);
   });
 
   it('does not mutate the song reference', () => {
     const song = load(1);
     const before = JSON.stringify(song.reference);
-    const a = reduceReference(song, 4);
+    const a = reduceReference(song, 3);
     a.notes[0].midi = 0;
+    const b = reduceReference(song, 1);
+    b.backingNotes![0].midi = 0;
     expect(JSON.stringify(song.reference)).toBe(before);
+  });
+});
+
+describe('assignStepBacking', () => {
+  const chart: ChordChart = { key: 'C', mode: 'major', beatsPerBar: 4, bpm: 90, events: [{ chord: { root: 0, quality: 'maj' }, startBeat: 0, beats: 8 }], totalBeats: 8 };
+  const steps = buildSteps([n(60, 1, 1, 80, 'R'), n(62, 3, 1, 80, 'R'), n(64, 5, 1, 80, 'R')], chart);
+
+  it('splits the backing into the windows between steps', () => {
+    const before = n(36, 0, 1, 80, 'L');
+    const out = assignStepBacking(steps, [before, n(40, 1.5, 1, 80, 'L'), n(43, 2.98, 1, 80, 'L'), n(47, 4, 1, 80, 'L'), n(48, 7, 1, 80, 'L')], 8);
+    // Just before a step (within the onset tolerance) → that step; after the last → the last; before
+    // the first → the last too, leading into the next pass of the loop (beat 0 + 8).
+    expect(out.map((s) => s.backing!.map((x) => x.midi))).toEqual([[40], [43, 47], [48, 36]]);
+    expect(out[2].backing!.map((x) => x.startBeat)).toEqual([7, 8]);
+    expect(out.map((s) => s.startBeat)).toEqual([1, 3, 5]);
+    expect(steps[0].backing).toBeUndefined(); // the input steps are untouched
+    expect(before.startBeat).toBe(0); // and so are the notes
+  });
+
+  it('a left-hand intro before the first step keeps its rhythm, leading into the next pass', () => {
+    // LH plays a bar on its own (beats 0–3), the learner's RH comes in on beat 4; the loop is 12 beats.
+    const rhSteps = buildSteps([n(60, 4, 1, 80, 'R'), n(62, 8, 1, 80, 'R')], { ...chart, totalBeats: 12 });
+    const intro = [0, 1, 2, 3].map((b) => n(36 + b, b, 1, 80, 'L'));
+    const out = assignStepBacking(rhSteps, [...intro, n(48, 4, 1, 80, 'L')], 12);
+    // Step 0 only holds the note that starts with it: no cluster of the whole intro.
+    expect(out[0].backing!.map((x) => x.startBeat)).toEqual([4]);
+    // The intro follows the last step (beat 8) at its real distance: 4, 5, 6 and 7 beats later.
+    expect(out[1].backing!.map((x) => x.startBeat - out[1].startBeat)).toEqual([4, 5, 6, 7]);
+    expect(out[1].backing!.map((x) => x.midi)).toEqual([36, 37, 38, 39]);
+  });
+
+  it('gives every step an array, and no steps stay no steps', () => {
+    expect(assignStepBacking(steps, [], 8).map((s) => s.backing)).toEqual([[], [], []]);
+    expect(assignStepBacking([], [n(36, 0, 1, 80, 'L')], 8)).toEqual([]);
   });
 });
 

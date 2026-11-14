@@ -209,6 +209,114 @@ describe('PracticeScreen', () => {
     expect(screen.getByText(/Nothing for the left hand at this level/)).toBeTruthy();
   });
 
+  describe('imported parts: the app plays what the level leaves out', () => {
+    const base = findSong('prog-pop-axis')!;
+    // RH chord on every bar, LH bass + fifth on beats 1 and 3: level 1 = the RH, the app has the LH.
+    const twoHands: Song = {
+      ...base,
+      id: 'imported-two-hands',
+      title: 'Two hands',
+      source: 'imported',
+      reference: [0, 4, 8, 12].flatMap(b => [
+        { midi: 64, startBeat: b, beats: 4, hand: 'R' as const, velocity: 80 },
+        { midi: 67, startBeat: b, beats: 4, hand: 'R' as const, velocity: 80 },
+        { midi: 36, startBeat: b, beats: 2, hand: 'L' as const, velocity: 80 },
+        { midi: 43, startBeat: b + 2, beats: 2, hand: 'L' as const, velocity: 80 },
+      ]),
+    };
+    const open = async (level?: number) => {
+      const services = createTestServices();
+      const r = renderWithApp(<PracticeScreen songId={twoHands.id} level={level} />, { services, withProfile: true });
+      services.profiles.addImportedSong(r.profile!.id, twoHands);
+      await settle();
+      return { ...r, services };
+    };
+
+    it('offers the three levels by name and starts on the right-hand pattern', async () => {
+      await open();
+      const group = screen.getByRole('group', { name: 'Part' });
+      const buttons = [...group.querySelectorAll('button')].map(b => b.textContent);
+      expect(buttons).toEqual(['1Right-hand pattern', '2+ bass', '3Full part']);
+      expect(screen.getByRole('button', { name: /Right-hand pattern/ }).getAttribute('aria-pressed')).toBe('true');
+      expect(screen.getByText('Level 1 · Right-hand pattern')).toBeTruthy();
+      expect(screen.getByText(/The app plays the left hand/)).toBeTruthy();
+    });
+
+    it('an old level 4 from a link opens the full part', async () => {
+      await open(4);
+      expect(screen.getByText('Level 3 · Full part')).toBeTruthy();
+    });
+
+    it('wait mode: the step the learner plays carries the left hand for the app; only the RH is lit', async () => {
+      const { services, container } = await open();
+      const calls: { backing: number[]; notes: number[] }[] = [];
+      vi.spyOn(services.audio, 'playStepAccompaniment').mockImplementation(step => {
+        calls.push({ backing: (step.backing ?? []).map(n => n.midi), notes: step.notes.map(n => n.midi) });
+      });
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+      const lit = () => [...container.querySelectorAll('.pr-keyboard .pk-now')].map(el => Number(el.getAttribute('data-midi'))).sort((a, b) => a - b);
+      expect(lit()).toEqual([64, 67]);
+      playChord(services, [64, 67]);
+      expect(calls[0]).toEqual({ notes: [64, 67], backing: [36, 43] });
+      expect(lit()).toEqual([64, 67]);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    });
+
+    it('Listen first plays the left-out notes softly with the learner\'s part, and lights only the part', async () => {
+      const { services, container } = await open();
+      const playNotes = vi.spyOn(services.audio, 'playNotes').mockImplementation(() => new Promise<void>(() => undefined));
+      fireEvent.click(screen.getByRole('button', { name: /Listen first/ }));
+      expect(playNotes).toHaveBeenCalledTimes(1);
+      const [notes, , opts] = playNotes.mock.calls[0];
+      expect(notes.every(n => n.hand === 'R')).toBe(true);
+      expect(opts?.backing?.every(n => n.hand === 'L')).toBe(true);
+      expect(opts?.backing?.length).toBeGreaterThan(0);
+      await settle();
+      const lit = [...container.querySelectorAll('.pr-keyboard .pk-now')].map(el => Number(el.getAttribute('data-midi')));
+      expect(lit.every(m => m === 64 || m === 67)).toBe(true);
+      fireEvent.click(screen.getByRole('button', { name: 'Stop listening' }));
+    });
+
+    it('a recorded snippet is practised on the same ladder, the app playing the rest', async () => {
+      const services = createTestServices();
+      const snippet: Song = {
+        ...twoHands,
+        id: 'snippet-two-hands-0000abcd',
+        source: 'recorded',
+        tags: ['snippet'],
+        snippet: { recordedAt: '2026-11-14T10:00:00.000Z', kind: 'chords', tempoConfidence: 0.8 },
+      };
+      const r = renderWithApp(<PracticeScreen songId={snippet.id} />, { services, withProfile: true });
+      services.profiles.addImportedSong(r.profile!.id, snippet);
+      await settle();
+      expect(screen.getByText('Level 1 · Right-hand pattern')).toBeTruthy();
+      const startBacking = vi.spyOn(services.audio, 'startBacking');
+      fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+      await settle();
+      const opts = startBacking.mock.calls[0][0];
+      expect(opts.styleId).toBe('reference');
+      expect(opts.parts.rest).toBe(true);
+      expect(opts.arrangement.notes.every(n => n.hand === 'R')).toBe(true);
+      expect(opts.arrangement.backingNotes!.every(n => n.hand === 'L')).toBe(true);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    });
+
+    it('play-along: the backing gets the left-out notes and plays them', async () => {
+      const { services } = await open();
+      const startBacking = vi.spyOn(services.audio, 'startBacking');
+      fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+      fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+      await settle();
+      expect(startBacking).toHaveBeenCalledTimes(1);
+      const opts = startBacking.mock.calls[0][0];
+      expect(opts.parts.rest).toBe(true);
+      expect(opts.arrangement.notes.every(n => n.hand === 'R')).toBe(true);
+      expect(opts.arrangement.backingNotes!.map(n => n.midi)).toEqual([36, 43, 36, 43, 36, 43, 36, 43]);
+      await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    });
+  });
+
   it('wait mode: a held key the engine needs struck again stays lit', async () => {
     const { services, container } = renderWithApp(<PracticeScreen songId={SONG} styleId="pulse" />);
     await settle();

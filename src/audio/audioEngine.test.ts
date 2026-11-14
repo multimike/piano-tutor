@@ -1,7 +1,8 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { arrange } from '../core/patterns';
 import { chartFromSymbols } from '../core/theory';
-import type { NoteEvent, Recording, Step } from '../core/types';
+import type { NoteEvent, Recording, Song, Step } from '../core/types';
+import { reduceReference } from '../midi/midiFile';
 import { AudioEngine, MAX_VOICES, type BackingOptions, type DrumKind } from './audioEngine';
 
 const arrangement = arrange(chartFromSymbols(['C', 'G', 'Am', 'F'], { key: 'C' }), 'pulse');
@@ -788,6 +789,128 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     expect(kicks(3)).toBe(1); // downbeat → kick
     expect(kicks()).toBe(0); // style default (4/4): beat 3 → snare
     expect(kicks(Number.NaN)).toBe(0); // invalid → style default
+  });
+
+  describe('wait mode: the notes a level leaves out (step.backing)', () => {
+    const rh = (midi: number, startBeat: number): NoteEvent => ({ midi, startBeat, beats: 1, hand: 'R', velocity: 80 });
+    const lh = (midi: number, startBeat: number, beats = 1): NoteEvent => ({ midi, startBeat, beats, hand: 'L', velocity: 80 });
+    // The learner plays an RH chord on beat 4; the app's LH comes on 4, 5 and 6.5 (120 bpm → 0.5 s a beat).
+    const imported: Step = {
+      index: 0, startBeat: 4, notes: [rh(60, 4), rh(64, 4)], chordIndex: 0, isChordChange: true,
+      backing: [lh(36, 4, 2), lh(43, 5), lh(48, 6.5)],
+    };
+    /** Start times of the piano voices (their first oscillator), sorted. */
+    const pianoStarts = (ctx: FakeContext): number[] =>
+      ctx.sources()
+        .filter((x): x is FakeOsc => x instanceof FakeOsc && x.type === 'triangle')
+        .map((x) => x.startedAt!)
+        .filter((t, i, a) => a.indexOf(t) === i)
+        .sort((a, b) => a - b);
+    const peaks = (ctx: FakeContext): number[] =>
+      ctx.nodes
+        .filter((n): n is FakeFilter => n instanceof FakeFilter)
+        .map((lp) => Math.max(...(lp.connections[0] as FakeGain).gain.ramps));
+
+    it('plays each backing note at its offset from the step, in rhythm at the current bpm', () => {
+      FakeContext.initialState = 'running';
+      const e = new AudioEngine();
+      e.playStepAccompaniment(imported, 'both', 120, 'reference', 4);
+      // hands = both: the learner plays every note of the step, so only the backing (+ a drum hit) sounds.
+      const starts = pianoStarts(ctxOf());
+      expect(starts.map((t) => +(t - 0.005).toFixed(6))).toEqual([0, 0.5, 1.25]);
+      // A drum hit + three backing notes.
+      expect(e.activeVoices()).toBe(4);
+    });
+
+    it('a left-hand intro before the learner comes in plays in rhythm after the last step, not as a cluster on step 0', () => {
+      FakeContext.initialState = 'running';
+      // LH intro on beats 0–3, the learner's RH on 4 and 8, an LH note with each; a 12-beat loop.
+      const chart = chartFromSymbols(['C', 'C', 'C'], { key: 'C', beatsPerBar: 4, bpm: 120 });
+      const song: Song = {
+        id: 'intro', title: 'Intro', source: 'imported', chart, defaultStyleId: 'reference', tags: [],
+        reference: [lh(36, 0), lh(38, 1), lh(40, 2), lh(41, 3), lh(43, 4), rh(60, 4), lh(43, 8), rh(64, 8)],
+      };
+      const arr = reduceReference(song, 1);
+      expect(arr.steps.map((s) => s.startBeat)).toEqual([4, 8]);
+      const e = new AudioEngine();
+      e.playStepAccompaniment(arr.steps[0], 'right', 120, 'reference', 4);
+      // Step 0: only its own LH note (beat 4) — the intro isn't stacked on it.
+      expect(pianoStarts(ctxOf()).map((t) => +(t - 0.005).toFixed(6))).toEqual([0]);
+      e.stopAll();
+      const e2 = new AudioEngine();
+      e2.playStepAccompaniment(arr.steps[1], 'right', 120, 'reference', 4);
+      // Last step (beat 8): its LH note, then the intro of the next pass on beats 12, 13, 14, 15.
+      const ctx2 = FakeContext.instances[FakeContext.instances.length - 1];
+      expect(ctx2).not.toBe(ctxOf());
+      const t0 = ctx2.currentTime + 0.005;
+      expect(pianoStarts(ctx2).map((t) => +(t - t0).toFixed(6))).toEqual([0, 2, 2.5, 3, 3.5]);
+    });
+
+    it('backing notes sit below the learner: quieter than the hand the app plays for them', () => {
+      FakeContext.initialState = 'running';
+      const e = new AudioEngine();
+      const withLh: Step = { ...imported, notes: [...imported.notes, lh(40, 4)], backing: [lh(40, 5)] };
+      e.playStepAccompaniment(withLh, 'right', 120, 'reference', 4);
+      // Two piano voices at the same velocity: the accompaniment (gain 1) and the backing note.
+      const [acc, back] = peaks(ctxOf());
+      expect(back).toBeGreaterThan(0);
+      expect(back).toBeLessThan(acc);
+    });
+
+    it('rings are capped, and a note before the step (pickup into it) plays with the step, never early', () => {
+      FakeContext.initialState = 'running';
+      const e = new AudioEngine();
+      e.playStepAccompaniment({ ...imported, backing: [lh(36, 3.98, 64)] }, 'both', 120, 'reference', 4);
+      const oscs = ctxOf().sources().filter((x): x is FakeOsc => x instanceof FakeOsc && x.type === 'triangle');
+      expect(oscs.every((o) => o.startedAt! >= 0.005 - 1e-9)).toBe(true);
+      expect(oscs.every((o) => o.stoppedAt! - o.startedAt! <= 4 + 1.5)).toBe(true); // 4 s + release tail
+    });
+
+    it('the next step drops backing notes still waiting to sound; releasePad fades the rest', () => {
+      FakeContext.initialState = 'running';
+      const e = new AudioEngine();
+      const ctx = (): FakeContext => ctxOf();
+      e.playStepAccompaniment(imported, 'both', 120, 'reference', 4);
+      const first = ctx().sources().filter((x): x is FakeOsc => x instanceof FakeOsc && x.type === 'triangle');
+      // The learner plays the next step early, 0.3 s later: the notes due at 0.5 s and 1.25 s never sound.
+      ctx().currentTime = 0.3;
+      e.playStepAccompaniment({ ...imported, index: 1, startBeat: 8, backing: [] }, 'both', 120, 'reference', 4);
+      const future = first.filter((o) => o.startedAt! > 0.3);
+      expect(future.length).toBeGreaterThan(0);
+      expect(future.every((o) => o.stoppedAt === o.startedAt)).toBe(true);
+      // The note already sounding (beat 4, started at 0.005) is left ringing...
+      const sounding = first.filter((o) => o.startedAt! < 0.3);
+      expect(sounding.every((o) => o.stoppedAt! > 0.5)).toBe(true);
+      // ...until the learner moves to a new chord.
+      e.releasePad();
+      expect(sounding.every((o) => o.stoppedAt! <= 0.3 + 0.25)).toBe(true); // ≈ 0.12 s fade + tail
+    });
+
+    it('playNotes plays backing softly on the same clock as the notes', () => {
+      FakeContext.initialState = 'running';
+      const e = new AudioEngine();
+      // The backing starts a beat before the learner's note: the phrase clock starts at the earliest of both.
+      void e.playNotes([rh(60, 1)], 120, { backing: [lh(60, 0), lh(48, 1)] });
+      ctxOf().currentTime = 0.4; // beat 1 is due at 0.55 s: inside the lookahead, not late
+      vi.advanceTimersByTime(100); // let the phrase scheduler reach beat 1
+      const first = pianoStarts(ctxOf())[0];
+      expect(pianoStarts(ctxOf()).map((t) => +(t - first).toFixed(6))).toEqual([0, 0.5]);
+      // Voices in time order: backing C4 (beat 0), the learner's C4 and backing C3 (beat 1).
+      const ps = peaks(ctxOf());
+      expect(ps).toHaveLength(3);
+      expect(ps[0]).toBeLessThan(ps[1]); // same key, same velocity: the backing one is softer
+      e.stopAll();
+    });
+
+    it('releasePad also silences backing notes that have not started yet', () => {
+      FakeContext.initialState = 'running';
+      const e = new AudioEngine();
+      e.playStepAccompaniment(imported, 'both', 120, 'reference', 4);
+      e.releasePad();
+      const later = ctxOf().sources().filter((x): x is FakeOsc => x instanceof FakeOsc && x.startedAt! > 0.1);
+      expect(later.length).toBeGreaterThan(0);
+      expect(later.every((o) => o.stoppedAt! <= o.startedAt!)).toBe(true);
+    });
   });
 
   it('a throwing AudioContext constructor degrades to no-op', () => {
