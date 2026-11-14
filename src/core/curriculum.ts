@@ -235,7 +235,8 @@ const BUILTIN_BY_ID = new Map(BUILTIN_SONGS.map((s) => [s.id, s]));
  *  - a new style is always introduced on a progression already learned;
  *  - a new progression is always introduced in a style already learned.
  * Minor progressions are written in the relative minor of the surrounding key (D minor after F major),
- * so the black keys stay the same.
+ * so the key signature stays the same; only the raised leading tone is new (C# in D minor's A chord),
+ * and the step text says so.
  */
 export const LEARNING_PATH: PathStep[] = [
   {
@@ -388,7 +389,7 @@ export const LEARNING_PATH: PathStep[] = [
     progressionId: 'minor-fall',
     styleId: 'arpeggio',
     key: 'D',
-    goal: 'Dm – C – Bb – A in D minor: same black key as F major, a darker colour. The A chord pulls you back home.',
+    goal: 'Dm – C – Bb – A in D minor: the same Bb as F major, plus one new black key — the C# in the A chord, which pulls you back home. A darker colour.',
   },
   {
     id: 'minorfall-reggae-dm',
@@ -404,7 +405,7 @@ export const LEARNING_PATH: PathStep[] = [
     progressionId: 'pop-axis',
     styleId: 'reggae',
     key: 'D',
-    goal: 'D – A – Bm – G with the off-beat groove. Two black keys now (F# and C#) — and an old friend of a progression.',
+    goal: 'D – A – Bm – G with the off-beat groove. Two black keys: F# is new, and C# is the one you met in D minor — plus an old friend of a progression.',
   },
   {
     id: 'pop-swing-d',

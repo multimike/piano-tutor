@@ -1,20 +1,35 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findSong } from '../../core/curriculum';
 import { arrange, playerNotes } from '../../core/patterns';
 import { chartFromSymbols } from '../../core/theory';
-import { playChord, renderWithApp, settle } from '../testUtils';
+import type { Arrangement, Song } from '../../core/types';
+import { MidiManager } from '../../midi/midiIO';
+import { createTestServices, playChord, pressKey, renderWithApp, settle } from '../testUtils';
 import { PracticeScreen } from './PracticeScreen';
-import { chordLoop, gapText, keyboardRange } from './practice/helpers';
+import { chordLoop, formatMs, gapText, guideView, keyboardRange, LoopTracker } from './practice/helpers';
 
 const SONG = 'path-pop-whole-c';
 
-function stepMidis(stepIndex: number): number[] {
+function songArrangement(): Arrangement {
   const song = findSong(SONG)!;
-  const arr = arrange(song.chart, song.defaultStyleId);
-  return [...new Set(playerNotes(arr.steps[stepIndex], 'both').map(n => n.midi))];
+  return arrange(song.chart, song.defaultStyleId);
 }
+
+function stepMidis(stepIndex: number): number[] {
+  const arr = songArrangement();
+  return [...new Set(playerNotes(arr.steps[stepIndex % arr.steps.length], 'both').map(n => n.midi))];
+}
+
+/** Move performance.now() forward (the session's clock) by `ms`. */
+let clockOffset = 0;
+function useFakeClock(): void {
+  clockOffset = 0;
+  const real = performance.now.bind(performance);
+  vi.spyOn(performance, 'now').mockImplementation(() => real() + clockOffset);
+}
+afterEach(() => { vi.restoreAllMocks(); });
 
 describe('PracticeScreen', () => {
   it('shows the loop with roman numerals before starting', async () => {
@@ -38,29 +53,118 @@ describe('PracticeScreen', () => {
     expect(screen.getByText('How it\'s going')).toBeTruthy();
 
     // Play the first three chords (C, G, Am in the first path step).
+    useFakeClock();
+    // Two full passes of the loop at a relaxed pace (a meaningful session: ≥ 8 chords, ≥ 20 s).
     playChord(services, stepMidis(0));
     expect(screen.getByText('1 of 1 landed')).toBeTruthy();
-    playChord(services, stepMidis(1));
-    playChord(services, stepMidis(2));
-    expect(screen.getByText('3 of 3 landed')).toBeTruthy();
+    for (let i = 1; i < 8; i++) {
+      clockOffset += 3000;
+      playChord(services, stepMidis(i));
+    }
+    expect(screen.getByText('8 of 8 landed')).toBeTruthy();
     expect(screen.getAllByText('C→G').length).toBeGreaterThan(0);
     expect(screen.getAllByText('G→Am').length).toBeGreaterThan(0);
 
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy());
     expect(screen.getByText('Chord changes')).toBeTruthy();
+    // Changes of about 3 s read as seconds; the first chord (getting settled) is not a "pause".
+    expect(screen.getAllByText('3.0 s').length).toBeGreaterThan(0);
 
     const after = services.profiles.get(profile!.id)!;
     expect(after.sessions).toHaveLength(1);
-    expect(after.sessions[0].stats.stepsHit).toBe(3);
+    expect(after.sessions[0].stats.stepsHit).toBe(8);
+    expect(after.sessions[0].stats.timingErrorsMs).toHaveLength(7);
     expect(after.sessions[0].recordingId).toBeTruthy();
     // 100% on a path step completes it and offers the next one.
     await waitFor(() => expect(screen.getByRole('button', { name: /Next step:/ })).toBeTruthy());
     expect(services.profiles.get(profile!.id)!.pathCompleted).toContain('pop-whole-c');
+    // A path exercise never offers to take an active-song slot.
+    expect(screen.queryByRole('button', { name: 'Add to my active songs' })).toBeNull();
 
     // Again → back to the set-up.
     fireEvent.click(screen.getByRole('button', { name: 'Again' }));
     expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
+  });
+
+  it('a few chords and Stop does not finish the path step — it says so kindly', async () => {
+    const { services, profile } = renderWithApp(<PracticeScreen songId={SONG} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    for (let i = 0; i < 3; i++) playChord(services, stepMidis(i));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy());
+    expect(screen.getByText('Play the loop all the way through to finish this step.')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Next step:/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Add to my active songs' })).toBeNull();
+    expect(services.profiles.get(profile!.id)!.pathCompleted).not.toContain('pop-whole-c');
+  });
+
+  it('only offers "Add to my active songs" for a real song after a meaningful session', async () => {
+    const { services } = renderWithApp(<PracticeScreen songId="prog-pop-axis" />);
+    await settle();
+    const song = findSong('prog-pop-axis')!;
+    const arr = arrange(song.chart, song.defaultStyleId);
+    const midis = (i: number) => [...new Set(playerNotes(arr.steps[i % arr.steps.length], 'both').map(n => n.midi))];
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    playChord(services, midis(0));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy());
+    expect(screen.queryByRole('button', { name: 'Add to my active songs' })).toBeNull();
+
+    fireEvent.click(screen.getByRole('button', { name: 'Again' }));
+    useFakeClock();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    // Wait mode plays steps in order: follow the engine through 8 steps.
+    for (let i = 0; i < 8; i++) {
+      clockOffset += 3000;
+      playChord(services, midis(i));
+    }
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Add to my active songs' })).toBeTruthy());
+  });
+
+  it('wait mode: the band plays a soft pad from the start and follows the chords the learner plays', async () => {
+    const services = createTestServices();
+    const pads: number[][] = [];
+    vi.spyOn(services.audio, 'playPad').mockImplementation((pcs: number[]) => { pads.push([...pcs]); });
+    renderWithApp(<PracticeScreen songId={SONG} />, { services });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(pads.map(p => [...new Set(p)].sort((a, b) => a - b))).toEqual([[0, 4, 7]]); // C, right away
+    playChord(services, stepMidis(0)); // still C: the pad just keeps going
+    expect(pads).toHaveLength(1);
+    playChord(services, stepMidis(1)); // G landed → the band moves to G with the learner
+    expect([...new Set(pads[1])].sort((a, b) => a - b)).toEqual([2, 7, 11]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
+  it('offers one slow try first, and a switch only after it', async () => {
+    const services = createTestServices();
+    const { profile } = renderWithApp(<PracticeScreen songId={SONG} />, { services });
+    services.profiles.addActiveSong(profile!.id, 'prog-pop-axis');
+    await settle();
+    const arr = songArrangement();
+    const struggle = () => {
+      // Three chord loops, each chord with two wrong notes first → accuracy 0 per loop.
+      for (let i = 0; i < arr.steps.length * 3; i++) {
+        const right = stepMidis(i);
+        const wrong = [61, 63, 66, 68, 70].filter(m => !right.includes(m)).slice(0, 2);
+        playChord(services, wrong);
+        playChord(services, right);
+      }
+    };
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    struggle();
+    expect(screen.getByRole('button', { name: 'One slow try at 60%' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /^Switch to/ })).toBeNull();
+
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'One slow try at 60%' })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy());
+    struggle();
+    expect(screen.queryByRole('button', { name: 'One slow try at 60%' })).toBeNull();
+    expect(screen.getByRole('button', { name: /^Switch to/ })).toBeTruthy();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
   });
 
   it('flashes the expected keys after a wrong note', async () => {
@@ -85,6 +189,56 @@ describe('PracticeScreen', () => {
     expect(services.profiles.get(profile!.id)!.sessions).toHaveLength(0);
   });
 
+  it('disables Start (and says why) when the chosen hand has nothing to play', async () => {
+    const services = createTestServices();
+    const base = findSong('prog-pop-axis')!;
+    const rhOnly: Song = {
+      ...base,
+      id: 'imported-rh-only',
+      title: 'Right hand only',
+      source: 'imported',
+      reference: [0, 4, 8, 12].map(b => ({ midi: 72, startBeat: b, beats: 4, hand: 'R' as const, velocity: 80 })),
+    };
+    const { profile } = renderWithApp(<PracticeScreen songId={rhOnly.id} />, { services, withProfile: true });
+    services.profiles.addImportedSong(profile!.id, rhOnly);
+    await settle();
+    expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', false);
+    fireEvent.click(screen.getByRole('button', { name: 'Left' }));
+    expect(screen.getByRole('button', { name: 'Start' })).toHaveProperty('disabled', true);
+    expect(screen.getByText(/Nothing for the left hand at this level/)).toBeTruthy();
+  });
+
+  it('wait mode: a held key the engine needs struck again stays lit', async () => {
+    const { services, container } = renderWithApp(<PracticeScreen songId={SONG} styleId="pulse" />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    // Hold the whole C chord: beat 2 of 'pulse' re-strikes the RH chord, and held notes don't count.
+    const arr = arrange(findSong(SONG)!.chart, 'pulse');
+    const c = [...new Set(playerNotes(arr.steps[0], 'both').map(n => n.midi))];
+    const rh = [...new Set(playerNotes(arr.steps[1], 'both').map(n => n.midi))].sort((a, b) => a - b);
+    for (const m of c) pressKey(services, m, true);
+    const lit = [...container.querySelectorAll('.pr-keyboard .pk-now')].map(el => Number(el.getAttribute('data-midi'))).sort((a, b) => a - b);
+    expect(lit).toEqual(rh);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
+  it('play-along starts the backing only once audio is running (the engine is anchored to it)', async () => {
+    const services = createTestServices();
+    let release: () => void = () => undefined;
+    vi.spyOn(services.audio, 'resume').mockImplementation(() => new Promise<void>(r => { release = r; }));
+    const startBacking = vi.spyOn(services.audio, 'startBacking');
+    renderWithApp(<PracticeScreen songId={SONG} />, { services });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(screen.getByText('get ready…')).toBeTruthy();
+    await settle();
+    expect(startBacking).not.toHaveBeenCalled();
+    await act(async () => { release(); await Promise.resolve(); });
+    expect(startBacking).toHaveBeenCalledTimes(1);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
   it('starts play-along with a count-in', async () => {
     renderWithApp(<PracticeScreen songId={SONG} />);
     await settle();
@@ -98,6 +252,31 @@ describe('PracticeScreen', () => {
     renderWithApp(<PracticeScreen songId="nope" />);
     expect(screen.getByText("We couldn't find that song")).toBeTruthy();
   });
+
+  it('the session recording follows the sustain pedal', async () => {
+    const input = { id: 'in-1', name: 'Test Piano', type: 'input', state: 'connected', onmidimessage: null as ((e: { data: Uint8Array; timeStamp: number }) => void) | null };
+    const access = { sysexEnabled: false, inputs: new Map<string, unknown>([[input.id, input]]), outputs: new Map<string, unknown>(), onstatechange: null };
+    const services = createTestServices();
+    services.midi = new MidiManager({ requestMIDIAccess: () => Promise.resolve(access as unknown as MIDIAccess) });
+    const save = vi.spyOn(services.recordings, 'save');
+    renderWithApp(<PracticeScreen songId={SONG} />, { services });
+    await settle();
+    const emit = (bytes: number[]) => act(() => { input.onmidimessage?.({ data: new Uint8Array(bytes), timeStamp: 0 }); });
+    useFakeClock();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    emit([0xb0, 64, 127]); // pedal down
+    emit([0x90, 60, 90]);
+    clockOffset += 200;
+    emit([0x80, 60, 0]); // key up, still ringing under the pedal
+    clockOffset += 1000;
+    emit([0xb0, 64, 0]); // pedal up
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(save).toHaveBeenCalled());
+    const rec = save.mock.calls[0][0];
+    const c4 = rec.notes.find(n => n.midi === 60);
+    expect(c4).toBeDefined();
+    expect(c4!.durMs).toBeGreaterThanOrEqual(1100);
+  });
 });
 
 describe('practice helpers', () => {
@@ -107,6 +286,44 @@ describe('practice helpers', () => {
     expect(loop.period).toBe(4);
     expect(loop.beats).toBe(16);
     expect(loop.chart.events).toHaveLength(4);
+  });
+
+  it('formats long durations as seconds', () => {
+    expect(formatMs(140.4)).toBe('140 ms');
+    expect(formatMs(999)).toBe('999 ms');
+    expect(formatMs(2400)).toBe('2.4 s');
+    expect(formatMs(19_895)).toBe('20 s');
+    expect(gapText(2400, 'wait')).toBe('2.4 s');
+    expect(gapText(-1500, 'playalong')).toBe('1.5 s early');
+  });
+
+  it('guide view: only the player\'s steps, with chord changes judged for that hand (waltz, RH)', () => {
+    const arr = arrange(chartFromSymbols(['C', 'G', 'Am', 'F'], { key: 'C', bpm: 80 }), 'waltz');
+    const g = guideView(arr, 'right');
+    expect(g.arrangement.steps.every(s => s.notes.some(n => n.hand === 'R'))).toBe(true);
+    expect(g.arrangement.steps.filter(s => s.isChordChange)).toHaveLength(4);
+    const lhOnly = arr.steps.findIndex(s => !s.notes.some(n => n.hand === 'R'));
+    expect(g.index(lhOnly)).toBe(-1);
+  });
+
+  it('loop tracker: a late miss does not split a chord loop', () => {
+    const arr = arrange(chartFromSymbols(['C', 'G', 'Am', 'F'], { key: 'C', bpm: 120 }), 'pulse'); // 16 steps, one 16-beat loop
+    const t = new LoopTracker(arr, 16, 16);
+    for (let i = 0; i < 16; i++) {
+      if (i === 4) continue;
+      t.track(i, 0, true);
+      if (i === 5) t.track(4, 0, false); // step 4's miss resolves after step 5's hit
+    }
+    expect(t.accuracies).toEqual([]); // the loop is still open
+    t.track(0, 1, true); // next pass
+    expect(t.accuracies).toEqual([15 / 16]);
+    // A late miss of the previous pass's last step (after pass 2 started) updates that loop.
+    const u = new LoopTracker(arr, 16, 16);
+    for (let i = 0; i < 15; i++) u.track(i, 0, true);
+    u.track(0, 1, true);
+    expect(u.accuracies).toEqual([1]);
+    expect(u.track(15, 0, false)).toBe(true);
+    expect(u.accuracies).toEqual([15 / 16]);
   });
 
   it('formats gaps per mode', () => {

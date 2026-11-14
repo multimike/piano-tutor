@@ -36,7 +36,11 @@ export interface VoiceOptions {
 
 export const DEFAULT_CENTRE: Midi = 62;
 export const DEFAULT_RH_RANGE: [Midi, Midi] = [53, 79];
-export const DEFAULT_BASS_LOWEST: Midi = 33;
+/**
+ * Lowest default LH note: C2, the lowest key of a 61-key keyboard (the smallest size the app
+ * supports), so every default arrangement can be played on it.
+ */
+export const DEFAULT_BASS_LOWEST: Midi = 36;
 
 const CENTRE_WEIGHT = 0.5;
 const TOP_TARGET_WEIGHT = 2;
@@ -204,6 +208,11 @@ export interface VoiceSequenceOptions extends VoiceOptions {
   floors?: (Midi | undefined)[];
   /** Optional per-chord sizes (overrides `size`). */
   sizes?: (number | undefined)[];
+  /**
+   * Treat the chords as a loop: the movement from the last voicing back to the first counts too, so
+   * a repeated progression can use the same voicings every time round. Ignored with `previous`.
+   */
+  cyclic?: boolean;
 }
 
 /**
@@ -230,35 +239,59 @@ export function voiceSequence(chords: Chord[], opts: VoiceSequenceOptions = {}):
   });
 
   const prev = opts.previous && opts.previous.length > 0 ? opts.previous : undefined;
-  let dp = cands[0].map((v, k) => stat[0][k] + (prev ? voiceMovement(prev, v) : 0));
-  const back: number[][] = [cands[0].map(() => -1)];
-  for (let i = 1; i < chords.length; i++) {
-    const next: number[] = [];
-    const bk: number[] = [];
-    for (let k = 0; k < cands[i].length; k++) {
-      let best = Infinity;
-      let bj = 0;
-      for (let j = 0; j < cands[i - 1].length; j++) {
-        const c = dp[j] + voiceMovement(cands[i - 1][j], cands[i][k]);
-        if (c < best - 1e-9) {
-          best = c;
-          bj = j;
+  const n = chords.length;
+
+  /** Chain DP; `start` (if given) fixes chord 0's candidate; `ring` adds the last → first movement. */
+  const solve = (start: number | undefined, ring: boolean): { cost: number; path: number[] } => {
+    let dp = cands[0].map((v, k) =>
+      start !== undefined && k !== start ? Infinity : stat[0][k] + (prev ? voiceMovement(prev, v) : 0),
+    );
+    const back: number[][] = [cands[0].map(() => -1)];
+    for (let i = 1; i < n; i++) {
+      const next: number[] = [];
+      const bk: number[] = [];
+      for (let k = 0; k < cands[i].length; k++) {
+        let best = Infinity;
+        let bj = 0;
+        for (let j = 0; j < cands[i - 1].length; j++) {
+          if (!Number.isFinite(dp[j])) continue;
+          const c = dp[j] + voiceMovement(cands[i - 1][j], cands[i][k]);
+          if (c < best - 1e-9) {
+            best = c;
+            bj = j;
+          }
         }
+        next.push(best + stat[i][k]);
+        bk.push(bj);
       }
-      next.push(best + stat[i][k]);
-      bk.push(bj);
+      dp = next;
+      back.push(bk);
     }
-    dp = next;
-    back.push(bk);
+    const total = dp.map((c, k) => (ring && start !== undefined ? c + voiceMovement(cands[n - 1][k], cands[0][start]) : c));
+    let k = 0;
+    for (let j = 1; j < total.length; j++) if (total[j] < total[k] - 1e-9) k = j;
+    const path = new Array<number>(n);
+    const cost = total[k];
+    for (let i = n - 1; i >= 0; i--) {
+      path[i] = k;
+      k = back[i][k];
+    }
+    return { cost, path };
+  };
+
+  let path: number[];
+  if (opts.cyclic && !prev && n > 1) {
+    // Ring: try every voicing of the first chord as the loop's anchor.
+    let best: { cost: number; path: number[] } | undefined;
+    for (let s0 = 0; s0 < cands[0].length; s0++) {
+      const r = solve(s0, true);
+      if (!best || r.cost < best.cost - 1e-9) best = r;
+    }
+    path = (best ?? solve(undefined, false)).path;
+  } else {
+    path = solve(undefined, false).path;
   }
-  let k = 0;
-  for (let j = 1; j < dp.length; j++) if (dp[j] < dp[k] - 1e-9) k = j;
-  const out: Midi[][] = new Array<Midi[]>(chords.length);
-  for (let i = chords.length - 1; i >= 0; i--) {
-    out[i] = [...cands[i][k]];
-    k = back[i][k];
-  }
-  return out;
+  return path.map((k, i) => [...cands[i][k]]);
 }
 
 /** Right-hand voicing, ascending MIDI numbers. Always contains the root, third (if any) unless size<3. */
@@ -267,7 +300,7 @@ export function voiceChord(chord: Chord, opts: VoiceOptions = {}): Midi[] {
 }
 
 export interface BassOptions {
-  /** Lowest allowed bass note. Default 33 (A1). Bass note placed in [lowest, lowest+11]. */
+  /** Lowest allowed bass note. Default 36 (C2). Bass note placed in [lowest, lowest+11]. */
   lowest?: Midi;
   /** Add the octave above. Default false. */
   octave?: boolean;

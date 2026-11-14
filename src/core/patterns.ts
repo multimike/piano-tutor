@@ -8,7 +8,12 @@
  *   { hand, beat, beats, sel, velocity } generated for a given number of beats per bar.
  *   `beat`/`beats` are on a STRAIGHT grid; offbeat 8ths (x.5) are moved to x + swing when arranging
  *   (0.5 → straight, 0.66 → swung). Ends are mapped the same way, so swung 8ths last 0.66 / 0.34.
- * - RH `sel`: 'all' | 'top' | 'bottom' | 'middle' | index (clamped) | 'passing'.
+ * - RH `sel`: 'all' | 'top' | 'bottom' | 'middle' | index (clamped) | 'passing' | 'push'.
+ *   'push' (ballad-push, "and" of 4) is an anticipation: when it ends exactly at a chord change it
+ *   plays the NEXT chord's voicing an eighth early and is tied over the bar line (the next chord's
+ *   RH strike on its first beat is left out and the push note lasts through it). Its step counts as
+ *   the next chord (chordIndex / isChordChange). Elsewhere it re-strikes the current chord. The loop
+ *   seam pushes into the first chord, but beat 1 of the chart keeps its strike (the song has to start).
  *   LH `sel`: 'bass' (root + octave; root only when simplified) | 'root' | 'fifth' | 'octave' |
  *   'approach'.
  * - The pattern is laid on the chart's bar grid (bars at multiples of beatsPerBar from beat 0). Each
@@ -16,8 +21,12 @@
  *   events longer than a bar repeat the bar pattern and shorter ones take part of it. When an event
  *   starts mid-bar and a hand has no cell starting exactly there, the cell(s) of that hand sounding at
  *   that moment are re-struck at the chord change, so every chord change is played.
- * - Voicings come from core/voicing (whole chart voiced with minimal total movement). The RH is kept
- *   above the LH's highest note of each chord so the hands never need the same key.
+ * - Voicings come from core/voicing. A chart that repeats a progression (C F G Am ×4) is voiced as
+ *   ONE loop (the wrap back to the first chord counts) and that voicing is reused on every pass, so a
+ *   chord always has the same hand position and bass octave. The RH is kept above the LH's highest
+ *   note of each chord so the hands never need the same key.
+ * - LH 'fifth' under a slash chord (G/C, C/E, Am/C) stays with the bass: the perfect fifth above the
+ *   bass when it is a chord tone (G/C → C–G), otherwise the bass an octave up — so a pedal stays a pedal.
  * - Re-strikes: within one hand, a note always ends (at least 0.05 beat) before the same MIDI note
  *   starts again; identical notes starting together are merged.
  * - 'gospel' passing chord: on the last beat of each chord event (when the next chord has a different
@@ -39,12 +48,12 @@ import type {
   StyleInfo,
   Step,
 } from './types';
-import { CHORD_INTERVALS, chordAtBeat, pc } from './theory';
-import { DEFAULT_BASS_LOWEST, DEFAULT_RH_RANGE, bassNotes, voiceChord, voiceSequence } from './voicing';
+import { CHORD_INTERVALS, chordAtBeat, chordsEqual, pc } from './theory';
+import { DEFAULT_BASS_LOWEST, DEFAULT_RH_RANGE, bassNotes, voiceChord, voiceSequence, voicingTones } from './voicing';
 
 // ─── Cells ──────────────────────────────────────────────────────────────────
 
-type RhSel = 'all' | 'top' | 'bottom' | 'middle' | 'passing' | number;
+type RhSel = 'all' | 'top' | 'bottom' | 'middle' | 'passing' | 'push' | number;
 type LhSel = 'bass' | 'root' | 'fifth' | 'octave' | 'approach';
 
 type Cell =
@@ -190,7 +199,7 @@ const DEFS: StyleDef[] = [
       fit(bpb, [
         ...rootFifth(bpb, 'bass', 82, 72),
         ...range(bpb - 1).map((b) => R(b, 1, 'all', b === 0 ? 80 : 68)),
-        R(bpb - 0.5, 0.5, 'all', 90),
+        R(bpb - 0.5, 0.5, 'push', 90),
       ]),
   },
   {
@@ -390,9 +399,9 @@ export interface ArrangeOptions {
   title?: string;
   /** RH range [lo, hi]. Default [53, 79]. */
   rhRange?: [Midi, Midi];
-  /** Lowest LH note. Default 33. */
+  /** Lowest LH note. Default 36 (C2, the lowest key of a 61-key keyboard). */
   lhLowest?: Midi;
-  /** Simplify for beginners: drop to 2-note RH voicings (top two) and single LH notes. */
+  /** Simplify for beginners: 2-note RH voicings (root + third, so major/minor stays clear) and single LH notes. */
   simplify?: boolean;
   /** Override the style's swing ratio (0.5 straight … ~0.66 swung). */
   swing?: number;
@@ -469,12 +478,44 @@ export function retimeChart(chart: ChordChart, toBeatsPerBar = 3): ChordChart {
   return { ...chart, beatsPerBar: toBeatsPerBar, events, totalBeats: Math.max(totalBeats, lastEnd) };
 }
 
-/** The chord's fifth (perfect, diminished or augmented) placed above `root` within an octave. */
+/**
+ * The LH "fifth" above the bass note `root`: the chord's fifth (perfect, diminished or augmented)
+ * within an octave. Under a slash bass (G/C, Am/C, C/E) the LH stays with the bass instead: the
+ * perfect fifth above the bass when that is a chord tone, otherwise the bass an octave up.
+ */
 function fifthAbove(chord: Chord, root: Midi): Midi {
+  if (chord.bass !== undefined && chord.bass % 12 !== chord.root % 12) {
+    const tones = CHORD_INTERVALS[chord.quality].map((i) => (chord.root + i) % 12);
+    return tones.includes((pc(root) + 7) % 12) ? root + 7 : root + 12;
+  }
   const fifthPc = (chord.root + CHORD_INTERVALS[chord.quality][2]) % 12;
   let d = (fifthPc - pc(root) + 12) % 12;
   if (d === 0) d = 12;
   return root + d;
+}
+
+/**
+ * Smallest p such that the events' chords repeat every p events (p divides the count), so a chart
+ * of the same loop played 4 times has p = loop length. A chart with no repetition has p = n.
+ */
+function loopPeriod(events: ChordEvent[]): number {
+  const n = events.length;
+  for (let p = 1; p < n; p++) {
+    if (n % p !== 0) continue;
+    let ok = true;
+    for (let i = p; i < n && ok; i++) ok = chordsEqual(events[i].chord, events[i % p].chord);
+    if (ok) return p;
+  }
+  return n;
+}
+
+/** Two-note simplification: root (or sus tone) and third from the voice-led voicing, not the top two. */
+function simplifyRh(v: Midi[], chord: Chord): Midi[] {
+  if (v.length <= 2) return v;
+  const keep = new Set(voicingTones(chord, 2));
+  const out: Midi[] = [];
+  for (const m of v) if (keep.has(pc(m)) && !out.some((o) => pc(o) === pc(m))) out.push(m);
+  return out.length === 2 ? out : v.slice(-2);
 }
 
 interface EventVoices {
@@ -486,7 +527,7 @@ interface EventVoices {
   approach?: { note: Midi; rh: Midi[] };
 }
 
-function pickRh(v: Midi[], sel: Exclude<RhSel, 'passing'>): Midi[] {
+function pickRh(v: Midi[], sel: Exclude<RhSel, 'passing' | 'push'>): Midi[] {
   if (v.length === 0) return [];
   switch (sel) {
     case 'all':
@@ -579,14 +620,24 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
   const usesLh = new Set<LhSel>(cells.flatMap((c) => (c.hand === 'L' ? [c.sel] : [])));
   const usesPassing = cells.some((c) => c.hand === 'R' && c.sel === 'passing');
 
-  // LH: roots voice-led (closest octave to the previous bass).
-  const roots: Midi[] = [];
+  // One pass of the loop is voiced; every repeat reuses it (same shapes each time round).
+  const period = loopPeriod(events);
+  const cyc = <T,>(xs: T[]): T[] => events.map((_e, i) => xs[i % period]);
+
+  // LH: roots voice-led (closest octave to the previous bass) over one pass.
+  const cycleRoots: Midi[] = [];
   let prevRoot: Midi | undefined;
-  for (const ev of events) {
+  for (const ev of events.slice(0, period)) {
     const r = bassNotes(ev.chord, { lowest, previous: prevRoot })[0];
-    roots.push(r);
+    cycleRoots.push(r);
     prevRoot = r;
   }
+  // A step down that the bass window would turn into a leap up (C2 → B2 for C → G/B, the floor
+  // being C2): play the earlier bass an octave higher instead, so the line walks C3 → B2 → A2.
+  for (let i = period - 2; i >= 0; i--) {
+    if (cycleRoots[i + 1] - cycleRoots[i] >= 10 && cycleRoots[i] + 12 <= lowest + 18) cycleRoots[i] += 12;
+  }
+  const roots = cyc(cycleRoots);
   const voices: EventVoices[] = events.map((ev, i) => ({
     rh: [],
     root: roots[i],
@@ -613,29 +664,53 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
     return ns.length ? Math.max(...ns) : -Infinity;
   });
   const floors = lhMax.map((m) => (Number.isFinite(m) ? m + 1 : undefined));
-  const rh = voiceSequence(events.map((e) => e.chord), { range: rhRange, floors });
-  const top2 = (v: Midi[]): Midi[] => (simplify ? v.slice(-2) : v);
+  const rh = cyc(
+    voiceSequence(events.slice(0, period).map((e) => e.chord), { range: rhRange, floors: floors.slice(0, period), cyclic: true }),
+  );
+  const simple = (v: Midi[], chord: Chord): Midi[] => (simplify ? simplifyRh(v, chord) : v);
   voices.forEach((v, i) => {
-    v.rh = top2(rh[i]);
+    v.rh = simple(rh[i], events[i].chord);
     if (v.approach) {
       const lo = Math.max(rhRange[0], v.approach.note + 1, floors[i] ?? -Infinity);
       const passing: Chord = { root: pc(v.approach.note), quality: 'dim7' };
-      v.approach.rh = top2(voiceChord(passing, { previous: rh[i], range: [lo, rhRange[1]], size: rh[i].length }));
+      v.approach.rh = simple(voiceChord(passing, { previous: rh[i], range: [lo, rhRange[1]], size: rh[i].length }), passing);
     }
   });
 
   const notes: NoteEvent[] = [];
   const total = work.totalBeats;
+  /** Anticipations: the push notes tied into event j (j → notes), and their step overrides. */
+  const pushedInto = new Map<number, NoteEvent[]>();
+  const anticipations: { beat: number; chordIndex: number }[] = [];
   events.forEach((ev, i) => {
     const s = ev.startBeat;
     const e = Math.min(ev.startBeat + ev.beats, total > 0 ? total : Infinity);
     if (!(e - s > EPS)) return;
     const v = voices[i];
+    const tied = pushedInto.get(i);
     const emit = (cell: Cell, start: number, end: number): void => {
       const inLastBeat = start >= e - 1 - EPS;
       let midis: Midi[];
-      if (cell.hand === 'R') {
-        midis = cell.sel === 'passing' ? (v.approach && inLastBeat ? v.approach.rh : v.rh) : pickRh(v.rh, cell.sel);
+      if (cell.hand === 'R' && tied && Math.abs(start - s) < EPS) {
+        // This chord was pushed an eighth early: hold the push through beat 1 instead of re-striking.
+        for (const n of tied) n.beats = Math.max(n.beats, end - n.startBeat);
+        return;
+      }
+      if (cell.hand === 'R' && cell.sel === 'push') {
+        const next = i + 1 < events.length ? i + 1 : 0;
+        const nextEv = events[next];
+        const contiguous = next === 0 ? Math.abs(e - total) < EPS && events[0].startBeat < EPS : Math.abs(nextEv.startBeat - e) < EPS;
+        if (Math.abs(end - e) < EPS && contiguous && events.length > 1) {
+          const velocity = Math.max(1, Math.min(127, Math.round(cell.velocity)));
+          const pushed = voices[next].rh.map((midi): NoteEvent => ({ midi, startBeat: start, beats: end - start, hand: 'R', velocity }));
+          notes.push(...pushed);
+          anticipations.push({ beat: start, chordIndex: next });
+          if (next !== 0) pushedInto.set(next, pushed);
+          return;
+        }
+        midis = v.rh;
+      } else if (cell.hand === 'R') {
+        midis = cell.sel === 'passing' ? (v.approach && inLastBeat ? v.approach.rh : v.rh) : cell.sel === 'push' ? v.rh : pickRh(v.rh, cell.sel);
       } else if (cell.sel === 'approach') {
         midis = v.approach && inLastBeat ? [v.approach.note] : v.bass;
       } else {
@@ -682,7 +757,7 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
     styleId,
     level: style.difficulty,
     notes: cleaned,
-    steps: buildSteps(cleaned, work),
+    steps: buildSteps(cleaned, work, undefined, anticipations),
     totalBeats: work.totalBeats,
   };
 }
@@ -712,7 +787,13 @@ function eventIndexAt(chart: ChordChart, beat: number, tolerance: number): numbe
  * every step whose chordIndex differs from the previous step's (so a chord with no notes of its own
  * cannot steal the flag). Notes within a step are ordered LH first, then by pitch.
  */
-export function buildSteps(notes: NoteEvent[], chart: ChordChart, tolerance = 0.05): Step[] {
+export function buildSteps(
+  notes: NoteEvent[],
+  chart: ChordChart,
+  tolerance = 0.05,
+  /** Steps that start at `beat` belong to `chordIndex` (anticipated chords, e.g. the ballad push). */
+  anticipations: readonly { beat: number; chordIndex: number }[] = [],
+): Step[] {
   const tol = Math.max(0, tolerance);
   const sorted = [...notes].sort(
     (a, b) => a.startBeat - b.startBeat || (a.hand === b.hand ? 0 : a.hand === 'L' ? -1 : 1) || a.midi - b.midi,
@@ -727,7 +808,8 @@ export function buildSteps(notes: NoteEvent[], chart: ChordChart, tolerance = 0.
   let prevChord = Number.NaN;
   groups.forEach((g, index) => {
     const startBeat = g[0].startBeat;
-    const chordIndex = eventIndexAt(chart, startBeat, tol);
+    const pushed = anticipations.find((a) => Math.abs(a.beat - startBeat) <= tol + 1e-9);
+    const chordIndex = pushed ? pushed.chordIndex : eventIndexAt(chart, startBeat, tol);
     const ordered = [...g].sort((a, b) => (a.hand === b.hand ? 0 : a.hand === 'L' ? -1 : 1) || a.midi - b.midi);
     steps.push({ index, startBeat, notes: ordered, chordIndex, isChordChange: chordIndex !== prevChord });
     prevChord = chordIndex;

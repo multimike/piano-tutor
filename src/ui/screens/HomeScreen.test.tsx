@@ -124,6 +124,21 @@ describe('HomeScreen', () => {
 });
 
 describe('home model', () => {
+  it('Continue and roles ignore path exercises left in activeSongIds by older versions', () => {
+    const services = createTestServices();
+    const base = services.profiles.create('T');
+    const step = LEARNING_PATH[0];
+    const pathId = `path-${step.id}`;
+    const p: Profile = {
+      ...base,
+      activeSongIds: [pathId, 'prog-pop-axis'],
+      sessions: [summary('prog-pop-axis', '2026-11-10T10:00:00.000Z'), summary(pathId, '2026-11-12T10:00:00.000Z')],
+      songProgress: { [pathId]: progress(pathId, 0.2), 'prog-pop-axis': progress('prog-pop-axis', 0.9) },
+    };
+    expect(songRoles(p)).toEqual({});
+    expect(continueTarget(p)).toMatchObject({ kind: 'song', songId: 'prog-pop-axis' });
+  });
+
   it('previews one pass of a repeating loop', () => {
     expect(chordPreview(['C', 'G', 'Am', 'F', 'C', 'G', 'Am', 'F'])).toEqual({ chords: ['C', 'G', 'Am', 'F'], more: false });
     expect(chordPreview(Array.from({ length: 12 }, (_, i) => `X${i}`)).more).toBe(true);

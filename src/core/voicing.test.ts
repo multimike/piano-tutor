@@ -173,19 +173,21 @@ describe('voiceChart / voiceSequence', () => {
 
   it('passes LH options', () => {
     const { lh } = voiceChart(dbLoop, { lh: { octave: true } });
-    expect(lh).toEqual([[37, 49], [42, 54], [44, 56], [34, 46]]); // Bb1 is the lowest Bb ≥ A1
+    expect(lh).toEqual([[37, 49], [42, 54], [44, 56], [46, 58]]); // Bb2: the lowest Bb ≥ C2
   });
 });
 
 describe('bassNotes', () => {
   it('places the root in [lowest, lowest+11]', () => {
     expect(bassNotes(C('Db'))).toEqual([37]); // Db2
-    expect(bassNotes(C('A'))).toEqual([33]); // A1
+    expect(bassNotes(C('A'))).toEqual([45]); // A2 (the default floor is C2 = 36)
+    expect(bassNotes(C('C'))).toEqual([36]); // C2, lowest key of a 61-key keyboard
     expect(bassNotes(C('G#'))).toEqual([44]); // G#2
     expect(bassNotes(C('C'), { lowest: 40 })).toEqual([48]);
   });
   it('uses the slash bass', () => {
-    expect(bassNotes(C('G/B'))).toEqual([35]);
+    expect(bassNotes(C('G/B'))).toEqual([47]);
+    expect(bassNotes(C('G/B'), { lowest: 33 })).toEqual([35]);
     expect(bassNotes(C('C/E'), { lowest: 36 })).toEqual([40]);
   });
   it('adds the octave', () => {
@@ -217,5 +219,19 @@ describe('inversions', () => {
       expect(pcs(v)).toEqual([2, 5, 7, 11]);
       expect(v[3] - v[0]).toBeLessThan(12);
     }
+  });
+});
+
+describe('voiceSequence cyclic (regression: loops keep the same shapes)', () => {
+  it('voices a loop so the wrap-around is as smooth as any other change', () => {
+    const loop = ['C', 'F', 'G', 'Am'].map(C);
+    const once = voiceSequence(loop, { cyclic: true });
+    // Voicing the loop twice in a row with the end of pass 1 as `previous` gives the same shapes.
+    const again = voiceSequence(loop, { previous: once[once.length - 1] });
+    expect(again).toEqual(once);
+    expect(maxVoiceMove(once[3], once[0])).toBeLessThanOrEqual(5);
+  });
+  it('is the same as the chain DP for one chord', () => {
+    expect(voiceSequence([C('C')], { cyclic: true })).toEqual(voiceSequence([C('C')]));
   });
 });

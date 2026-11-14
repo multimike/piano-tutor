@@ -74,7 +74,10 @@ function isEditableElement(x: unknown): boolean {
   const el = asElement(x);
   if (!el) return false;
   const tag = el.tagName.toUpperCase();
-  if (tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  // SELECT is deliberately not "typing": a focused dropdown (e.g. the one just used in Settings) must
+  // not swallow notes, and preventDefault on mapped keys also stops its letter typeahead from
+  // silently picking another option.
+  if (tag === 'TEXTAREA') return true;
   if (tag === 'INPUT') {
     const type = (el.getAttribute?.('type') ?? 'text').toLowerCase();
     return !NON_TEXT_INPUT_TYPES.has(type);
@@ -118,8 +121,12 @@ export class MidiManager {
   private readonly bound = new Map<string, MIDIInput>();
   /** Port keys ("in:id" / "out:id") seen as connected at the last scan. */
   private known = new Set<string>();
-  /** Notes held per MIDI input (released if the input goes away). */
-  private readonly heldByInput = new Map<string, Set<Midi>>();
+  /**
+   * Notes held per MIDI input: pitch → the MIDI channels (0–15) currently holding it. Pianos in
+   * Dual/Layer mode send every key on two channels; the app hears one note per key (on when the
+   * first channel presses it, off when the last one releases it). Released if the input goes away.
+   */
+  private readonly heldByInput = new Map<string, Map<Midi, Set<number>>>();
   /** Sustain pedal state per MIDI input; the manager reports "down" if any input holds it. */
   private readonly sustainByInput = new Map<string, boolean>();
   private sustainDown = false;
@@ -240,6 +247,11 @@ export class MidiManager {
     };
   }
 
+  /** Whether the sustain pedal is down right now (on any listened-to input). */
+  isSustainDown(): boolean {
+    return this.sustainDown;
+  }
+
   /** Device list changed; `connected` lists ports that just appeared (used to "wake up" the app). */
   onDevicesChanged(cb: (connected: MidiPortInfo[]) => void): () => void {
     this.deviceListeners.add(cb);
@@ -248,18 +260,25 @@ export class MidiManager {
     };
   }
 
-  /** Send raw bytes to an output (default: selected output). No-op if none. */
-  send(bytes: number[], outputId?: string, timestamp?: number): void {
+  /**
+   * Send raw bytes to an output (default: selected output). No-op if none.
+   * Returns true when the bytes were handed to a connected port, false when they were dropped (no
+   * access yet, no/unknown/disconnected output, or the port threw) — callers that need a message to
+   * arrive (e.g. the lit-key channel mute) retry later.
+   */
+  send(bytes: number[], outputId?: string, timestamp?: number): boolean {
     const id = outputId ?? this.selectedOutput;
-    if (!id || !this.access) return;
+    if (!id || !this.access) return false;
     const out = this.access.outputs.get(id);
-    if (!out || !isConnected(out)) return;
+    if (!out || !isConnected(out)) return false;
     try {
       if (timestamp !== undefined && Number.isFinite(timestamp)) out.send(bytes, timestamp);
       else out.send(bytes);
+      return true;
     } catch (err) {
       // Port vanished mid-send or invalid bytes: never let a light/backing message crash the app.
       console.warn('MIDI send failed', err);
+      return false;
     }
   }
 
@@ -282,7 +301,7 @@ export class MidiManager {
    * 'z'/'x' shift octave down/up. Ignores key repeat and typing in inputs/textareas.
    *
    * Details: ignores keys with Ctrl/Alt/Meta (browser shortcuts) and while focus is in a text input,
-   * textarea, select or contenteditable. Physical key positions are used (see keyOf). Octave shifts
+   * textarea or contenteditable (a focused select still plays, and its typeahead is suppressed). Physical key positions are used (see keyOf). Octave shifts
    * keep the whole mapped span inside MIDI 0–127. A key's note-off always releases the note it
    * started, even if the octave changed in between. Held notes are released on window blur and detach.
    */
@@ -403,7 +422,7 @@ export class MidiManager {
     this.heldByInput.delete(id);
     if (held) {
       const t = nowMs();
-      for (const midi of [...held].sort((a, b) => a - b)) {
+      for (const midi of [...held.keys()].sort((a, b) => a - b)) {
         this.emitNote({ type: 'off', midi, velocity: 0, timeMs: t, source: 'midi', inputId: id });
       }
     }
@@ -419,6 +438,8 @@ export class MidiManager {
     const kind = status & 0xf0;
     const timeMs = Number.isFinite(ev.timeStamp) && ev.timeStamp > 0 ? ev.timeStamp : nowMs();
 
+    const channel = status & 0x0f;
+
     if (kind === 0x90 || kind === 0x80) {
       if (data.length < 3) return;
       const midi = data[1] & 0x7f;
@@ -426,13 +447,23 @@ export class MidiManager {
       let held = this.heldByInput.get(inputId);
       if (kind === 0x90 && velocity > 0) {
         if (!held) {
-          held = new Set();
+          held = new Map();
           this.heldByInput.set(inputId, held);
         }
-        held.add(midi);
-        this.emitNote({ type: 'on', midi, velocity, timeMs, source: 'midi', inputId });
+        let channels = held.get(midi);
+        if (!channels) held.set(midi, (channels = new Set()));
+        // First channel to press the key → note-on. The same key on another channel while it is held
+        // is a Dual/Layer copy → silent. A re-strike on the key's main (lowest) channel still counts.
+        const report = channels.size === 0 || (channels.has(channel) && channel === Math.min(...channels));
+        channels.add(channel);
+        if (report) this.emitNote({ type: 'on', midi, velocity, timeMs, source: 'midi', inputId });
       } else {
-        held?.delete(midi);
+        const channels = held?.get(midi);
+        if (channels) {
+          if (!channels.delete(channel)) return; // another channel's key-up for a key this one never pressed
+          if (channels.size > 0) return; // still held on a layered channel
+          held?.delete(midi);
+        }
         this.emitNote({ type: 'off', midi, velocity: kind === 0x80 ? velocity : 0, timeMs, source: 'midi', inputId });
       }
       return;
@@ -446,10 +477,17 @@ export class MidiManager {
         this.sustainByInput.set(inputId, value >= 64);
         this.updateSustain();
       } else if (cc === 120 || cc === 123) {
-        // All sound / all notes off from the device: release everything it was holding.
+        // All sound / all notes off from the device: release what it was holding on that channel.
         const held = this.heldByInput.get(inputId);
-        this.heldByInput.delete(inputId);
-        if (held) for (const midi of [...held].sort((a, b) => a - b)) {
+        if (!held) return;
+        const released: Midi[] = [];
+        for (const [midi, channels] of held) {
+          if (!channels.delete(channel) || channels.size > 0) continue;
+          held.delete(midi);
+          released.push(midi);
+        }
+        if (held.size === 0) this.heldByInput.delete(inputId);
+        for (const midi of released.sort((a, b) => a - b)) {
           this.emitNote({ type: 'off', midi, velocity: 0, timeMs, source: 'midi', inputId });
         }
       }

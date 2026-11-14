@@ -175,12 +175,13 @@ describe('buildBackingTimeline', () => {
     expect(t.events).toEqual([]);
   });
 
-  it('bass is re-struck on each bar of a long chord and follows slash basses (G/B → B1)', () => {
+  it('bass is re-struck on each bar of a long chord and follows slash basses (G/B → B2)', () => {
     const a = arrange(chartFromSymbols(['C', 'G/B', 'Am', 'F'], { key: 'C', barsPerChord: 2 }), 'pulse');
     const t = tl({ arrangement: a, hands: 'both', parts: { ...NONE, bass: true } });
     const bass = notesOf(t.events, 'bass');
+    // Default LH floor is C2 (36, lowest key of a 61-key keyboard): B and A sit in the C2 octave.
     expect(bass.map((n) => [n.midi, n.beat])).toEqual([
-      [36, 0], [36, 4], [35, 8], [35, 12], [33, 16], [33, 20], [41, 24], [41, 28],
+      [36, 0], [36, 4], [47, 8], [47, 12], [45, 16], [45, 20], [41, 24], [41, 28],
     ]);
     expect(bass[0].velocity).toBeGreaterThan(bass[1].velocity);
     // Each note ends a hair before the re-strike.

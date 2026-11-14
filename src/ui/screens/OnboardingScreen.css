@@ -105,17 +105,15 @@
 }
 .ob-km-black kbd { color: var(--key-white); font-size: 0.68rem; }
 .ob-km-white.is-lit { background: var(--lit-now); border-color: var(--accent); }
-.ob-km-black.is-lit { background: var(--accent-strong); }
+/* Lit black key: light amber with dark ink so the pressed letter stays readable in both themes. */
+.ob-km-black.is-lit { background: var(--lit-now); box-shadow: inset 0 0 0 2px var(--accent-strong); }
+.ob-km-black.is-lit, .ob-km-black.is-lit kbd { color: var(--key-black); }
 
 /* Keyboard step */
 .ob-q { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
 .ob-q-title { font-size: 1.02rem; margin: 0; }
 .ob-q .cm-seg, .ob-q .seg { flex-wrap: wrap; }
 .ob-hint, .ob-q-answer p { margin: 0; }
-.ob-link {
-  background: none; border: 0; padding: 0; color: var(--teal); text-decoration: underline;
-  text-underline-offset: 2px; cursor: pointer; font-weight: 600;
-}
 
 /* Play step */
 .ob-play { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px 0; }

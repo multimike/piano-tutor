@@ -5,6 +5,7 @@ import {
   beatsPerBarFor,
   chooseSplitPoint,
   detectChordChart,
+  handsFromParts,
   importSongFromMidi,
   parseMidiFile,
   quantiseNotes,
@@ -340,6 +341,13 @@ describe('beatsPerBarFor', () => {
 });
 
 describe('detectChordChart', () => {
+  it('judges chords against the song\'s mode (D minor: C–D–A over C is F6/C, not "no chord")', () => {
+    const n = (midi: number, startBeat: number): NoteEvent => ({ midi, startBeat, beats: 4, velocity: 80, hand: 'L' });
+    const notes = [n(50, 0), n(53, 0), n(57, 0), n(48, 4), n(50, 4), n(57, 4)];
+    const chart = detectChordChart(notes, { key: 'D', mode: 'minor', beatsPerBar: 4, bpm: 90 });
+    expect(chart.events.map(e => e.chord)).toEqual([{ root: 2, quality: 'min' }, { root: 5, quality: '6', bass: 0 }]);
+  });
+
   const opts = { key: 'C' as const, mode: 'major' as const, beatsPerBar: 4, bpm: 100 };
   const triad = (ms: number[], start: number, beats: number): NoteEvent[] => ms.map((m) => n(m, start, beats));
 
@@ -555,5 +563,107 @@ describe('reduceReference', () => {
     const a = reduceReference(song, 4);
     a.notes[0].midi = 0;
     expect(JSON.stringify(song.reference)).toBe(before);
+  });
+});
+
+// ─── Pickups and hand parts ─────────────────────────────────────────────────
+
+/** Absolute-tick events → one track chunk body (sorted; note-offs before note-ons at equal ticks). */
+function trackFrom(events: { tick: number; bytes: number[] }[], name?: string): number[] {
+  const order = (b: number[]): number => ((b[0] & 0xf0) === 0x80 ? 0 : 1);
+  const sorted = [...events].sort((a, b) => a.tick - b.tick || order(a.bytes) - order(b.bytes));
+  const out: number[] = name ? [0, 0xff, 0x03, name.length, ...[...name].map((c) => c.charCodeAt(0))] : [];
+  let last = 0;
+  for (const e of sorted) {
+    out.push(...vlq(e.tick - last), ...e.bytes);
+    last = e.tick;
+  }
+  return [...out, ...EOT];
+}
+
+const TPQ = 480;
+const noteEv = (midi: number, beat: number, beats: number, ch = 0) => [
+  { tick: Math.round(beat * TPQ), bytes: [0x90 | ch, midi, 80] },
+  { tick: Math.round((beat + beats) * TPQ), bytes: [0x80 | ch, midi, 0] },
+];
+const timeSig = (beat: number, num: number, den: number) => ({ tick: beat * TPQ, bytes: [0xff, 0x58, 4, num, Math.log2(den), 24, 8] });
+
+/** C – G – Am – F, one whole-note chord per bar (bass + triad), starting at `from`. */
+const CHORDS = [[48, 60, 64, 67], [43, 59, 62, 67], [45, 60, 64, 69], [41, 60, 65, 69]];
+const progression = (from: number) => CHORDS.flatMap((c, i) => c.flatMap((m) => noteEv(m, from + 4 * i, 4)));
+
+describe('importSongFromMidi: pickups (anacrusis)', () => {
+  it('a 1-beat melodic pickup does not shift the chord grid', () => {
+    const song = importSongFromMidi(smf(0, TPQ, [trackFrom([...noteEv(67, 0, 1), ...progression(1)])]), { title: 'Up' });
+    expect(chartSymbols(song.chart)).toEqual(['C', 'G', 'Am', 'F']);
+    // The pickup is padded into a bar of its own: chords change on bar lines.
+    expect(song.chart.events.map((e) => e.startBeat)).toEqual([0, 8, 12, 16]);
+    expect(song.chart.beatsPerBar).toBe(4);
+    expect(song.reference!.find((x) => x.midi === 67 && x.beats === 1)!.startBeat).toBe(3);
+    expect(song.notes).toMatch(/1-beat pickup/);
+  });
+
+  it('a 2-beat pickup is found too', () => {
+    const song = importSongFromMidi(
+      smf(0, TPQ, [trackFrom([...noteEv(64, 0, 1), ...noteEv(65, 1, 1), ...progression(2)])]),
+      { title: 'Up' },
+    );
+    expect(chartSymbols(song.chart)).toEqual(['C', 'G', 'Am', 'F']);
+    expect(song.chart.events.every((e) => e.startBeat % 4 === 0)).toBe(true);
+  });
+
+  it('a pickup written as its own time signature (1/4, then 4/4) keeps 4/4 as the meter', () => {
+    const data = smf(0, TPQ, [trackFrom([timeSig(0, 1, 4), timeSig(1, 4, 4), ...noteEv(67, 0, 1), ...progression(1)])]);
+    const parsed = parseMidiFile(data);
+    expect(parsed.timeSignature).toEqual([4, 4]);
+    expect(parsed.pickupBeats).toBe(1);
+    expect(parsed.timeSignatures).toEqual([
+      { startBeat: 0, timeSignature: [1, 4] },
+      { startBeat: 1, timeSignature: [4, 4] },
+    ]);
+    const song = importSongFromMidi(data, { title: 'Up' });
+    expect(song.chart.beatsPerBar).toBe(4);
+    expect(chartSymbols(song.chart)).toEqual(['C', 'G', 'Am', 'F']);
+    expect(song.chart.events.map((e) => e.startBeat)).toEqual([0, 8, 12, 16]);
+  });
+
+  it('songs that start on the downbeat are left alone (also with two chords per bar)', () => {
+    const plain = importSongFromMidi(smf(0, TPQ, [trackFrom(progression(0))]), { title: 'Down' });
+    expect(plain.chart.events.map((e) => e.startBeat)).toEqual([0, 4, 8, 12]);
+    expect(plain.notes).not.toMatch(/pickup/);
+    const halves = CHORDS.flatMap((c, i) => c.flatMap((m) => noteEv(m, 2 * i, 2)));
+    const two = importSongFromMidi(smf(0, TPQ, [trackFrom([...halves, ...halves.map((e) => ({ ...e, tick: e.tick + 8 * TPQ }))])]), { title: 'Two' });
+    expect(two.reference!.find((x) => x.midi === 48)!.startBeat).toBe(0);
+    expect(chartSymbols(two.chart)).toEqual(['C', 'G', 'Am', 'F', 'C', 'G', 'Am', 'F']);
+  });
+
+  it('the main meter is the one that covers most of the song', () => {
+    const data = smf(0, TPQ, [trackFrom([timeSig(0, 3, 4), timeSig(3, 4, 4), ...progression(3)])]);
+    expect(parseMidiFile(data).timeSignature).toEqual([4, 4]);
+  });
+});
+
+describe('importSongFromMidi: hands from the file\'s parts', () => {
+  // Melody C4 D4 E4 F4 G4 F4 E4 D4 with dips to B3/A3; LH broken chord C3-G3-E4 under it.
+  const melody = [60, 62, 64, 65, 67, 65, 64, 62, 60, 59, 57, 59, 60, 62, 64, 60];
+  const rh = melody.flatMap((m, i) => noteEv(m, i, 1));
+  const lh = melody.flatMap((_, i) => noteEv([48, 55, 64, 55][i % 4], i, 1, 1));
+
+  it('two tracks named Right/Left keep their hands (an LH E4 never replaces the melody)', () => {
+    const song = importSongFromMidi(smf(1, TPQ, [trackFrom(rh, 'Right'), trackFrom(lh, 'Left')]), { title: 'Hands' });
+    const right = song.reference!.filter((x) => x.hand === 'R').map((x) => x.midi);
+    expect(right).toEqual(melody);
+    const level1 = reduceReference(song, 1).notes.map((x) => x.midi);
+    expect(level1).toEqual(melody);
+    expect(song.notes).toMatch(/“Right” \(right\) and “Left” \(left\)/);
+  });
+
+  it('unnamed upper/lower parts are told apart by their range', () => {
+    expect(handsFromParts([{ name: 'Piano', notes: lh.filter((_, i) => i % 2 === 0).map(() => ({ midi: 50 })) }, { name: 'Piano', notes: [{ midi: 64 }] }]))
+      .toEqual(['L', 'R']);
+    expect(handsFromParts([{ name: 'Treble', notes: [{ midi: 50 }] }, { name: 'Piano', notes: [{ midi: 52 }] }])).toEqual(['R', 'L']);
+    // Two parts in the same range, or a single mixed part: the pitch split decides.
+    expect(handsFromParts([{ name: 'A', notes: [{ midi: 64 }] }, { name: 'B', notes: [{ midi: 67 }] }])).toBeNull();
+    expect(handsFromParts([{ name: 'Piano', notes: [{ midi: 48 }, { midi: 72 }] }])).toBeNull();
   });
 });

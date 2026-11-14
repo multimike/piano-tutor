@@ -6,19 +6,21 @@ import { useEffect, useId, useRef, useState } from 'react';
 import type { LightConfig, MidiPortInfo, ProfileSettings } from '../../core/types';
 import { MidiChannelLightDriver } from '../../lights/drivers';
 import { GUIDE_LEVELS } from '../../lights/guide';
+import { exportProfileBackup } from '../../profile/backup';
 import { useApp, useProfile } from '../AppContext';
 import { Segmented } from '../components/common';
 import { PianoKeyboard } from '../components/PianoKeyboard';
 import { ChannelWizard } from './settings/ChannelWizard';
 import { Section, SettingRow, SwitchRow } from './settings/controls';
 import { KeyMap } from './settings/KeyMap';
+import { downloadTextFile } from './profiles/profileFiles';
 import {
   BLINK_SPEEDS, CHANNELS, describeRange, exportFileName, KEYBOARD_PRESETS, matchPreset, MIN_SPAN, noteOptions,
   RANGE_MAX, RANGE_MIN, SESSION_LENGTHS, TEST_CHORD, TEST_LIGHTS_MS,
 } from './settings/presets';
 import './settings/SettingsScreen.css';
 
-interface Ports { ok: boolean; error?: string; inputs: MidiPortInfo[]; outputs: MidiPortInfo[] }
+interface Ports { ok: boolean; pending?: boolean; error?: string; inputs: MidiPortInfo[]; outputs: MidiPortInfo[] }
 
 const ALL_INPUTS = '';
 const NO_OUTPUT = '';
@@ -58,7 +60,9 @@ export function SettingsScreen(): JSX.Element {
   };
 
   const selectedInput = ports.inputs.find(i => i.id === s.midiInputId);
-  const statusText = !ports.ok
+  const statusText = ports.pending
+    ? 'Looking for your piano… If the browser asks to allow MIDI devices, choose Allow.'
+    : !ports.ok
     ? (ports.error ?? 'Web MIDI isn\'t available here. The computer keyboard always works.')
     : ports.inputs.length === 0
       ? 'No piano found yet. Plug it in over USB — the app wakes up by itself when it appears.'
@@ -67,7 +71,7 @@ export function SettingsScreen(): JSX.Element {
         : s.midiInputId
           ? `Your saved piano isn't connected — listening to everything for now (${ports.inputs.map(i => i.name).join(', ')}).`
           : `Listening to ${ports.inputs.length === 1 ? ports.inputs[0].name : `all ${ports.inputs.length} inputs`}.`;
-  const statusKind = !ports.ok ? 'warn' : ports.inputs.length ? 'good' : 'idle';
+  const statusKind = ports.pending ? 'idle' : !ports.ok ? 'warn' : ports.inputs.length ? 'good' : 'idle';
 
   const changeOutput = (id: string) => {
     const next = id || undefined;
@@ -110,9 +114,11 @@ export function SettingsScreen(): JSX.Element {
 
   const lightsOutput = lights.outputId;
   const lightsOutputName = portName(ports.outputs, lightsOutput);
+  /** Messages to a saved-but-unplugged output go nowhere: don't flash or probe into the void. */
+  const lightsOutputConnected = !!lightsOutput && ports.outputs.some(p => p.id === lightsOutput);
 
   const testLights = () => {
-    if (!lightsOutput) return;
+    if (!lightsOutput || !lightsOutputConnected) return;
     stopTest();
     services.lights?.clear();
     // When the app's own driver is running it already mutes this channel; don't mute/unmute twice.
@@ -151,21 +157,21 @@ export function SettingsScreen(): JSX.Element {
   const litRangeValue = litPreset?.id ?? (litMatchesMain ? 'main' : '');
 
   // ─── profile export ─────────────────────────────────────────────────────────
-  const exportProfile = () => {
-    const json = services.profiles.exportProfile(profile.id);
-    if (typeof URL.createObjectURL !== 'function') {
-      toast('Exporting isn\'t supported in this browser.', 'warn');
-      return;
+  const exportProfile = async () => {
+    try {
+      // Same file as "Who's playing?" exports: the profile plus its recordings ("Day 1 vs today").
+      const backup = await exportProfileBackup(services.profiles, services.recordings, profile.id);
+      if (!downloadTextFile(exportFileName(profile.name), backup.json)) {
+        toast('This browser could not save the file. Try Chrome, Edge or Firefox.', 'warn');
+      } else if (!backup.recordingsIncluded) {
+        toast(`Saved a backup of ${profile.name}. The recordings couldn't be read just now, so this file has progress only — try again in a moment to include them.`, 'warn');
+      } else {
+        const recs = backup.recordingCount === 0 ? '' : ` (with ${backup.recordingCount} recording${backup.recordingCount === 1 ? '' : 's'})`;
+        toast(`Saved a backup of ${profile.name}${recs} — keep the file somewhere safe.`, 'success');
+      }
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not export this profile.', 'warn');
     }
-    const url = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
-    const a = document.createElement('a');
-    a.href = url;
-    a.download = exportFileName(profile.name);
-    document.body.appendChild(a);
-    a.click();
-    a.remove();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
-    toast(`Backup of ${profile.name}'s profile saved`, 'success');
   };
 
   const volumePct = Math.round(s.backingVolume * 100);
@@ -337,7 +343,7 @@ export function SettingsScreen(): JSX.Element {
             <select id={ids.channel} className="input" value={lights.channel} onChange={e => setLights({ channel: Number(e.target.value) })}>
               {CHANNELS.map(c => <option key={c} value={c}>{c}</option>)}
             </select>
-            <button type="button" className="btn btn-sm" onClick={openWizard} disabled={!lightsOutput}>Find my channel</button>
+            <button type="button" className="btn btn-sm" onClick={openWizard} disabled={!lightsOutputConnected}>Find my channel</button>
           </div>
         </SettingRow>
         <SwitchRow
@@ -370,11 +376,13 @@ export function SettingsScreen(): JSX.Element {
           />
         </SettingRow>
         <div className="st-lights-test">
-          <button type="button" className="btn btn-primary" onClick={testLights} disabled={!lightsOutput || testing}>
+          <button type="button" className="btn btn-primary" onClick={testLights} disabled={!lightsOutputConnected || testing}>
             <span aria-hidden="true">💡</span> Test lights
           </button>
           <p className="small st-lights-note" aria-live="polite">
-            {lightNote || (lightsOutput ? 'Lights a C major chord for a moment — works before you switch lit keys on.' : 'Choose an output to test the lights.')}
+            {lightsOutput && !lightsOutputConnected
+              ? 'Your lights output isn\'t connected right now. Plug the keyboard in and switch it on — it shows up here by itself, then you can test and find the channel.'
+              : lightNote || (lightsOutput ? 'Lights a C major chord for a moment — works before you switch lit keys on.' : 'Choose an output to test the lights.')}
           </p>
         </div>
       </Section>
@@ -393,7 +401,7 @@ export function SettingsScreen(): JSX.Element {
             <span className="muted small">Playing since {formatDate(profile.createdAt)}</span>
           </div>
           <div className="row st-profile-actions">
-            <button type="button" className="btn btn-sm" onClick={exportProfile}>Export backup (JSON)</button>
+            <button type="button" className="btn btn-sm" onClick={() => { void exportProfile(); }}>Export backup (JSON)</button>
             <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate({ name: 'profiles' })}>Switch profile</button>
           </div>
         </div>
@@ -404,6 +412,7 @@ export function SettingsScreen(): JSX.Element {
           midi={services.midi}
           outputId={lightsOutput}
           outputName={lightsOutputName}
+          connected={lightsOutputConnected}
           onFound={onFound}
           onClose={() => setWizardOpen(false)}
         />

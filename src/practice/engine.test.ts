@@ -123,13 +123,15 @@ describe('wait mode', () => {
     expect(s.results).toEqual(['pending', 'pending', 'pending', 'pending']);
   });
 
-  it('waits for every note, then completes with the hesitation and moves on', () => {
+  it('waits for every note, then completes and moves on (the first step after start is untimed)', () => {
     const e = engine(WHOLE);
     e.start(1000);
     expect(press(e, [36, 48, 60, 64], 1400)).toEqual([]);
     expect(e.getState().expected).toEqual([67]);
     const ev = e.input(on(67, 1600));
-    expect(ev).toEqual([{ type: 'stepComplete', stepIndex: 0, ms: 600, played: C_ALL }]);
+    expect(ev).toEqual([{ type: 'stepComplete', stepIndex: 0, played: C_ALL, loop: 0 }]);
+    expect(e.getState().stats.timingErrorsMs).toEqual([]);
+    expect(e.getState().stats.stepsHit).toBe(1);
     const s = e.getState();
     expect(s.stepIndex).toBe(1);
     // Still holding the C chord: its G4 (67) carries over as a common tone.
@@ -151,10 +153,10 @@ describe('wait mode', () => {
   it('plays a whole pass: chord-change gaps under transition keys, accuracy, duration', () => {
     const e = engine(WHOLE);
     e.start(0);
-    strike(e, C_ALL, 300); // C activated at 0 → 300
+    strike(e, C_ALL, 300); // C activated at 0 → 300 (first step: settling in, not timed)
     const g = strike(e, G_ALL, 500); // G activated at 300 → 200 gap
     expect(types(g)).toEqual(['stepComplete', 'chordChange']);
-    expect(g[1]).toEqual({ type: 'chordChange', stepIndex: 1, ms: 200, transition: 'C→G' });
+    expect(g[1]).toMatchObject({ type: 'chordChange', stepIndex: 1, ms: 200, transition: 'C→G' });
     strike(e, AM_ALL, 900); // 400
     const last = strike(e, F_ALL, 1000); // 100
     expect(types(last)).toEqual(['stepComplete', 'chordChange', 'finished']);
@@ -163,7 +165,7 @@ describe('wait mode', () => {
     expect(s.stats.stepsTotal).toBe(4);
     expect(s.stats.stepsHit).toBe(4);
     expect(s.stats.accuracy).toBe(1);
-    expect(s.stats.timingErrorsMs).toEqual([300, 200, 400, 100]);
+    expect(s.stats.timingErrorsMs).toEqual([200, 400, 100]);
     expect(s.stats.transitions).toEqual([
       { key: 'C→G', gapsMs: [200] },
       { key: 'G→Am', gapsMs: [400] },
@@ -270,8 +272,8 @@ describe('wait mode', () => {
     expect(s.stats.stepsTotal).toBe(2);
     expect(s.stats.stepsHit).toBe(1);
     expect(s.stats.accuracy).toBe(0.5);
-    // Hesitation still recorded for the partial step.
-    expect(s.stats.timingErrorsMs).toEqual([100, 200]);
+    // Hesitation still recorded for the partial step (the first step is untimed).
+    expect(s.stats.timingErrorsMs).toEqual([200]);
     expect(s.stats.transitions).toEqual([{ key: 'C→G', gapsMs: [200] }]);
   });
 
@@ -301,7 +303,7 @@ describe('wait mode', () => {
     // RH chord tones played along are not wrong.
     expect(press(e, G_RH, 300)).toEqual([]);
     const g = press(e, [43, 55], 500);
-    expect(g[1]).toEqual({ type: 'chordChange', stepIndex: 4, ms: 300, transition: 'C→G' });
+    expect(g[1]).toMatchObject({ type: 'chordChange', stepIndex: 4, ms: 300, transition: 'C→G' });
     s = e.getState();
     expect(s.stepIndex).toBe(8);
     expect(s.stats.stepsTotal).toBe(2);
@@ -321,7 +323,7 @@ describe('wait mode', () => {
     expect(s.stepIndex).toBe(0);
     expect(s.results).toEqual(['pending', 'pending', 'pending', 'pending']);
     const c = strike(e, C_ALL, 650);
-    expect(c[1]).toEqual({ type: 'chordChange', stepIndex: 0, ms: 250, transition: 'F→C' });
+    expect(c[1]).toMatchObject({ type: 'chordChange', stepIndex: 0, ms: 250, transition: 'F→C' });
     s = e.getState();
     expect(s.stats.stepsTotal).toBe(5);
     expect(s.stats.transitions.map((t) => t.key)).toEqual(['C→G', 'G→Am', 'Am→F', 'F→C']);
@@ -462,7 +464,7 @@ describe('playalong mode', () => {
     const offs = [-40, -20, 10, 60, 100];
     const evs = G_ALL.flatMap((m, i) => e.input(on(m, 4000 + offs[i])));
     expect(evs[0]).toMatchObject({ type: 'stepComplete', stepIndex: 1, ms: 46, played: G_ALL });
-    expect(evs[1]).toEqual({ type: 'chordChange', stepIndex: 1, ms: 100, transition: 'C→G' });
+    expect(evs[1]).toMatchObject({ type: 'chordChange', stepIndex: 1, ms: 100, transition: 'C→G' });
     // Early change: Am all 120 ms early → gap −120.
     release(e, G_ALL, 4200);
     e.tick(7800);
@@ -476,7 +478,7 @@ describe('playalong mode', () => {
     e.start(0);
     strike(e, C_ALL, 0);
     // G at 4000: played 200 ms late (window 180) → not hits, and right notes late are not "wrong".
-    expect(press(e, G_ALL, 4200)).toEqual([{ type: 'stepMissed', stepIndex: 1, played: [] }]);
+    expect(press(e, G_ALL, 4200)).toMatchObject([{ type: 'stepMissed', stepIndex: 1, played: [] }]);
     const s = e.getState();
     expect(s.results[1]).toBe('missed');
     expect(s.stats.wrongNotes).toBe(0);
@@ -489,7 +491,7 @@ describe('playalong mode', () => {
     const e = play(WHOLE);
     e.start(0);
     expect(e.tick(180)).toEqual([]);
-    expect(e.tick(181)).toEqual([{ type: 'stepMissed', stepIndex: 0, played: [] }]);
+    expect(e.tick(181)).toMatchObject([{ type: 'stepMissed', stepIndex: 0, played: [] }]);
   });
 
   it('window edges are inclusive; windowMs is configurable', () => {
@@ -513,7 +515,7 @@ describe('playalong mode', () => {
     e.start(0);
     press(e, [36, 48, 60], 20);
     const ev = e.tick(500);
-    expect(ev).toEqual([{ type: 'stepMissed', stepIndex: 0, played: [36, 48, 60] }]);
+    expect(ev).toMatchObject([{ type: 'stepMissed', stepIndex: 0, played: [36, 48, 60] }]);
     expect(e.getState().results[0]).toBe('partial');
     expect(e.getState().stats.accuracy).toBe(0);
   });
@@ -616,7 +618,7 @@ describe('playalong mode', () => {
     expect(s.results).toEqual(['pending', 'pending', 'pending', 'pending']);
     expect(s.stepIndex).toBe(0);
     const c = playStep(e, WHOLE, 0, 16_000, 'both', 50);
-    expect(c[1]).toEqual({ type: 'chordChange', stepIndex: 0, ms: 50, transition: 'F→C' });
+    expect(c[1]).toMatchObject({ type: 'chordChange', stepIndex: 0, ms: 50, transition: 'F→C' });
     e.tick(18_000);
     s = e.getState();
     expect(s.status).toBe('running');
@@ -639,7 +641,7 @@ describe('playalong mode', () => {
     expect(e.beatToMs(8)).toBe(5000);
     expect(e.msToBeat(2500)).toBe(3);
     const g = playStep(e, WHOLE, 1, 3000, 'both', 20);
-    expect(g[1]).toEqual({ type: 'chordChange', stepIndex: 1, ms: 20, transition: 'C→G' });
+    expect(g[1]).toMatchObject({ type: 'chordChange', stepIndex: 1, ms: 20, transition: 'C→G' });
     // Slow down again at beat 6 (4000 ms): 60 bpm → beat 8 at 6000.
     e.setTempoFactor(1, 4000);
     expect(e.beatToMs(8)).toBe(6000);
@@ -683,7 +685,7 @@ describe('playalong mode', () => {
     expect(s.results[1]).toBe('hit');
     expect(s.stats.timingErrorsMs).toEqual([80]);
     release(e, C_RH, 130);
-    expect(e.tick(181)).toEqual([{ type: 'stepMissed', stepIndex: 0, played: [] }]);
+    expect(e.tick(181)).toMatchObject([{ type: 'stepMissed', stepIndex: 0, played: [] }]);
     // A repeated chord at 190: step 0 is resolved, step 1 already hit, step 2 (due 400) is out of
     // reach → right notes at the wrong time / a double strike, not wrong notes.
     expect(press(e, C_RH, 190)).toEqual([]);
@@ -720,5 +722,18 @@ describe('playalong mode', () => {
     expect(e.getState().status).toBe('finished');
     expect(e.input(on(60, 13_100))).toEqual([]);
     expect(e.getState().stats.velocityStdDev).toBe(0);
+  });
+});
+
+describe('tempo clamp (agrees with the audio engine)', () => {
+  it('clamps the effective bpm to 20–400 like audio/tempoMap safeBpm', () => {
+    const fast = arrange(chartFromNumerals(['I', 'V'], { key: 'C', bpm: 1000 }), 'whole');
+    const slow = arrange(chartFromNumerals(['I', 'V'], { key: 'C', bpm: 10 }), 'whole');
+    const ef = engine(fast, { tempoFactor: 1 });
+    expect(ef.bpm()).toBe(400);
+    ef.start(0);
+    expect(ef.beatToMs(4)).toBeCloseTo(600, 6); // 4 beats at 400 bpm
+    expect(engine(slow, { tempoFactor: 0.5 }).bpm()).toBe(20);
+    expect(engine(WHOLE, { tempoFactor: 0.75 }).bpm()).toBeCloseTo(45, 9);
   });
 });

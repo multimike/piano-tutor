@@ -12,10 +12,18 @@ export interface TempoSegment {
   spb: number;
 }
 
-/** Guard against nonsense tempi (0, negative, NaN): clamp to a playable 20–400 bpm. */
+/** Slowest / fastest tempo the audio engine plays. */
+export const MIN_BPM = 20;
+export const MAX_BPM = 400;
+
+/**
+ * Guard against nonsense tempi (0, negative, NaN): clamp to a playable MIN_BPM–MAX_BPM. Every sound the
+ * engine makes (backings, playNotes, wait-mode accompaniment) uses this, so code that times visuals or
+ * scoring against the audio must clamp its bpm with the same function or the two drift apart.
+ */
 export function safeBpm(bpm: number, fallback = 90): number {
   if (!Number.isFinite(bpm) || bpm <= 0) return fallback;
-  return Math.min(400, Math.max(20, bpm));
+  return Math.min(MAX_BPM, Math.max(MIN_BPM, bpm));
 }
 
 export class TempoMap {

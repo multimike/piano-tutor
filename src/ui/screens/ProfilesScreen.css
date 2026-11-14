@@ -153,3 +153,12 @@
   .pf-card, .pf-pick .pf-avatar, .pf-new { transition: none; }
   .pf-pick:hover .pf-avatar { transform: none; }
 }
+
+/* Saving trouble / unreadable data notice */
+.pf-alert {
+  display: flex; flex-direction: column; align-items: flex-start; gap: 6px;
+  border-color: color-mix(in srgb, var(--warn) 45%, var(--line));
+  background: color-mix(in srgb, var(--warn-soft) 55%, var(--surface));
+}
+.pf-alert p { margin: 0; }
+.pf-alert-title { font-weight: 700; color: var(--ink); }

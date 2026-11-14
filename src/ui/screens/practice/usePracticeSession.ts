@@ -5,20 +5,21 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { BackingHandle } from '../../../audio/audioEngine';
+import { safeBpm } from '../../../audio/tempoMap';
 import { describePlayed } from '../../../core/colour';
 import { playerNotes } from '../../../core/patterns';
-import { chartSymbols } from '../../../core/theory';
+import { chartSymbols, chordPitchClasses } from '../../../core/theory';
 import type {
   Arrangement, GuideFrame, GuideLevel, HandsMode, Midi, PracticeMode, Profile, SessionSummary, SongProgress, Struggle,
 } from '../../../core/types';
 import { computeGuide } from '../../../lights/guide';
 import { SessionRecorder } from '../../../midi/recorder';
 import { assessStruggle, median, newSongProgress } from '../../../practice/coach';
-import { PracticeEngine, type EngineEvent } from '../../../practice/engine';
+import { hasPlayerNotes, PracticeEngine, playerChordChanges, type EngineEvent } from '../../../practice/engine';
 import { newId } from '../../../profile/store';
 import { useApp } from '../../AppContext';
 import { useAnimationFrame, useNoteInput } from '../../hooks';
-import { changeTrend, EMPTY, frameKey } from './helpers';
+import { changeTrend, EMPTY, frameKey, guideView, LoopTracker, type GuideView } from './helpers';
 
 export interface SessionConfig {
   arrangement: Arrangement;
@@ -74,8 +75,17 @@ const IDLE_VIEW: LiveView = {
 };
 
 const FLASH_MS = 250;
+/** Wait-mode band: a soft pad on the chord the learner last played. */
+const PAD_VELOCITY = 44;
+/** Longest single pad note; longer bars re-strike the pad within the bar (and Stop never rings on long). */
+const PAD_MAX_SEC = 3;
+/** The pad rests after this long without any note from the learner, and comes back with the next note. */
+const PAD_IDLE_MS = 20_000;
+/** Play-along: clock corrections smaller than this are jitter; larger than the max are not a drift. */
+const SYNC_MIN_MS = 4;
+const SYNC_MAX_MS = 400;
 
-interface Segment { key: number; lastIdx: number; hits: number; attempts: number; hes: number[] }
+interface PadLoop { chordIndex: number | null; timer: ReturnType<typeof setInterval> | null; lastActivity: number }
 
 interface Runtime {
   cfg: SessionConfig;
@@ -94,9 +104,13 @@ interface Runtime {
   gaps: Map<string, number[]>;
   latest: ChangeFeedback | null;
   colour: string | null;
-  seg: Segment | null;
-  passAcc: number[];
-  passHes: number[];
+  /** Accuracy per chord loop for the struggle coach. */
+  loopsTracker: LoopTracker;
+  /** Guide lights see only the player's steps, with chord changes judged for the player's hands. */
+  guide: GuideView;
+  /** Chord change for the player's hands, per arrangement step. */
+  changes: boolean[];
+  pad: PadLoop;
   struggle: Struggle;
   frame: GuideFrame;
   frameKey: string;
@@ -136,12 +150,15 @@ export function usePracticeSession(songId: string): PracticeSession {
 
   const publish = useCallback((rt: Runtime, now: number) => {
     const st = rt.engine.getState();
-    const { arrangement, hands, guideLevel } = rt.cfg;
+    const { hands, guideLevel } = rt.cfg;
     const hes = st.stats.timingErrorsMs;
     const typical = rt.cfg.mode === 'wait' && hes.length >= 3 ? median(hes) : undefined;
+    // A held key the engine still expects (it has to be struck again) stays lit.
+    const expected = new Set(st.expected);
     let frame = st.status === 'running'
       ? computeGuide({
-        arrangement, hands, stepIndex: st.stepIndex, held: st.held, msSinceStepActive: st.msSinceStepActive,
+        arrangement: rt.guide.arrangement, hands, stepIndex: rt.guide.index(st.stepIndex),
+        held: st.held.filter(m => !expected.has(m)), msSinceStepActive: st.msSinceStepActive,
         typicalHesitationMs: typical, level: guideLevel, loop: true,
       })
       : EMPTY;
@@ -156,7 +173,7 @@ export function usePracticeSession(songId: string): PracticeSession {
     const status: SessionStatus = rt.countIn !== null ? 'countIn' : 'running';
     const sig = [
       status, rt.countIn, st.stepIndex, fk, st.stats.stepsHit, st.stats.stepsTotal, st.loops, rt.latest?.seq ?? 0,
-      rt.colour, rt.passAcc.length, rt.struggle, elapsedSec,
+      rt.colour, rt.loopsTracker.accuracies.join(','), rt.struggle, elapsedSec,
     ].join('~');
     if (sig === rt.viewSig || !mounted.current) return;
     rt.viewSig = sig;
@@ -173,7 +190,7 @@ export function usePracticeSession(songId: string): PracticeSession {
       latest: rt.latest,
       transitions: [...rt.gaps].map(([key, gaps]) => ({ key, gaps: [...gaps] })),
       colour: rt.colour,
-      passAccuracies: [...rt.passAcc],
+      passAccuracies: [...rt.loopsTracker.accuracies],
       struggle: rt.struggle,
       elapsedSec,
     });
@@ -182,6 +199,8 @@ export function usePracticeSession(songId: string): PracticeSession {
   // ── Teardown & saving ───────────────────────────────────────────────────
 
   const teardown = useCallback((rt: Runtime) => {
+    if (rt.pad.timer !== null) clearInterval(rt.pad.timer);
+    rt.pad.timer = null;
     rt.backing?.stop();
     rt.backing = null;
     for (const t of rt.timers) clearTimeout(t);
@@ -247,25 +266,55 @@ export function usePracticeSession(songId: string): PracticeSession {
 
   // ── Engine events ───────────────────────────────────────────────────────
 
-  const closeSegment = (rt: Runtime) => {
-    const s = rt.seg;
-    rt.seg = null;
-    if (!s || s.attempts < 2) return;
-    rt.passAcc.push(s.hits / s.attempts);
-    if (s.hes.length) rt.passHes.push(median(s.hes));
-    rt.struggle = assessStruggle(rt.passAcc.slice(-6), rt.cfg.mode === 'wait' ? rt.passHes.slice(-6) : undefined);
+  const track = (rt: Runtime, stepIdx: number, loop: number, hit: boolean, hesMs?: number) => {
+    const t = rt.loopsTracker;
+    if (!t.track(stepIdx, loop, hit, hesMs)) return;
+    rt.struggle = assessStruggle(t.accuracies.slice(-6), rt.cfg.mode === 'wait' ? t.hesitations.slice(-6) : undefined);
   };
 
-  const track = (rt: Runtime, stepIdx: number, hit: boolean, hesMs?: number) => {
-    const step = rt.cfg.arrangement.steps[stepIdx];
-    if (!step) return;
-    const key = Math.floor(step.startBeat / rt.cfg.loopBeats + 1e-6);
-    if (rt.seg && (key !== rt.seg.key || stepIdx < rt.seg.lastIdx)) closeSegment(rt);
-    if (!rt.seg) rt.seg = { key, lastIdx: stepIdx, hits: 0, attempts: 0, hes: [] };
-    rt.seg.attempts++;
-    if (hit) rt.seg.hits++;
-    if (hesMs !== undefined) rt.seg.hes.push(hesMs);
-    rt.seg.lastIdx = stepIdx;
+  /**
+   * Wait mode: the band keeps playing while the learner looks for the next chord — a soft pad on the
+   * chord they played last (it follows the learner, never runs ahead), re-struck each bar (or half bar),
+   * resting after a long silence until the next note.
+   */
+  const playPadLoop = (rt: Runtime, chordIndex: number, now: number) => {
+    const pad = rt.pad;
+    pad.lastActivity = now;
+    if (pad.chordIndex === chordIndex && pad.timer !== null) return;
+    if (pad.timer !== null) clearInterval(pad.timer);
+    pad.timer = null;
+    pad.chordIndex = chordIndex;
+    const ev = rt.cfg.arrangement.chart.events[chordIndex];
+    if (!ev) return;
+    const pcs = [ev.chord.bass ?? ev.chord.root, ...chordPitchClasses(ev.chord)];
+    const spb = 60 / rt.bpm;
+    let beats = rt.cfg.arrangement.chart.beatsPerBar || 4;
+    while (beats > 1 && beats * spb > PAD_MAX_SEC) beats /= 2;
+    const periodMs = Math.max(250, beats * spb * 1000);
+    const durSec = periodMs / 1000 + 0.3; // a little overlap, so the pad never gaps
+    const strike = () => {
+      if (rtRef.current !== rt || rt.stopping || perf() - pad.lastActivity > PAD_IDLE_MS) {
+        if (pad.timer !== null) clearInterval(pad.timer);
+        pad.timer = null;
+        return;
+      }
+      services.audio.playPad(pcs, durSec, { velocity: PAD_VELOCITY });
+    };
+    strike();
+    if (pad.timer === null && rtRef.current === rt && !rt.stopping) pad.timer = setInterval(strike, periodMs);
+  };
+
+  /** Play-along: keep the engine's beat clock on the audio clock (late audio start, device drift). */
+  const syncToBacking = (rt: Runtime, songBeat: number) => {
+    const backing = rt.backing;
+    if (!backing || rt.engine.getState().status !== 'running') return;
+    const now = perf();
+    const len = rt.engine.loopLengthBeats();
+    const k = Math.max(0, Math.round((rt.engine.msToBeat(now) - songBeat) / len));
+    const sessionBeat = songBeat + k * len;
+    const target = backing.beatToPerfMs(songBeat);
+    const correction = target - rt.engine.beatToMs(sessionBeat);
+    if (Math.abs(correction) >= SYNC_MIN_MS && Math.abs(correction) <= SYNC_MAX_MS) rt.engine.syncClock(sessionBeat, target, now);
   };
 
   /** Wait mode: play the app's part of steps the engine skipped (no player notes), spread by their beats. */
@@ -284,7 +333,7 @@ export function usePracticeSession(songId: string): PracticeSession {
       const step = steps[k];
       let beats = step.startBeat - base;
       if (beats < 0 || (beats === 0 && k !== fromIdx)) beats += loopLen;
-      const t = setTimeout(() => services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId), beats * msPerBeat);
+      const t = setTimeout(() => services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId, arrangement.chart.beatsPerBar), beats * msPerBeat);
       rt.skipTimers.push(t);
       k = (k + 1) % n;
     }
@@ -306,14 +355,17 @@ export function usePracticeSession(songId: string): PracticeSession {
           const step = arrangement.steps[ev.stepIndex];
           const hit = mode === 'playalong' || (rt.wrongByStep.get(ev.stepIndex) ?? 0) <= 1;
           rt.wrongByStep.delete(ev.stepIndex);
-          track(rt, ev.stepIndex, hit, mode === 'wait' ? ev.ms : undefined);
+          track(rt, ev.stepIndex, ev.loop ?? rt.engine.getState().loops, hit, mode === 'wait' ? ev.ms : undefined);
           if (mode === 'wait' && step) {
-            services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId);
+            services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId, arrangement.chart.beatsPerBar);
+            playPadLoop(rt, step.chordIndex, now);
             completed = ev.stepIndex;
           }
-          if (step?.isChordChange && ev.played && ev.played.length) {
+          // Name colour only when the learner played something other than the notes they were asked for —
+          // the arrangement's own voicing (e.g. a wide LH+RH spread) is not "their" colour.
+          if (rt.changes[ev.stepIndex] && ev.played && ev.played.length && step && !samePlayed(ev.played, playerNotes(step, hands).map(n => n.midi))) {
             const expected = chart.events[step.chordIndex]?.chord;
-            const fb = expected ? describePlayed(expected, ev.played, chart.key, rt.lastPlayed) : null;
+            const fb = expected ? describePlayed(expected, ev.played, chart.key, rt.lastPlayed, chart.mode) : null;
             if (fb) rt.colour = fb.message;
           }
           if (ev.played && ev.played.length) rt.lastPlayed = ev.played;
@@ -321,7 +373,7 @@ export function usePracticeSession(songId: string): PracticeSession {
         }
         case 'stepMissed':
           rt.wrongByStep.delete(ev.stepIndex);
-          track(rt, ev.stepIndex, false);
+          track(rt, ev.stepIndex, ev.loop ?? rt.engine.getState().loops, false);
           break;
         case 'chordChange': {
           if (!ev.transition || ev.ms === undefined) break;
@@ -358,10 +410,24 @@ export function usePracticeSession(songId: string): PracticeSession {
     const rt = rtRef.current;
     if (!rt || rt.stopping) return;
     rt.recorder.record(e);
+    // Any note wakes a resting wait-mode band (on the chord it was playing).
+    if (e.type === 'on' && e.velocity > 0 && rt.cfg.mode === 'wait' && rt.pad.chordIndex !== null) {
+      if (rt.pad.timer === null) {
+        const c = rt.pad.chordIndex;
+        rt.pad.chordIndex = null;
+        playPadLoop(rt, c, perf());
+      } else rt.pad.lastActivity = perf();
+    }
     const events = rt.engine.input(e);
     handle(rt, events, perf());
     if (rtRef.current === rt) publish(rt, perf());
   });
+
+  // The recording follows the sustain pedal, so a pedalled performance plays back as it was heard.
+  useEffect(() => services.midi.onSustain(down => {
+    const rt = rtRef.current;
+    if (rt && !rt.stopping) rt.recorder.sustain(down, perf());
+  }), [services.midi]);
 
   // ── Animation loop ──────────────────────────────────────────────────────
 
@@ -393,17 +459,24 @@ export function usePracticeSession(songId: string): PracticeSession {
   const start = useCallback((cfg: SessionConfig) => {
     const p = profileRef.current;
     if (!p || rtRef.current || listenRef.current) return;
-    void unlockAudio();
+    // Nothing for the chosen hand(s): the screen explains it; never start a session that can only abort.
+    if (!hasPlayerNotes(cfg.arrangement, cfg.hands)) return;
+    const unlocked = unlockAudio();
     setResult(null);
     const now = perf();
     const engine = new PracticeEngine({ arrangement: cfg.arrangement, mode: cfg.mode, hands: cfg.hands, tempoFactor: cfg.tempoFactor, loop: true });
     const bpm = engine.bpm();
     const recorder = new SessionRecorder(p.id, songId, bpm);
+    recorder.sustain(services.midi.isSustainDown(), now); // the pedal may already be down
     recorder.start(now);
     const rt: Runtime = {
       cfg, profileId: p.id, engine, recorder, backing: null, startedAt: new Date().toISOString(), startPerf: now, bpm,
       timers: new Set(), skipTimers: [], flash: { notes: [], until: 0 }, wrongByStep: new Map(), lastPlayed: undefined,
-      gaps: new Map(), latest: null, colour: null, seg: null, passAcc: [], passHes: [], struggle: 'fine',
+      gaps: new Map(), latest: null, colour: null,
+      loopsTracker: new LoopTracker(cfg.arrangement, cfg.loopBeats, engine.loopLengthBeats()),
+      guide: guideView(cfg.arrangement, cfg.hands), changes: playerChordChanges(cfg.arrangement, cfg.hands),
+      pad: { chordIndex: null, timer: null, lastActivity: now },
+      struggle: 'fine',
       frame: EMPTY, frameKey: '', countIn: null, stopping: false, viewSig: '',
     };
     rtRef.current = rt;
@@ -412,24 +485,35 @@ export function usePracticeSession(songId: string): PracticeSession {
       // Steps before the first one with player notes (e.g. the other hand only) are the app's to play.
       const first = engine.getState().stepIndex;
       if (first !== 0) scheduleSkipped(rt, 0, first, true);
+      // The band is there from the first second: a soft pad on the first chord sets the key.
+      const firstStep = cfg.arrangement.steps[first];
+      if (firstStep) playPadLoop(rt, firstStep.chordIndex, now);
     } else {
-      rt.countIn = cfg.arrangement.chart.beatsPerBar || 4;
-      const backing = services.audio.startBacking({
-        arrangement: cfg.arrangement,
-        bpm,
-        hands: cfg.hands,
-        parts: { drums: true, bass: true, accompaniment: cfg.hands !== 'both', guide: cfg.guideLevel <= 1, click: false },
-        styleId: cfg.styleId,
-        loop: true,
-        countIn: true,
-        onBeat: beat => {
-          if (rtRef.current !== rt) return;
-          rt.countIn = beat < 0 ? Math.round(-beat) : null;
-          publish(rt, perf());
-        },
+      const bpb = cfg.arrangement.chart.beatsPerBar || 4;
+      rt.countIn = bpb;
+      // Start the backing (and anchor the engine to it) only once the audio device is running: a
+      // suspended AudioContext's clock stands still, and every note would be scored late by the wait.
+      void unlocked.then(() => {
+        if (rtRef.current !== rt || rt.stopping) return;
+        const backing = services.audio.startBacking({
+          arrangement: cfg.arrangement,
+          bpm,
+          hands: cfg.hands,
+          parts: { drums: true, bass: true, accompaniment: cfg.hands !== 'both', guide: cfg.guideLevel <= 1, click: false },
+          styleId: cfg.styleId,
+          loop: true,
+          countIn: true,
+          onBeat: beat => {
+            if (rtRef.current !== rt) return;
+            rt.countIn = beat < 0 ? Math.round(-beat) : null;
+            if (beat >= 0 && Math.abs(beat % bpb) < 1e-6) syncToBacking(rt, beat);
+            publish(rt, perf());
+          },
+        });
+        rt.backing = backing;
+        engine.start(backing.beatToPerfMs(0));
+        publish(rt, perf());
       });
-      rt.backing = backing;
-      engine.start(backing.beatToPerfMs(0));
     }
     publish(rt, now);
   }, [publish, services, songId, unlockAudio]);
@@ -445,7 +529,7 @@ export function usePracticeSession(songId: string): PracticeSession {
     let notes = arr.notes.filter(n => n.startBeat < cfg.loopBeats - 1e-6);
     if (!notes.length) notes = arr.notes;
     if (!notes.length) return;
-    const bpm = arr.chart.bpm * cfg.tempoFactor;
+    const bpm = safeBpm(arr.chart.bpm * cfg.tempoFactor); // as the audio engine plays it
     const token = Date.now() + Math.random();
     const startBeat = Math.min(...notes.map(n => n.startBeat));
     listenRef.current = { token, notes, t0: perf() + 50, msPerBeat: 60000 / bpm, startBeat, frame: EMPTY, frameKey: '' };
@@ -484,4 +568,13 @@ export function usePracticeSession(songId: string): PracticeSession {
   }, [services]);
 
   return { view, result, start, stop, listen, stopListening, clearResult };
+}
+
+/** True when the played notes are exactly the asked notes (order-insensitive, duplicates ignored). */
+export function samePlayed(played: Midi[], asked: Midi[]): boolean {
+  const a = new Set(played);
+  const b = new Set(asked);
+  if (a.size !== b.size) return false;
+  for (const m of a) if (!b.has(m)) return false;
+  return true;
 }

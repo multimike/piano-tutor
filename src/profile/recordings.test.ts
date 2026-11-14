@@ -162,3 +162,20 @@ describe('RecordingStore persistence & fallback', () => {
     warn.mockRestore();
   });
 });
+
+for (const { label, make } of variants) {
+  describe(`RecordingStore.removeOrphans — ${label}`, () => {
+    it('removes recordings of profiles that no longer exist and keeps the rest', async () => {
+      const store = make();
+      await store.save(rec('a1', 'alive', 's1', '2026-11-01T10:00:00.000Z'));
+      await store.save(rec('g1', 'gone', 's1', '2026-11-01T10:00:00.000Z'));
+      await store.save(rec('g2', 'gone', 's2', '2026-11-02T10:00:00.000Z'));
+      await store.save(rec('x1', 'also-gone', 's1', '2026-11-03T10:00:00.000Z'));
+      expect(await store.removeOrphans(['alive', 'never-recorded'])).toBe(3);
+      expect((await store.list('alive')).map((r) => r.id)).toEqual(['a1']);
+      expect(await store.list('gone')).toEqual([]);
+      expect(await store.get('x1')).toBeUndefined();
+      expect(await store.removeOrphans(['alive'])).toBe(0);
+    });
+  });
+}

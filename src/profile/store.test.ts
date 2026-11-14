@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { Profile, SessionStats, SessionSummary, Song } from '../core/types';
+import type { Profile, Recording, SessionStats, SessionSummary, Song } from '../core/types';
 import { MAX_ACTIVE_SONGS } from '../core/types';
 import { DEFAULT_LIGHT_CONFIG } from '../lights/drivers';
 import { START_TEMPO } from '../practice/coach';
@@ -15,6 +15,8 @@ import {
   newId,
   normalizeProfile,
   type KVStorage,
+  type StorageEventLike,
+  type StorageEventSource,
 } from './store';
 
 function stats(over: Partial<SessionStats> = {}): SessionStats {
@@ -426,6 +428,16 @@ describe('subscribe', () => {
 });
 
 describe('active songs and repertoire', () => {
+  it('never gives a learning-path exercise an active-song slot (also cleans up older profiles)', () => {
+    const store = new ProfileStore(new MemoryStorage());
+    const p = store.create('Ana');
+    store.addActiveSong(p.id, 'path-first-loop');
+    expect(store.get(p.id)?.activeSongIds).toEqual([]);
+    expect(store.setActiveSongs(p.id, ['a', 'path-first-loop']).activeSongIds).toEqual(['a']);
+    const legacy = normalizeProfile({ ...p, activeSongIds: ['path-first-loop', 'a', 'b', 'c'] });
+    expect(legacy?.activeSongIds).toEqual(['a', 'b', 'c']);
+  });
+
   it(`allows at most ${MAX_ACTIVE_SONGS} active songs with a friendly error`, () => {
     const store = new ProfileStore(new MemoryStorage());
     const p = store.create('Ana');
@@ -671,5 +683,180 @@ describe('export / import', () => {
     const store = new ProfileStore(storage);
     const p = store.importProfile(JSON.stringify({ app: 'piano-tutor', version: 1, profile: { id: 'imp', name: 'Imp' } }));
     expect(new ProfileStore(storage).get(p.id)?.name).toBe('Imp');
+  });
+});
+
+describe('ProfileStore — several tabs (regression: a stale tab overwrote newer data)', () => {
+  it('a stale tab re-reads before writing, so the other tab’s session is kept', () => {
+    const storage = new MemoryStorage();
+    const a = new ProfileStore(storage);
+    const p = a.create('Ana');
+    const b = new ProfileStore(storage); // second tab, same localStorage
+    a.recordSession(p.id, summary(), ['C', 'G']);
+    b.addActiveSong(p.id, 'song-2'); // tab B still holds the old snapshot in memory
+    const fresh = new ProfileStore(storage).get(p.id) as Profile;
+    expect(fresh.sessions).toHaveLength(1);
+    expect(fresh.songProgress['song-1']).toBeDefined();
+    expect(fresh.activeSongIds).toEqual(['song-2']);
+    expect(b.get(p.id)?.sessions).toHaveLength(1);
+  });
+
+  it('a profile deleted in one tab does not come back when the other tab saves', () => {
+    const storage = new MemoryStorage();
+    const a = new ProfileStore(storage);
+    const gone = a.create('Gone');
+    const kept = a.create('Kept');
+    const b = new ProfileStore(storage);
+    a.remove(gone.id);
+    b.rename(kept.id, 'Kept too');
+    expect(new ProfileStore(storage).list().map((p) => p.name)).toEqual(['Kept too']);
+    expect(() => b.rename(gone.id, 'Back?')).toThrow(/not found/);
+  });
+
+  it('reloads and notifies on a storage event from another tab', () => {
+    const storage = new MemoryStorage();
+    const listeners = new Set<(e: StorageEventLike) => void>();
+    const events: StorageEventSource = {
+      addEventListener: (_type, l) => { listeners.add(l); },
+      removeEventListener: (_type, l) => { listeners.delete(l); },
+    };
+    const a = new ProfileStore(storage);
+    const b = new ProfileStore(storage, { events });
+    const cb = vi.fn();
+    b.subscribe(cb);
+    const p = a.create('Ana');
+    for (const l of listeners) l({ key: 'something.else' });
+    expect(cb).not.toHaveBeenCalled();
+    for (const l of listeners) l({ key: STORAGE_KEY });
+    expect(cb).toHaveBeenCalledTimes(1);
+    expect(b.get(p.id)?.name).toBe('Ana');
+    // Unchanged storage → no reload, no notification.
+    for (const l of listeners) l({ key: STORAGE_KEY });
+    expect(cb).toHaveBeenCalledTimes(1);
+    b.dispose();
+    expect(listeners.size).toBe(0);
+  });
+
+  it('refresh() reports whether anything changed', () => {
+    const storage = new MemoryStorage();
+    const a = new ProfileStore(storage);
+    const b = new ProfileStore(storage);
+    expect(b.refresh()).toBe(false);
+    a.create('Ana');
+    expect(b.refresh()).toBe(true);
+    expect(b.list()).toHaveLength(1);
+  });
+});
+
+/** Storage that refuses values longer than `limit` characters (like a full localStorage). */
+class SmallStorage extends MemoryStorage {
+  constructor(public limit: number, private readonly limitedKeys: string[] = [STORAGE_KEY]) {
+    super();
+  }
+  override setItem(key: string, value: string): void {
+    if (this.limitedKeys.includes(key) && value.length > this.limit) {
+      throw new DOMException('The quota has been exceeded.', 'QuotaExceededError');
+    }
+    super.setItem(key, value);
+  }
+}
+
+describe('ProfileStore — full storage (regression: failed saves were silent)', () => {
+  const heavy = (i: number) =>
+    summary({ id: `s${i}` }, { timingErrorsMs: Array.from({ length: 200 }, (_, k) => 100 + k), transitions: [{ key: 'G→Am', gapsMs: Array.from({ length: 100 }, () => 180) }] });
+
+  it('trims old sessions’ detail arrays and saves when the full value does not fit', () => {
+    const roomy = new MemoryStorage();
+    const store = new ProfileStore(roomy);
+    const p = store.create('Ana');
+    for (let i = 0; i < 30; i++) store.recordSession(p.id, heavy(i), []);
+    const fullSize = roomy.getItem(STORAGE_KEY)?.length ?? 0;
+
+    const small = new SmallStorage(Number.MAX_SAFE_INTEGER);
+    small.setItem(STORAGE_KEY, roomy.getItem(STORAGE_KEY) as string);
+    small.limit = Math.round(fullSize * 0.8);
+    const s2 = new ProfileStore(small);
+    s2.rename(p.id, 'Ana B');
+    expect(s2.persistent).toBe(true);
+    const saved = new ProfileStore(small).get(p.id) as Profile;
+    expect(saved.name).toBe('Ana B');
+    expect(saved.sessions).toHaveLength(30);
+    expect(saved.sessions[0].stats.timingErrorsMs).toEqual([]);
+    expect(saved.sessions[0].stats.accuracy).toBe(0.9);
+    expect(saved.sessions[29].stats.timingErrorsMs).toHaveLength(200);
+  });
+
+  it('reports a save that still fails: persistent false, error kept, listeners told', () => {
+    const storage = new SmallStorage(10);
+    const store = new ProfileStore(storage);
+    const cb = vi.fn();
+    store.subscribe(cb);
+    store.create('Ana');
+    expect(store.persistent).toBe(false);
+    expect(store.lastSaveError?.name).toBe('QuotaExceededError');
+    expect(store.memoryOnlyMode).toBe(false);
+    expect(cb).toHaveBeenCalled();
+    expect(store.list()).toHaveLength(1); // kept in memory
+    storage.limit = Number.MAX_SAFE_INTEGER;
+    store.rename(store.list()[0].id, 'Ana B');
+    expect(store.persistent).toBe(true);
+    expect(new ProfileStore(storage).list().map((p) => p.name)).toEqual(['Ana B']);
+  });
+});
+
+describe('ProfileStore — unreadable data backup (regression: backup could fail or be overwritten)', () => {
+  it('never overwrites the only copy when the backup cannot be written', () => {
+    const storage = new SmallStorage(5, [CORRUPT_BACKUP_KEY]);
+    storage.setItem(STORAGE_KEY, '{not json at all');
+    const store = new ProfileStore(storage);
+    expect(store.recoveredFromCorruption).toBe(true);
+    expect(store.corruptBackupKey).toBeNull();
+    expect(store.persistent).toBe(false);
+    store.create('Fresh');
+    expect(storage.getItem(STORAGE_KEY)).toBe('{not json at all');
+    expect(store.persistent).toBe(false);
+    expect(store.lastSaveError?.message).toMatch(/kept safe/);
+    expect(store.readCorruptBackup()).toBe('{not json at all');
+    // Once there is room, the backup is written first, then the profiles.
+    storage.limit = Number.MAX_SAFE_INTEGER;
+    store.rename(store.list()[0].id, 'Fresh B');
+    expect(storage.getItem(CORRUPT_BACKUP_KEY)).toBe('{not json at all');
+    expect(store.corruptBackupKey).toBe(CORRUPT_BACKUP_KEY);
+    expect(store.persistent).toBe(true);
+    expect(new ProfileStore(storage).list().map((p) => p.name)).toEqual(['Fresh B']);
+  });
+
+  it('keeps an earlier, different backup and stays flagged for the session', () => {
+    const storage = new MemoryStorage();
+    storage.setItem(CORRUPT_BACKUP_KEY, 'older backup');
+    storage.setItem(STORAGE_KEY, '{newer garbage');
+    const store = new ProfileStore(storage);
+    expect(storage.getItem(CORRUPT_BACKUP_KEY)).toBe('older backup');
+    expect(store.corruptBackupKey).not.toBe(CORRUPT_BACKUP_KEY);
+    expect(store.corruptBackupKey?.startsWith(CORRUPT_BACKUP_KEY + '.')).toBe(true);
+    expect(store.readCorruptBackup()).toBe('{newer garbage');
+    store.create('Fresh');
+    store.reload();
+    expect(store.recoveredFromCorruption).toBe(true);
+  });
+});
+
+describe('ProfileStore — meaningful sessions and complete exports', () => {
+  it('one chord then Stop does not count towards pattern mastery', () => {
+    const store = new ProfileStore(new MemoryStorage());
+    const p = store.create('Ana');
+    const after = store.recordSession(p.id, summary({}, { stepsTotal: 1, stepsHit: 1, accuracy: 1, durationMs: 3000 }), ['C']);
+    expect(after.patternMastery).toEqual({});
+    expect(after.songProgress['song-1'].stage).toBe('chords');
+    expect(after.sessions).toHaveLength(1);
+  });
+
+  it('exports the given recordings of that profile only', () => {
+    const store = new ProfileStore(new MemoryStorage());
+    const p = store.create('Ana');
+    const rec = (id: string, profileId: string): Recording => ({ id, profileId, songId: 's', createdAt: '2026-11-01T00:00:00.000Z', bpm: 90, notes: [] });
+    const json = JSON.parse(store.exportProfile(p.id, [rec('r1', p.id), rec('r2', 'other')])) as { recordings: Recording[] };
+    expect(json.recordings.map((r) => r.id)).toEqual(['r1']);
+    expect('recordings' in (JSON.parse(store.exportProfile(p.id)) as object)).toBe(false);
   });
 });

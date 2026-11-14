@@ -11,7 +11,7 @@ import { ProgressBar, StageBadge } from '../components/common';
 import type { Screen } from '../services';
 import { ActiveSongCard } from './home/ActiveSongCard';
 import {
-  continueTarget, greeting, pathSongId, relativeDay, songRoles, weekDays, weekMessage, type ContinueTarget,
+  activeSongIds, continueTarget, greeting, pathSongId, relativeDay, songRoles, weekDays, weekMessage, type ContinueTarget,
 } from './home/homeModel';
 import './HomeScreen.css';
 
@@ -32,8 +32,9 @@ export function HomeScreen(): JSX.Element {
 
   const target = continueTarget(profile);
   const roles = songRoles(profile);
-  const active = profile.activeSongIds.map(id => ({ id, song: findSong(id, profile) }));
-  const stretchId = profile.activeSongIds.find(id => roles[id] === 'Stretch') ?? (profile.activeSongIds.length === 1 ? profile.activeSongIds[0] : undefined);
+  const activeIds = activeSongIds(profile);
+  const active = activeIds.map(id => ({ id, song: findSong(id, profile) }));
+  const stretchId = activeIds.find(id => roles[id] === 'Stretch') ?? (activeIds.length === 1 ? activeIds[0] : undefined);
   const related = useMemo(() => {
     const song = stretchId ? findSong(stretchId, profile) : undefined;
     if (!song) return [];
@@ -273,7 +274,7 @@ function PathCard({ profile, onGo }: { profile: Profile; onGo: (s: Screen) => vo
 // ─── Warm-up ─────────────────────────────────────────────────────────────────
 
 function warmUpSong(profile: Profile): Song | undefined {
-  for (const id of profile.activeSongIds) {
+  for (const id of activeSongIds(profile)) {
     const s = findSong(id, profile);
     if (s) return s;
   }

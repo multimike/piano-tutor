@@ -13,11 +13,23 @@
  *   several sessions on the same day, the day's value is the mean of the stored value and the new session
  *   median (a simple running blend; raw gaps of earlier sessions are not kept). At most
  *   {@link MAX_HISTORY_DAYS} days are kept per transition.
+ * - Wait-mode and play-along gaps measure different things (hesitation vs. signed onset error), so they are
+ *   kept as separate series in transitionHistory: wait mode under the plain key ("G→Am"), play-along under
+ *   {@link PLAYALONG_HISTORY_PREFIX} + key ("playalong:G→Am") as the median of |gap|. The overnight effect
+ *   only ever compares a series with itself.
+ * - A session only moves things forward when it is "meaningful" ({@link isMeaningfulSession}: at least
+ *   {@link MEANINGFUL_MIN_STEPS} player steps — about one pass of a 4-chord loop with a little to spare —
+ *   and at least {@link MEANINGFUL_MIN_DURATION_MS} at the piano). SessionSummary carries no "steps per loop
+ *   pass", so these fixed floors stand in for "one full pass". A shorter session (e.g. one chord, then
+ *   Stop) still counts as a session and records its transitions, but changes no stage, best, tempo or guide.
  * - applySession: the stage advances at most ONE step per session. Tempo adapts from the tempo actually
- *   played (summary.tempoFactor). The guide level adapts from progress.guideLevel via
- *   lights/guide.suggestGuideLevel; because SongProgress keeps no accuracy history, callers may pass the
- *   earlier sessions' accuracies for this song; without them the best accuracy so far stands in for
- *   "the previous session". bestTempoFactor only counts tempos played with accuracy ≥ 0.85.
+ *   played (summary.tempoFactor) — except when the session was played slower than the recommended tempo
+ *   (a "slow try" or a temporary slider override): then the recommendation is kept (it can still drop one
+ *   step after a hard session), so a slow pass never drags the adaptive tempo down. The guide level adapts
+ *   from the level actually played (summary.guideLevel) via lights/guide.suggestGuideLevel; because
+ *   SongProgress keeps no accuracy history, callers may pass the earlier sessions' accuracies for this
+ *   song; without them the best accuracy so far stands in for "the previous session". bestTempoFactor
+ *   only counts tempos played with accuracy ≥ 0.85.
  *   lastPracticed is the session's ISO start timestamp.
  */
 import type { GuideLevel, Profile, SessionStats, SessionSummary, Song, SongProgress, SongStage, Struggle } from '../core/types';
@@ -32,6 +44,12 @@ export const TEMPO_STEP = 0.05;
 export const MAX_HISTORY_DAYS = 60;
 /** Accuracy needed for a tempo to count as "best tempo". */
 export const BEST_TEMPO_MIN_ACCURACY = 0.85;
+/** Minimum player steps for a session to move a song forward (see {@link isMeaningfulSession}). */
+export const MEANINGFUL_MIN_STEPS = 8;
+/** Minimum time at the piano (ms) for a session to move a song forward. */
+export const MEANINGFUL_MIN_DURATION_MS = 20000;
+/** transitionHistory key prefix of the play-along series (wait mode uses the plain transition key). */
+export const PLAYALONG_HISTORY_PREFIX = 'playalong:';
 
 const EPS = 1e-6;
 
@@ -47,6 +65,18 @@ function clampTempo(x: number): number {
 function accuracyOf(stats: SessionStats): number {
   if (Number.isFinite(stats.accuracy)) return Math.min(1, Math.max(0, stats.accuracy));
   return stats.stepsTotal > 0 ? stats.stepsHit / stats.stepsTotal : 0;
+}
+
+/**
+ * True when a session is long enough to count as real evidence of progress: at least
+ * {@link MEANINGFUL_MIN_STEPS} player steps AND at least {@link MEANINGFUL_MIN_DURATION_MS} of playing.
+ * One chord and then Stop is not meaningful, however accurate. Stage-ups, path steps, bests and the
+ * adaptive tempo/guide should only react to meaningful sessions (the UI can reuse this for path steps).
+ */
+export function isMeaningfulSession(stats: SessionStats): boolean {
+  const steps = Number.isFinite(stats.stepsTotal) ? stats.stepsTotal : 0;
+  const duration = Number.isFinite(stats.durationMs) ? stats.durationMs : 0;
+  return steps >= MEANINGFUL_MIN_STEPS && duration >= MEANINGFUL_MIN_DURATION_MS;
 }
 
 /** Local calendar date YYYY-MM-DD of a Date. */
@@ -147,36 +177,60 @@ export function transitionReport(stats: SessionStats): { key: string; medianMs: 
 }
 
 /**
- * "Overnight effect": compare the latest day's median per transition with the previous practice day.
+ * "Overnight effect": compare today's median per transition with the previous practice day.
  * Returns improvements (positive deltaMs = faster now), best first. Messages like
  * "G→Am: 200 ms yesterday → 120 ms today".
  *
- * "Latest day" is the most recent date found anywhere in the song's transition history; only
- * transitions practised on that day are compared, each with its own previous practice day. When that
- * day is not the calendar day before, the message says "last time" instead of "yesterday".
+ * "Today" is `today` (a Date or YYYY-MM-DD) when given, else the local date of progress.lastPracticed
+ * (applySession sets it to the session just played), else the most recent date in the history. Only
+ * transitions practised on that day are compared, each with its own previous practice day — so a session
+ * that measured no chord changes shows nothing rather than an older pair of days. When the previous day is
+ * not the calendar day before, the message says "last time" instead of "yesterday".
+ *
+ * Wait-mode and play-along series are compared only with themselves (see the module notes); `key` is the
+ * plain transition ("G→Am"), and when both series improved on the same day the bigger improvement is kept.
  */
 export function overnightEffect(
   progress: SongProgress,
+  today?: Date | string,
 ): { key: string; beforeMs: number; afterMs: number; deltaMs: number; message: string }[] {
   const entries = Object.entries(progress.transitionHistory);
-  let latest = '';
-  for (const [, hist] of entries) for (const h of hist) if (h.date > latest) latest = h.date;
-  if (!latest) return [];
+  let day: string | undefined;
+  if (today instanceof Date) day = Number.isNaN(today.getTime()) ? undefined : localDate(today);
+  else if (typeof today === 'string' && parseLocalDate(today)) day = today;
+  if (day === undefined && progress.lastPracticed) {
+    const last = new Date(progress.lastPracticed);
+    if (!Number.isNaN(last.getTime())) day = localDate(last);
+  }
+  if (day === undefined) {
+    let latest = '';
+    for (const [, hist] of entries) for (const h of hist) if (h.date > latest) latest = h.date;
+    day = latest || undefined;
+  }
+  if (!day) return [];
+  const current = day;
 
-  const out: { key: string; beforeMs: number; afterMs: number; deltaMs: number; message: string }[] = [];
-  for (const [key, hist] of entries) {
+  const byKey = new Map<string, { key: string; beforeMs: number; afterMs: number; deltaMs: number; message: string }>();
+  for (const [seriesKey, hist] of entries) {
+    const playalong = seriesKey.startsWith(PLAYALONG_HISTORY_PREFIX);
+    const key = playalong ? seriesKey.slice(PLAYALONG_HISTORY_PREFIX.length) : seriesKey;
     const sorted = [...hist].filter((h) => Number.isFinite(h.medianMs)).sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-    const today = sorted.filter((h) => h.date === latest).pop();
-    const prev = sorted.filter((h) => h.date < latest).pop();
-    if (!today || !prev) continue;
-    const beforeMs = Math.round(prev.medianMs);
-    const afterMs = Math.round(today.medianMs);
+    const todayEntry = sorted.filter((h) => h.date === current).pop();
+    const prev = sorted.filter((h) => h.date < current).pop();
+    if (!todayEntry || !prev) continue;
+    // Wait-mode hesitation is never negative; a negative value is a stray play-along onset error from an
+    // older save (before the series were split) and can't be compared.
+    if (!playalong && (prev.medianMs < 0 || todayEntry.medianMs < 0)) continue;
+    const beforeMs = Math.round(Math.abs(prev.medianMs));
+    const afterMs = Math.round(Math.abs(todayEntry.medianMs));
     const deltaMs = beforeMs - afterMs;
     if (deltaMs <= 0) continue;
-    const when = daysBetween(prev.date, latest) === 1 ? 'yesterday' : 'last time';
-    out.push({ key, beforeMs, afterMs, deltaMs, message: `${key}: ${beforeMs} ms ${when} → ${afterMs} ms today` });
+    const when = daysBetween(prev.date, current) === 1 ? 'yesterday' : 'last time';
+    const item = { key, beforeMs, afterMs, deltaMs, message: `${key}: ${beforeMs} ms ${when} → ${afterMs} ms today` };
+    const existing = byKey.get(key);
+    if (!existing || item.deltaMs > existing.deltaMs) byKey.set(key, item);
   }
-  return out.sort((a, b) => b.deltaMs - a.deltaMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
+  return [...byKey.values()].sort((a, b) => b.deltaMs - a.deltaMs || (a.key < b.key ? -1 : a.key > b.key ? 1 : 0));
 }
 
 export function newSongProgress(songId: string, defaultGuide: GuideLevel): SongProgress {
@@ -192,15 +246,19 @@ export function newSongProgress(songId: string, defaultGuide: GuideLevel): SongP
   };
 }
 
-/** The next stage if this session meets the current stage's goal (one step at most). */
+/**
+ * The next stage if this session meets the current stage's goal (one step at most). Sessions that are not
+ * {@link isMeaningfulSession meaningful} never advance a stage.
+ */
 export function nextStage(stage: SongStage, summary: SessionSummary): SongStage {
   const acc = accuracyOf(summary.stats);
   const tempo = summary.tempoFactor;
   const play = summary.mode === 'playalong';
-  if (summary.stats.stepsTotal <= 0) return stage;
+  if (summary.stats.stepsTotal <= 0 || !isMeaningfulSession(summary.stats)) return stage;
   switch (stage) {
     case 'chords':
-      return acc >= 0.85 - EPS && summary.mode === 'wait' && summary.guideLevel <= 1 ? 'pattern' : stage;
+      // Any guide level counts: playing the changes with LESS help is at least as good as with full lights.
+      return acc >= 0.85 - EPS && summary.mode === 'wait' ? 'pattern' : stage;
     case 'pattern':
       return acc >= 0.85 - EPS && play && tempo >= 0.8 - EPS ? 'noLights' : stage;
     case 'noLights':
@@ -217,8 +275,8 @@ export function nextStage(stage: SongStage, summary: SessionSummary): SongStage 
 /**
  * Update a song's progress with a finished session (returns a NEW object). Updates best values, tempo,
  * guide level (lights/guide.suggestGuideLevel), transition history (by local date YYYY-MM-DD of
- * summary.startedAt), sessions count, and stage:
- *  chords → pattern: accuracy ≥ 0.85 in wait mode with guide ≤ 1
+ * summary.startedAt; wait and play-along kept apart), sessions count, and stage (meaningful sessions only):
+ *  chords → pattern: accuracy ≥ 0.85 in wait mode (any guide level)
  *  pattern → noLights: accuracy ≥ 0.85 in playalong at tempo ≥ 0.8
  *  noLights → singer: accuracy ≥ 0.85 playalong, guide level 4, tempo ≥ 0.95
  *  singer → done: accuracy ≥ 0.9 playalong guide 4 tempo 1.0, both hands
@@ -229,43 +287,64 @@ export function nextStage(stage: SongStage, summary: SessionSummary): SongStage 
 export function applySession(progress: SongProgress, summary: SessionSummary, previousAccuracies?: number[]): SongProgress {
   const stats = summary.stats;
   const acc = accuracyOf(stats);
-  const attempted = stats.stepsTotal > 0;
+  // Only a meaningful session (≈ one full loop pass) moves bests, tempo, guide or stage.
+  const counts = stats.stepsTotal > 0 && isMeaningfulSession(stats);
 
   const started = new Date(summary.startedAt);
   const date = Number.isNaN(started.getTime()) ? undefined : localDate(started);
 
-  // Transition history.
+  // Transition history (wait and play-along as separate series).
   const history: Record<string, { date: string; medianMs: number }[]> = {};
   for (const [k, v] of Object.entries(progress.transitionHistory)) history[k] = v.map((h) => ({ ...h }));
   if (date) {
-    for (const t of transitionReport(stats)) {
-      const list = history[t.key] ?? [];
+    const playalong = summary.mode === 'playalong';
+    const report = playalong
+      ? transitionReport({
+          ...stats,
+          transitions: stats.transitions.map((t) => ({ key: t.key, gapsMs: t.gapsMs.map((g) => Math.abs(g)) })),
+        })
+      : transitionReport(stats);
+    for (const t of report) {
+      const seriesKey = playalong ? PLAYALONG_HISTORY_PREFIX + t.key : t.key;
+      const list = history[seriesKey] ?? [];
       const same = list.find((h) => h.date === date);
       if (same) same.medianMs = Math.round((same.medianMs + t.medianMs) / 2);
       else list.push({ date, medianMs: t.medianMs });
       list.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
-      history[t.key] = list.slice(-MAX_HISTORY_DAYS);
+      history[seriesKey] = list.slice(-MAX_HISTORY_DAYS);
     }
   }
 
-  // Guide fade.
+  // Guide fade, from the level actually played (the learner may have overridden the stored level).
+  const playedGuide: GuideLevel =
+    Number.isInteger(summary.guideLevel) && summary.guideLevel >= 0 && summary.guideLevel <= 4
+      ? summary.guideLevel
+      : progress.guideLevel;
   const prior = previousAccuracies ?? (progress.sessions > 0 ? [progress.bestAccuracy] : []);
   const hesitation = median(stats.timingErrorsMs.filter((x) => Number.isFinite(x)).map((x) => Math.abs(x)));
-  const guideLevel = attempted
-    ? suggestGuideLevel(progress.guideLevel, [...prior, acc], hesitation)
-    : progress.guideLevel;
+  const guideLevel = counts ? suggestGuideLevel(playedGuide, [...prior, acc], hesitation) : progress.guideLevel;
 
+  // Tempo: adapt from the tempo played, unless it was slower than the recommendation (slow try / override):
+  // then keep the recommendation, lowering it one step only after a hard session.
   const playedTempo = Number.isFinite(summary.tempoFactor) ? summary.tempoFactor : progress.tempoFactor;
+  const recommended = clampTempo(progress.tempoFactor);
+  let tempoFactor = progress.tempoFactor;
+  if (counts) {
+    tempoFactor =
+      playedTempo < recommended - EPS
+        ? Math.min(recommended, suggestTempo(recommended, stats))
+        : suggestTempo(playedTempo, stats);
+  }
 
   const next: SongProgress = {
     ...progress,
     stage: nextStage(progress.stage, summary),
-    bestAccuracy: attempted ? Math.max(progress.bestAccuracy, acc) : progress.bestAccuracy,
+    bestAccuracy: counts ? Math.max(progress.bestAccuracy, acc) : progress.bestAccuracy,
     bestTempoFactor:
-      attempted && acc >= BEST_TEMPO_MIN_ACCURACY - EPS
+      counts && acc >= BEST_TEMPO_MIN_ACCURACY - EPS
         ? Math.max(progress.bestTempoFactor, round2(playedTempo))
         : progress.bestTempoFactor,
-    tempoFactor: attempted ? suggestTempo(playedTempo, stats) : progress.tempoFactor,
+    tempoFactor,
     guideLevel,
     transitionHistory: history,
     sessions: progress.sessions + 1,

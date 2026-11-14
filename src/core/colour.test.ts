@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { COLOUR_TECHNIQUES, applyColour, colourMap, describePlayed, getTechnique } from './colour';
+import { COLOUR_TECHNIQUES, applyColour, colourMap, describePlayed, getTechnique, techniqueForKey } from './colour';
 import { chartFromNumerals, chartFromSymbols, chordSymbol, parseChordSymbol } from './theory';
 import type { ChordChart, ColourCategory } from './types';
 
@@ -489,5 +489,54 @@ describe('describePlayed', () => {
   it('third inversion: the 7th in the bass', () => {
     const r = describePlayed(Am, [55, 57, 60, 64], 'C'); // G3 A3 C4 E4
     expect(r?.message).toBe('You added the 7th — Am7/G. Warmer! Nice third inversion, too.');
+  });
+});
+
+describe('music review regressions', () => {
+  it("'two-five' on an existing ii–V–I adds nothing new and never shortens the V", () => {
+    const jazz = chartFromSymbols(['Dm7', 'G7', 'Cmaj7', 'Cmaj7'], { key: 'C' });
+    expect(layout(applyColour(jazz, 'two-five'))).toEqual(['Dm7:4', 'G7:4', 'Cmaj7:4', 'Cmaj7:4']);
+    // A plain V after ii only becomes V7.
+    const plain = chartFromSymbols(['Dm', 'G', 'C', 'C'], { key: 'C' });
+    expect(layout(applyColour(plain, 'two-five'))).toEqual(['Dm:4', 'G7:4', 'C:4', 'C:4']);
+  });
+
+  it("'passing-dim' is spelled like its technique text: C → C#dim → Dm, F → F#dim → Gm", () => {
+    const c = chartFromSymbols(['C', 'Dm', 'G', 'Am'], { key: 'C' });
+    expect(layout(applyColour(c, 'passing-dim'))[1]).toBe('C#dim:2');
+    const f = chartFromSymbols(['F', 'Gm', 'C', 'F'], { key: 'F' });
+    expect(layout(applyColour(f, 'passing-dim'))[1]).toBe('F#dim:2');
+  });
+
+  it('describePlayed names chords in the minor key (Bbmaj7 in D minor, not A#maj7)', () => {
+    const bb = parseChordSymbol('Bb');
+    const fb = describePlayed(bb, [58, 62, 65, 69], 'D', undefined, 'minor');
+    expect(fb?.message).toContain('Bbmaj7');
+    expect(fb?.message).not.toContain('A#');
+    const eb = describePlayed(parseChordSymbol('Eb'), [51, 55, 58, 61], 'G', undefined, 'minor');
+    expect(eb?.message).toContain('Eb7');
+  });
+
+  it('technique tips follow the song key (Db: "On D♭ just add E♭"); C keeps the library text', () => {
+    for (const t of COLOUR_TECHNIQUES) {
+      const c = techniqueForKey(t, 'C');
+      expect(c.tip).toBe(t.tip);
+      expect(c.description).toBe(t.description);
+    }
+    const db = (id: string) => techniqueForKey(getTechnique(id), 'Db');
+    expect(db('add9').tip).toMatch(/^On D♭ just add E♭\./);
+    expect(db('maj7').tip).toMatch(/^On D♭ add C, on G♭ add F\./);
+    expect(db('pedal').tip).toMatch(/^Hold the low D♭ /);
+    expect(db('pedal').description).toContain('(G♭/D♭, A♭/D♭)');
+    expect(db('secondary-dominant').tip).toMatch(/^F7 has an A that leans right into the B♭ of B♭m\./);
+    expect(db('two-five').tip).toMatch(/^E♭m7 → A♭7 → D♭: /);
+    const am = (id: string) => techniqueForKey(getTechnique(id), 'A', 'minor');
+    expect(am('add9').tip).toMatch(/^On Am just add B\./);
+    expect(am('dominant7').tip).toMatch(/^On E add D\. That D really wants to fall to C/);
+    // No C-major example leaks into another key.
+    for (const t of COLOUR_TECHNIQUES) {
+      const x = techniqueForKey(t, 'Db');
+      expect(x.tip).not.toMatch(/\bOn C\b|\bAm\b|E7|G♯/);
+    }
   });
 });

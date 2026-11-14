@@ -7,7 +7,8 @@ import { chartFromSymbols } from '../../core/theory';
 import { STAGE_INFO } from '../../practice/coach';
 import { useApp } from '../AppContext';
 import { useHeldNotes, useScreenKeys } from '../hooks';
-import { pressKey, renderWithApp } from '../testUtils';
+import { MidiManager } from '../../midi/midiIO';
+import { createTestServices, pressKey, renderWithApp, settle } from '../testUtils';
 import { AppHeader } from './AppHeader';
 import { ChordStrip } from './ChordStrip';
 import { EmptyState, Modal, ProgressBar, Segmented, StageBadge, StatTile } from './common';
@@ -258,6 +259,22 @@ describe('AppHeader + Toasts with renderWithApp', () => {
     expect(getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(getByRole('button', { name: /Robin/ }));
     expect(getByTestId('screen').textContent).toBe('profiles');
+  });
+
+  it('while the MIDI permission prompt is open, the pill says so (not "not available")', async () => {
+    const nav = navigator as Navigator & { requestMIDIAccess?: unknown };
+    Object.defineProperty(nav, 'requestMIDIAccess', { value: () => new Promise(() => undefined), configurable: true });
+    try {
+      const services = createTestServices();
+      services.midi = new MidiManager({ requestMIDIAccess: () => new Promise<MIDIAccess>(() => undefined) });
+      const { getByRole } = renderWithApp(<AppHeader />, { services });
+      await settle();
+      const title = getByRole('button', { name: /Open MIDI settings/ }).getAttribute('title') ?? '';
+      expect(title).toMatch(/Waiting for permission/);
+      expect(title).not.toMatch(/not available/);
+    } finally {
+      delete (nav as { requestMIDIAccess?: unknown }).requestMIDIAccess;
+    }
   });
 
   it('renders toasts in a live region', () => {

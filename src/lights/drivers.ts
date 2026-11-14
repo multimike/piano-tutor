@@ -3,8 +3,15 @@
  * Single-colour lit keyboards: steady = now, blink = next, quick flash = correction.
  */
 import type { GuideFrame, LightConfig, Midi } from '../core/types';
-import type { MidiManager } from '../midi/midiIO';
 import { fitFrameToRange } from './guide';
+
+/**
+ * What the drivers need from MIDI output (MidiManager satisfies it). `send` returns false when the
+ * bytes were dropped (no access yet / port unplugged); `void` (simple fakes) counts as delivered.
+ */
+export interface LightMidiOut {
+  send(bytes: number[], outputId?: string): boolean | void;
+}
 
 export interface LightDriver {
   readonly id: string;
@@ -79,7 +86,9 @@ function sameRoute(a: Route | null, b: Route | null): boolean {
  * - `now` steady; `next` blinks with blinkMs (timer); `flash` lights 250ms; `colour`/`safe` steady at
  *   lower velocity (if keyboard ignores velocity it just lights).
  * - Out-of-range notes are octave-shifted into range (fitToRange).
- * - If muteChannel: sends CC7=0 on the channel once on start.
+ * - If muteChannel: sends CC7=0 on the channel on start; a mute that could not be delivered (MIDI not
+ *   ready yet, piano switched off) is retried before the next lights go out, and resync() re-sends it
+ *   (plus the lit keys) after the piano is plugged back in or switched on.
  * - clear(): note-off for everything it lit, and CC123 (all notes off) on the channel.
  * Uses an injectable clock (setTimeout/clearTimeout) for testability.
  *
@@ -99,7 +108,7 @@ export class MidiChannelLightDriver implements LightDriver {
   readonly id = 'midi-channel';
   readonly label = 'Lit keys (MIDI channel)';
 
-  private readonly midi: Pick<MidiManager, 'send'>;
+  private readonly midi: LightMidiOut;
   private readonly timers: LightTimers | undefined;
   private config: LightConfig;
   private disposed = false;
@@ -118,7 +127,7 @@ export class MidiChannelLightDriver implements LightDriver {
   private sweepTimer: TimerHandle | null = null;
   private sweepNotes = new Set<Midi>();
 
-  constructor(midi: Pick<MidiManager, 'send'>, config: LightConfig, timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }) {
+  constructor(midi: LightMidiOut, config: LightConfig, timers?: { setTimeout: typeof setTimeout; clearTimeout: typeof clearTimeout }) {
     this.midi = midi;
     this.timers = timers;
     this.config = normalizeConfig(config);
@@ -210,6 +219,34 @@ export class MidiChannelLightDriver implements LightDriver {
     this.syncMute();
   }
 
+  /**
+   * The output may have (re)appeared — MIDI access granted, piano switched on or re-plugged. A
+   * re-powered piano forgets the channel mute and its lit keys, so send the mute again (when muting)
+   * and re-light what should be lit. Harmless when nothing changed (same messages again).
+   */
+  resync(): void {
+    if (this.disposed || !this.config.enabled) return;
+    this.mutedRoute = null;
+    this.syncMute();
+    this.lit.clear();
+    this.apply();
+  }
+
+  /**
+   * Leave the keyboard as we found it without disposing (page hidden / unloading): lights off and
+   * the channel volume restored. The next render() mutes and lights again, e.g. when the page is
+   * restored from the back/forward cache.
+   */
+  release(): void {
+    if (this.disposed) return;
+    this.clear();
+    if (this.mutedRoute) {
+      const r = this.mutedRoute;
+      this.sendTo(r, [0xb0 | (r.channel - 1), 7, DEFAULT_CHANNEL_VOLUME]);
+      this.mutedRoute = null;
+    }
+  }
+
   // ─── internals ───────────────────────────────────────────────────────────────
 
   private schedule(fn: () => void, ms: number): TimerHandle {
@@ -222,11 +259,15 @@ export class MidiChannelLightDriver implements LightDriver {
     ct(h);
   }
 
-  private sendTo(route: Route, bytes: number[]): void {
-    this.midi.send(bytes, route.outputId);
+  /** Returns false when the message was dropped (see LightMidiOut). */
+  private sendTo(route: Route, bytes: number[]): boolean {
+    return this.midi.send(bytes, route.outputId) !== false;
   }
 
-  /** Make the channel volume match what the config asks for (mute / restore). */
+  /**
+   * Make the channel volume match what the config asks for (mute / restore). `mutedRoute` only
+   * records a mute that actually reached the port, so a dropped one is sent again next time.
+   */
   private syncMute(): void {
     const c = this.config;
     const desired: Route | null =
@@ -236,8 +277,8 @@ export class MidiChannelLightDriver implements LightDriver {
       const r = this.mutedRoute;
       this.sendTo(r, [0xb0 | (r.channel - 1), 7, DEFAULT_CHANNEL_VOLUME]);
     }
-    if (desired) this.sendTo(desired, [0xb0 | (desired.channel - 1), 7, 0]);
-    this.mutedRoute = desired;
+    const delivered = desired ? this.sendTo(desired, [0xb0 | (desired.channel - 1), 7, 0]) : true;
+    this.mutedRoute = delivered ? desired : null;
   }
 
   /** Note-off for everything lit + CC123 on the given route. */
@@ -325,6 +366,7 @@ export class MidiChannelLightDriver implements LightDriver {
   /** Diff desired vs lit and send only the changes (offs first, then ons, ascending). */
   private apply(): void {
     if (this.disposed || !this.config.enabled) return;
+    this.syncMute(); // no-op once muted; retries a mute that was dropped (e.g. before MIDI was ready)
     const want = this.desired();
     const ch = this.config.channel - 1;
     const route: Route = this.config;
@@ -335,8 +377,9 @@ export class MidiChannelLightDriver implements LightDriver {
     }
     const ons = [...want.entries()].filter(([m, v]) => this.lit.get(m) !== v).sort((a, b) => a[0] - b[0]);
     for (const [m, v] of ons) {
-      this.sendTo(route, [0x90 | ch, m, v]);
-      this.lit.set(m, v);
+      // A dropped note-on is not remembered as lit, so the next apply()/resync() lights it.
+      if (this.sendTo(route, [0x90 | ch, m, v])) this.lit.set(m, v);
+      else this.lit.delete(m);
     }
   }
 }
@@ -345,24 +388,41 @@ export class MidiChannelLightDriver implements LightDriver {
 export const PROBE_NOTE = 60;
 export const PROBE_MS = 600;
 
+/** Ends a probe early: cancels its scheduled note-off and sends the note-off now (once). */
+export type StopProbe = () => void;
+
 /**
  * Probe helper for the settings wizard: light `note` on `channel` (1–16) for `ms`, then turn it off.
  * Used to find which channel lights the keys on the user's model.
- * Invalid channels/notes are ignored. `timers` is injectable for tests.
+ * Invalid channels/notes are ignored (the returned stop is then a no-op). `timers` is injectable.
+ * Call the returned stop before probing again ("Flash again"), so the earlier probe's pending
+ * note-off can't cut the new flash short, and when the wizard closes.
  */
 export function probeChannel(
-  midi: Pick<MidiManager, 'send'>,
+  midi: LightMidiOut,
   outputId: string,
   channel: number,
   note: Midi = PROBE_NOTE,
   ms: number = PROBE_MS,
   timers?: LightTimers,
-): void {
-  if (!Number.isInteger(channel) || channel < 1 || channel > 16) return;
-  if (!Number.isInteger(note) || note < 0 || note > 127) return;
+): StopProbe {
+  if (!Number.isInteger(channel) || channel < 1 || channel > 16) return () => undefined;
+  if (!Number.isInteger(note) || note < 0 || note > 127) return () => undefined;
   const ch = channel - 1;
   const duration = Number.isFinite(ms) && ms > 0 ? ms : PROBE_MS;
   midi.send([0x90 | ch, note, 127], outputId);
+  let done = false;
+  const off = (): void => {
+    if (done) return;
+    done = true;
+    midi.send([0x80 | ch, note, 0], outputId);
+  };
   const st = timers?.setTimeout ?? globalThis.setTimeout;
-  st(() => midi.send([0x80 | ch, note, 0], outputId), duration);
+  const ct = timers?.clearTimeout ?? globalThis.clearTimeout;
+  const handle = st(off, duration);
+  return () => {
+    if (done) return;
+    ct(handle);
+    off();
+  };
 }

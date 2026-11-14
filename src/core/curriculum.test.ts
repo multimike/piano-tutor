@@ -531,3 +531,12 @@ describe('relatedSongs / songNumerals', () => {
     expect(relatedSongs(findSong('prog-jazz-251')!).map((s) => s.id)).toContain('prog-blues');
   });
 });
+
+describe('path text matches the notes (regression)', () => {
+  it('D minor steps name the C# the A chord brings in, and D major does not present it as new', () => {
+    const goal = (id: string): string => LEARNING_PATH.find((s) => s.id === id)?.goal ?? '';
+    expect(goal('minorfall-arpeggio-dm')).toMatch(/C#/);
+    expect(goal('minorfall-arpeggio-dm')).not.toMatch(/same black key as F major/);
+    expect(goal('pop-reggae-d')).toMatch(/C# is the one you met in D minor/);
+  });
+});

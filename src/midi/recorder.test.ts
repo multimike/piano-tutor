@@ -36,6 +36,34 @@ describe('SessionRecorder', () => {
     ]);
   });
 
+  it('honours the sustain pedal: keys released under the pedal sound until pedal up', () => {
+    const r = new SessionRecorder('p', 's', 120);
+    r.sustain(true, 900); // pedal already down before recording starts
+    r.start(1000);
+    r.record(on(48, 1000));
+    r.record(off(48, 1200)); // released under the pedal
+    r.sustain(false, 1500); // ends here
+    r.record(on(60, 1600));
+    r.sustain(true, 1650);
+    r.record(off(60, 1700)); // held by the pedal…
+    r.record(on(60, 1900)); // …until the same key is struck again
+    r.record(off(60, 2000));
+    r.record(on(64, 2000));
+    r.sustain(false, 2400); // 64 still held by the finger: stays open
+    r.record(off(64, 2600));
+    r.record(on(67, 2700));
+    r.sustain(true, 2750);
+    r.record(off(67, 2800));
+    const rec = r.stop(3000)!; // still sounding under the pedal at stop
+    expect(rec.notes).toEqual([
+      { midi: 48, velocity: 80, startMs: 0, durMs: 500 },
+      { midi: 60, velocity: 80, startMs: 600, durMs: 300 },
+      { midi: 60, velocity: 80, startMs: 900, durMs: 500 }, // released at 2000 under the pedal, up at 2400
+      { midi: 64, velocity: 80, startMs: 1000, durMs: 600 },
+      { midi: 67, velocity: 80, startMs: 1700, durMs: 300 },
+    ]);
+  });
+
   it('closes unterminated notes at stop', () => {
     const r = new SessionRecorder('p', 's', 120);
     r.start(0);

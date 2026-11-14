@@ -240,6 +240,29 @@ describe('MidiManager MIDI input parsing', () => {
     expect(notes.map((n) => [n.type, n.midi])).toEqual([['off', 60], ['off', 64]]);
   });
 
+  it('Dual/Layer pianos (same key on two channels) produce one note per key', async () => {
+    const { piano, notes } = await setup();
+    piano.emit([0x90, 60, 100], 1000); // main voice, ch 1
+    piano.emit([0x91, 60, 90], 1000); // layer voice, ch 2
+    piano.emit([0x80, 60, 0], 1500); // ch 1 up first: the key is still held on ch 2
+    expect(notes.map((n) => [n.type, n.midi])).toEqual([['on', 60]]);
+    piano.emit([0x81, 60, 0], 1500); // last channel releases → off
+    expect(notes.map((n) => [n.type, n.midi])).toEqual([['on', 60], ['off', 60]]);
+    // A fresh press works again, and CC123 on the other channel doesn't release ch 1's notes.
+    piano.emit([0x90, 62, 100], 2000);
+    piano.emit([0xb1, 123, 0], 2100);
+    expect(notes).toHaveLength(3);
+    piano.emit([0xb0, 123, 0], 2200);
+    expect(notes.map((n) => [n.type, n.midi])).toEqual([['on', 60], ['off', 60], ['on', 62], ['off', 62]]);
+  });
+
+  it('a repeated note-on on the same channel is still reported (re-strike)', async () => {
+    const { piano, notes } = await setup();
+    piano.emit([0x90, 60, 100]);
+    piano.emit([0x90, 60, 90]);
+    expect(notes.map((n) => [n.type, n.midi])).toEqual([['on', 60], ['on', 60]]);
+  });
+
   it('unsubscribe stops delivery and a throwing listener does not break others', async () => {
     const { mgr, piano, notes } = await setup();
     const err = vi.spyOn(console, 'error').mockImplementation(() => undefined);
@@ -372,14 +395,16 @@ describe('MidiManager output', () => {
 
   it('send is a no-op for unknown/disconnected outputs and swallows port errors', async () => {
     const { mgr, access, out } = await setup();
-    mgr.send([0x90, 60, 100], 'nope');
+    expect(mgr.send([0x90, 60, 100], 'nope')).toBe(false);
     access.unplug(out);
-    mgr.send([0x90, 60, 100], 'out-1');
+    expect(mgr.send([0x90, 60, 100], 'out-1')).toBe(false);
     expect(out.sent).toEqual([]);
     access.plugIn(out);
+    expect(mgr.send([0x90, 60, 100], 'out-1')).toBe(true);
     out.throwOnSend = true;
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
     expect(() => mgr.send([0x90, 60, 100], 'out-1')).not.toThrow();
+    expect(mgr.send([0x90, 60, 100], 'out-1')).toBe(false);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });
@@ -387,6 +412,7 @@ describe('MidiManager output', () => {
   it('send before init is a no-op', () => {
     const mgr = new MidiManager(null);
     expect(() => mgr.send([0x90, 60, 100], 'x')).not.toThrow();
+    expect(mgr.send([0x90, 60, 100], 'x')).toBe(false); // dropped — callers can retry
   });
 });
 
@@ -528,11 +554,10 @@ describe('MidiManager computer keyboard', () => {
     expect(played()).toEqual([['on', 57], ['off', 57]]);
   });
 
-  it('ignores typing in inputs, textareas, selects and contenteditable', () => {
+  it('ignores typing in inputs, textareas and contenteditable', () => {
     const els: HTMLElement[] = [
       document.createElement('input'),
       document.createElement('textarea'),
-      document.createElement('select'),
     ];
     const editable = document.createElement('div');
     editable.setAttribute('contenteditable', 'true');
@@ -551,6 +576,23 @@ describe('MidiManager computer keyboard', () => {
     // Event targeted at an element inside a contenteditable
     inner.dispatchEvent(new KeyboardEvent('keydown', { code: 'KeyS', bubbles: true }));
     expect(got).toEqual([]);
+  });
+
+  it('still plays when a select has focus, and stops its typeahead from changing the value', () => {
+    const sel = document.createElement('select');
+    for (const v of ['a-option', 'd-option', 'f-option']) {
+      const o = document.createElement('option');
+      o.value = v;
+      o.textContent = v;
+      sel.appendChild(o);
+    }
+    document.body.appendChild(sel);
+    sel.focus();
+    const e = down('KeyD');
+    up('KeyD');
+    expect(played()).toEqual([['on', 64], ['off', 64]]);
+    expect(e.defaultPrevented).toBe(true); // no typeahead → no accidental setting change
+    expect(sel.value).toBe('a-option');
   });
 
   it('still plays when a checkbox or button has focus', () => {

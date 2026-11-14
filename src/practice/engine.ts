@@ -22,6 +22,12 @@
  *   start and re-anchored to (nowMs, current beat) by setTempoFactor so the beat position is continuous.
  *   Beats passed to beatToMs are SESSION beats: on loop pass L a step is due at
  *   beatToMs(L × loopBeats + step.startBeat). `state.beat` is the position inside the arrangement.
+ * - Chord changes are judged FOR THE PLAYER'S HANDS: a step is a chord change for the player when it has
+ *   player notes and its chord differs from the previous step that has player notes (see
+ *   playerChordChanges). Step.isChordChange is computed from all notes, so e.g. in 'waltz' (LH root on 1,
+ *   RH chord on 2 and 3) the right hand's first chord of a bar would otherwise never count as a change.
+ *   "The previous step" of a transition and of a held common tone is likewise the previous step the
+ *   player played, not a step the app played for the other hand.
  * - Wait-mode held common tones: a note held over from the previous step only counts on a CHORD-CHANGE
  *   step (that is where holding a common tone is good technique). Within one chord (e.g. the 'pulse'
  *   style re-striking the chord every beat) every note must be struck again. In addition a step is
@@ -30,7 +36,10 @@
  *   before the step completes stops counting until it is pressed again.
  * - Wait-mode scoring: a step is 'hit' when completed with ≤ 1 wrong note during it, else 'partial'.
  *   Hesitation is recorded for every completed step (hit or not) in timingErrorsMs, and chord-change
- *   hesitation additionally under its transition.
+ *   hesitation additionally under its transition — EXCEPT the first step played after start(): the time
+ *   before it is the learner getting settled (hands to the keys, a look at the lights), not hesitation.
+ *   That step still counts as attempted / hit, but its 'stepComplete' carries no `ms` and it records no
+ *   timing or transition.
  * - Wrong notes: a note that is neither a player note of the relevant step nor a note of the hand the
  *   app is playing (hands ≠ 'both' — playing along with the other hand is not "wrong"). In playalong,
  *   a right note at the wrong time (outside the window) or a repeated strike is not a wrong note either;
@@ -56,12 +65,17 @@
  *   While running it is lastSeenTime − start.
  * - velocityStdDev = population std-dev of the velocities of every note-on received while running.
  * - A note-on with velocity 0 is treated as a note-off (MIDI running-status convention).
+ * - Playalong clock sync: syncClock(sessionBeat, perfMs, now) re-anchors the beat clock to an external
+ *   clock (the audio backing) so drift / a late audio start is absorbed; steps not yet due are re-timed.
+ * - Events of a step ('stepComplete', 'stepMissed', 'chordChange') carry `loop`, the pass the step
+ *   belongs to (playalong events may resolve slightly out of order around a pass boundary).
  * - start() on an engine that is not idle is ignored. Events produced by start() or setTempoFactor()
  *   (which return void) are queued and returned by the next input()/tick() call.
  */
 import type { Arrangement, HandsMode, Midi, NoteInput, PracticeMode, SessionStats, TransitionStat } from '../core/types';
 import { accompanimentNotes, playerNotes } from '../core/patterns';
 import { chordSymbol } from '../core/theory';
+import { safeBpm } from '../audio/tempoMap';
 
 export const DEFAULT_WINDOW_MS = 180;
 
@@ -87,6 +101,8 @@ export interface EngineEvent {
   played?: Midi[];
   /** For chordChange: the transition key, e.g. "G→Am". */
   transition?: string;
+  /** For stepComplete / stepMissed / chordChange: the loop pass (0-based) the step belongs to. */
+  loop?: number;
 }
 
 export interface EngineState {
@@ -138,6 +154,37 @@ interface Pointer {
 
 const RECENT_KEEP = 4;
 
+/** Indices of the steps that have player notes for `hands`. */
+function playerStepIndices(arrangement: Arrangement, hands: HandsMode): number[] {
+  const out: number[] = [];
+  arrangement.steps.forEach((s, i) => {
+    if (playerNotes(s, hands).length > 0) out.push(i);
+  });
+  return out;
+}
+
+/**
+ * Chord-change flag per step FOR THE PLAYER: true when the step has player notes (for `hands`) and it is
+ * the first such step of the arrangement or its chord differs from the previous step with player notes.
+ * Steps without player notes are false. With hands 'both' this equals Step.isChordChange for every
+ * step with notes.
+ */
+export function playerChordChanges(arrangement: Arrangement, hands: HandsMode): boolean[] {
+  const out = arrangement.steps.map(() => false);
+  let prevChord: number | null = null;
+  for (const i of playerStepIndices(arrangement, hands)) {
+    const c = arrangement.steps[i].chordIndex;
+    out[i] = prevChord === null || c !== prevChord;
+    prevChord = c;
+  }
+  return out;
+}
+
+/** True when at least one step has notes for the player's hands. */
+export function hasPlayerNotes(arrangement: Arrangement, hands: HandsMode): boolean {
+  return arrangement.steps.some((s) => playerNotes(s, hands).length > 0);
+}
+
 function uniqueSorted(xs: Iterable<Midi>): Midi[] {
   return [...new Set(xs)].sort((a, b) => a - b);
 }
@@ -158,6 +205,12 @@ export class PracticeEngine {
   private readonly accomp: Set<Midi>[];
   /** Chord symbol per chart event. */
   private readonly symbols: string[];
+  /** Chord change for the player's hands, per step (see playerChordChanges). */
+  private readonly changes: boolean[];
+  /** Previous step with player notes, per step (null for the first one of the arrangement). */
+  private readonly prevPlayer: (number | null)[];
+  /** Last step with player notes (the predecessor of the first one on a loop). */
+  private readonly lastPlayer: number | null;
   /** Length of one pass in beats. */
   private readonly loopBeats: number;
 
@@ -188,6 +241,8 @@ export class PracticeEngine {
   private stepIndex = 0;
   private prevIndex: number | null = null;
   private ws: WaitStep | null = null;
+  /** The next completed step is the first one after start(): its timing is not hesitation. */
+  private untimedNext = false;
 
   // Playalong mode.
   private next: Pointer | null = null;
@@ -204,6 +259,13 @@ export class PracticeEngine {
     const { arrangement, hands } = config;
     this.player = arrangement.steps.map((s) => uniqueSorted(playerNotes(s, hands).map((n) => n.midi)));
     this.accomp = arrangement.steps.map((s) => new Set(accompanimentNotes(s, hands).map((n) => n.midi)));
+    this.changes = playerChordChanges(arrangement, hands);
+    const playable = playerStepIndices(arrangement, hands);
+    this.prevPlayer = arrangement.steps.map(() => null);
+    playable.forEach((i, k) => {
+      this.prevPlayer[i] = k > 0 ? playable[k - 1] : null;
+    });
+    this.lastPlayer = playable.length ? playable[playable.length - 1] : null;
     const chart = arrangement.chart;
     this.symbols = chart.events.map((e) => chordSymbol(e.chord, chart.key, chart.mode));
     const noteEnd = arrangement.notes.reduce((m, n) => Math.max(m, n.startBeat + n.beats), 0);
@@ -234,6 +296,7 @@ export class PracticeEngine {
     if (this.steps.length === 0) {
       this.finish(nowMs, out);
     } else if (this.cfg.mode === 'wait') {
+      this.untimedNext = true;
       this.waitActivate(0, null, nowMs, out);
     } else {
       this.next = { loop: 0, idx: 0 };
@@ -348,9 +411,12 @@ export class PracticeEngine {
     return { ...base, stepIndex: this.lastStepIndex(), expected: [], beat, msSinceStepActive: 0 };
   }
 
-  /** Effective bpm (chart bpm × tempoFactor). */
+  /**
+   * Effective bpm (chart bpm × tempoFactor), clamped like the audio engine (audio/tempoMap safeBpm,
+   * 20–400) so due times, lights and sound agree for imports with extreme file tempos.
+   */
   bpm(): number {
-    return this.cfg.arrangement.chart.bpm * this.factor;
+    return safeBpm(this.cfg.arrangement.chart.bpm * this.factor);
   }
 
   /**
@@ -388,6 +454,24 @@ export class PracticeEngine {
       }
     } else {
       this.factor = f;
+    }
+  }
+
+  /**
+   * Playalong: re-anchor the beat clock so session beat `sessionBeat` is due at `perfMs` (e.g. the
+   * backing's beatToPerfMs, which follows the audio device clock). Steps already due keep their due
+   * time; later ones are re-timed. Ignored unless running in playalong or for non-finite input.
+   */
+  syncClock(sessionBeat: number, perfMs: number, nowMs: number): void {
+    if (this.status !== 'running' || this.cfg.mode !== 'playalong') return;
+    if (!Number.isFinite(sessionBeat) || !Number.isFinite(perfMs) || !Number.isFinite(nowMs)) return;
+    this.lastNow = Math.max(this.lastNow, nowMs);
+    this.advance(nowMs, this.queued);
+    if (this.status !== 'running') return;
+    this.anchorBeat = sessionBeat;
+    this.anchorMs = perfMs;
+    for (const inst of this.open) {
+      if (inst.dueMs > nowMs) inst.dueMs = this.beatToMs(inst.absBeat);
     }
   }
 
@@ -440,7 +524,7 @@ export class PracticeEngine {
   private transitionKey(prev: number | null, cur: number): string | null {
     if (prev === null) return null;
     const step = this.steps[cur];
-    if (!step.isChordChange) return null;
+    if (!this.changes[cur]) return null;
     const a = this.symbols[this.steps[prev].chordIndex];
     const b = this.symbols[step.chordIndex];
     if (a === undefined || b === undefined || a === b) return null;
@@ -487,7 +571,7 @@ export class PracticeEngine {
           played: [],
           touched: false,
         };
-        if (p !== null && this.steps[i].isChordChange) {
+        if (p !== null && this.changes[i]) {
           const prevNotes = this.player[p];
           for (const m of needed) {
             if (this.held.has(m) && prevNotes.includes(m)) {
@@ -510,7 +594,7 @@ export class PracticeEngine {
       }
       const n = this.waitNext(i, now, out);
       if (n === null) return;
-      p = i;
+      // `p` stays the last step the player played: a skipped (other hand) step is not "previous".
       i = n;
     }
   }
@@ -553,16 +637,24 @@ export class PracticeEngine {
     if (!ws) return;
     const idx = this.stepIndex;
     const hesitation = Math.max(0, t - ws.activatedMs);
+    const timed = !this.untimedNext;
+    this.untimedNext = false;
     const hit = ws.wrong <= 1;
+    const loop = this.loops;
     this.results[idx] = hit ? 'hit' : 'partial';
     this.stepsTotal++;
     if (hit) this.stepsHit++;
-    this.timingErrors.push(hesitation);
-    out.push({ type: 'stepComplete', stepIndex: idx, ms: hesitation, played: uniqueSorted(ws.played) });
-    const key = this.transitionKey(this.prevIndex, idx);
-    if (key) {
-      this.recordTransition(key, hesitation);
-      out.push({ type: 'chordChange', stepIndex: idx, ms: hesitation, transition: key });
+    const played = uniqueSorted(ws.played);
+    if (timed) {
+      this.timingErrors.push(hesitation);
+      out.push({ type: 'stepComplete', stepIndex: idx, ms: hesitation, played, loop });
+      const key = this.transitionKey(this.prevIndex, idx);
+      if (key) {
+        this.recordTransition(key, hesitation);
+        out.push({ type: 'chordChange', stepIndex: idx, ms: hesitation, transition: key, loop });
+      }
+    } else {
+      out.push({ type: 'stepComplete', stepIndex: idx, played, loop });
     }
     this.ws = null;
     const n = this.waitNext(idx, t, out);
@@ -657,7 +749,7 @@ export class PracticeEngine {
     }
     this.results[inst.stepIndex] = inst.hits.size > 0 ? 'partial' : 'missed';
     this.stepsTotal++;
-    out.push({ type: 'stepMissed', stepIndex: inst.stepIndex, played: uniqueSorted(inst.played) });
+    out.push({ type: 'stepMissed', stepIndex: inst.stepIndex, played: uniqueSorted(inst.played), loop: inst.loop });
   }
 
   private resolveHit(inst: PlayInstance, out: EngineEvent[]): void {
@@ -668,13 +760,15 @@ export class PracticeEngine {
     const onsets = [...inst.hits.values()];
     const err = onsets.reduce((s, t) => s + Math.abs(t - inst.dueMs), 0) / onsets.length;
     this.timingErrors.push(err);
-    out.push({ type: 'stepComplete', stepIndex: inst.stepIndex, ms: err, played: uniqueSorted(inst.played) });
-    const prev = inst.stepIndex > 0 ? inst.stepIndex - 1 : inst.loop > 0 ? this.steps.length - 1 : null;
+    out.push({ type: 'stepComplete', stepIndex: inst.stepIndex, ms: err, played: uniqueSorted(inst.played), loop: inst.loop });
+    // The previous step the player played (on the first one of a later pass: the last one of the pass before).
+    const before = this.prevPlayer[inst.stepIndex];
+    const prev = before !== null ? before : inst.loop > 0 ? this.lastPlayer : null;
     const key = this.transitionKey(prev, inst.stepIndex);
     if (key) {
       const gap = Math.max(...onsets) - inst.dueMs;
       this.recordTransition(key, gap);
-      out.push({ type: 'chordChange', stepIndex: inst.stepIndex, ms: gap, transition: key });
+      out.push({ type: 'chordChange', stepIndex: inst.stepIndex, ms: gap, transition: key, loop: inst.loop });
     }
   }
 

@@ -32,7 +32,17 @@ import type {
   Mode,
   PitchClass,
 } from './types';
-import { CHORD_INTERVALS, chordPitchClasses, chordSymbol, identifyChord, keyToPc, pcName, scalePitchClasses } from './theory';
+import {
+  CHORD_INTERVALS,
+  chordPitchClasses,
+  chordRootName,
+  chordSymbol,
+  chordToneName,
+  identifyChord,
+  keyToPc,
+  pcName,
+  scalePitchClasses,
+} from './theory';
 
 /**
  * Required technique ids (level / category):
@@ -215,6 +225,126 @@ export function getTechnique(id: string): ColourTechniqueInfo {
   const t = COLOUR_TECHNIQUES.find((x) => x.id === id);
   if (!t) throw new Error(`Unknown colour technique: ${id}`);
   return t;
+}
+
+// ─── Key-aware wording ──────────────────────────────────────────────────────
+
+/** "C#" → "C♯", "Bbm7" → "B♭m7": pretty accidental on a note name or chord symbol's root. */
+function pretty(name: string): string {
+  return name.replace(/(^|\/)([A-G])#/g, '$1$2♯').replace(/(^|\/)([A-G])b/g, '$1$2♭');
+}
+
+/** "a G♯" but "an A", "an E", "an F" (letter names said out loud). */
+function article(name: string): string {
+  return /^[AEF]/.test(name) ? `an ${name}` : `a ${name}`;
+}
+
+/**
+ * The technique with its description and tip worded for the song's key: the library text uses C
+ * major ("On C just add D"); in Db it reads "On D♭ just add E♭", in A minor the examples use the
+ * minor key's own chords. C major returns the library text unchanged.
+ */
+export function techniqueForKey(info: ColourTechniqueInfo, key: KeyName, mode: Mode = 'major'): ColourTechniqueInfo {
+  const T = keyToPc(key);
+  const major = mode === 'major';
+  /** A chord on a degree (semitones above the tonic). */
+  const chord = (semi: number, quality: ChordQuality, bassSemi?: number): Chord =>
+    mk(T + semi, quality, bassSemi === undefined ? undefined : T + bassSemi);
+  const sym = (c: Chord): string => pretty(chordSymbol(c, key, mode));
+  /** A note named as a tone of chord `c` (E7 → G♯), `semi` above the tonic. */
+  const tone = (c: Chord, semi: number): string => pretty(chordToneName(c, mod12(T + semi), key, mode));
+  const root = (c: Chord): string => pretty(chordRootName(c, key, mode));
+  const n = (semi: number): string => pretty(pcName(mod12(T + semi), key, mode));
+  const with_ = (description: string, tip: string): ColourTechniqueInfo => ({ ...info, description, tip });
+  const tipOnly = (tip: string): ColourTechniqueInfo => ({ ...info, tip });
+  const tail = (text: string): string => {
+    const i = text.indexOf('. ');
+    return i >= 0 ? text.slice(i + 2) : '';
+  };
+  const I = chord(0, major ? 'maj' : 'min');
+
+  switch (info.id) {
+    case 'add9':
+      return tipOnly(`On ${sym(I)} just add ${tone(chord(0, major ? 'add9' : 'madd9'), 2)}. ${tail(info.tip)}`);
+    case 'maj7': {
+      // I and IV in major; III and VI in minor.
+      const [a, b] = major ? [chord(0, 'maj7'), chord(5, 'maj7')] : [chord(3, 'maj7'), chord(8, 'maj7')];
+      return tipOnly(`On ${root(a)} add ${tone(a, a.root - T + 11)}, on ${root(b)} add ${tone(b, b.root - T + 11)}. ${tail(info.tip)}`);
+    }
+    case 'm7': {
+      const c = major ? chord(9, 'm7') : chord(0, 'm7');
+      return tipOnly(`On ${sym(withQuality(c, 'min'))} add ${tone(c, c.root - T + 10)}. ${tail(info.tip)}`);
+    }
+    case 'six': {
+      const c = chord(0, major ? '6' : 'm6');
+      return tipOnly(`On ${sym(I)} add ${tone(c, 9)}. ${tail(info.tip)}`);
+    }
+    case 'walking-bass': {
+      // Down a third from home: C–B–A to Am in major, A–G–F to F in minor.
+      const target = major ? chord(9, 'min') : chord(8, 'maj');
+      const step = major ? 11 : 10;
+      return tipOnly(
+        `Between ${sym(I)} and ${sym(target)}, walk the left hand ${n(0)}–${n(step)}–${n(target.root - T)}. ${tail(info.tip)}`,
+      );
+    }
+    case 'pedal': {
+      const [a, b] = major ? [chord(5, 'maj', 0), chord(7, 'maj', 0)] : [chord(5, 'min', 0), chord(7, 'min', 0)];
+      return with_(
+        `Keep the bass on the home note while the chords change above it (${sym(a)}, ${sym(b)}).`,
+        `Hold the low ${n(0)} while the right hand moves. ${tail(info.tip)}`,
+      );
+    }
+    case 'inner-line': {
+      if (major) {
+        const aug = chord(0, 'aug');
+        return tipOnly(
+          `On ${sym(I)}, nudge the ${n(7)} up to ${tone(aug, 8)} and then ${n(9)} while ${n(0)} and ${n(4)} stay. ${tail(info.tip)}`,
+        );
+      }
+      // Minor tonic: 8 → b7 → 6 (A → G → F♯ over Am).
+      return tipOnly(
+        `On ${sym(I)}, let the top ${n(0)} slide down to ${n(10)} and then ${tone(chord(0, 'm6'), 9)} while ${n(3)} and ${n(7)} stay. ${tail(info.tip)}`,
+      );
+    }
+    case 'dominant7': {
+      const v7 = chord(7, '7');
+      const third = major ? n(4) : n(3);
+      return tipOnly(`On ${root(v7)} add ${tone(v7, 5)}. That ${tone(v7, 5)} really wants to fall to ${third} — let it, on the next chord.`);
+    }
+    case 'secondary-dominant': {
+      // Major: V7/vi (E7 → Am). Minor: V7/iv (A7 → Dm).
+      const target = major ? chord(9, 'min') : chord(5, 'min');
+      const dom = mk(target.root + 7, '7');
+      return with_(
+        `Borrow a dominant 7th that points at the next chord, like ${sym(dom)} just before ${sym(target)}.`,
+        `${sym(dom)} has ${article(tone(dom, dom.root - T + 4))} that leans right into the ${root(target)} of ${sym(target)}. Slip it into the last two beats before ${sym(target)}.`,
+      );
+    }
+    case 'borrowed-iv': {
+      if (!major) {
+        return tipOnly('In a minor key the iv chord is already minor, so that bittersweet sigh is built in. Try this colour on a major-key song.');
+      }
+      const iv = chord(5, 'min');
+      return tipOnly(`${n(5)} to ${sym(iv)}: just let the ${n(9)} drop to ${tone(iv, 8)}. ${tail(info.tip)}`);
+    }
+    case 'passing-dim': {
+      // Major: I → #I° → ii. Minor: III → #III° → iv.
+      const from = major ? chord(0, 'maj') : chord(3, 'maj');
+      const to = major ? chord(2, 'min') : chord(5, 'min');
+      const dim = mk(from.root + 1, 'dim');
+      return with_(
+        `Slip a diminished chord between two chords a whole step apart (${sym(from)} → ${sym(dim)} → ${sym(to)}).`,
+        `The bass climbs by half steps: ${root(from)}, ${root(dim)}, ${root(to)}. ${tail(info.tip)}`,
+      );
+    }
+    case 'two-five': {
+      const ii = chord(2, major ? 'm7' : 'm7b5');
+      const v7 = chord(7, '7');
+      return tipOnly(`${sym(ii)} → ${sym(v7)} → ${sym(I)}: ${info.tip.slice(info.tip.indexOf(': ') + 2)}`);
+    }
+    default:
+      return info;
+  }
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -631,6 +761,19 @@ function twoFiveCands(ctx: Ctx): Candidate[] {
     if (fr === 0) return;
     const priority = prev.wrapped ? 1 : 0;
     const L = from.beats;
+    if (fr === 7) {
+      // V before I that is already approached by ii (Dm7 | G7 | C): the ii–V is already there.
+      // Only colour a plain V triad into V7; never squeeze the existing ii into V's bar.
+      const before = prevIndex(ctx, prev.i);
+      const bc = before ? ctx.events[before.i].chord : undefined;
+      const hasTwo = bc !== undefined && before?.i !== j && rel(ctx, bc) === 2 && (FAMILY[bc.quality] === 'minor' || FAMILY[bc.quality] === 'dim');
+      if (hasTwo) {
+        if (!isDominantQuality(from.chord.quality) && FAMILY[from.chord.quality] === 'major') {
+          out.push({ anchor: j, planIndex: prev.i, priority, tensionBeat: from.startBeat, plan: [{ chord: withQuality(from.chord, '7'), beats: L }] });
+        }
+        return;
+      }
+    }
     if (fr === 7 || fr === 2) {
       // The chord before I is already V or ii: turn it into a full ii7–V7.
       if (L >= 1 - EPS) {
@@ -766,7 +909,8 @@ function planTurnaround(ctx: Ctx, targetIndex: number | undefined): Map<number, 
  * - passing-dim: between chords a whole step apart, a dim chord a half step below the arrival
  *   (C → C#dim → Dm; preferably I → ii).
  * - two-five: before I, the preceding chord keeps its first half and the rest becomes ii7–V7
- *   (a preceding V or ii becomes ii7–V7 outright). Minor keys use iiø7–V7.
+ *   (a preceding V or ii becomes ii7–V7 outright). When the V before I is already approached by ii
+ *   (Dm7 | G7 | C), only a plain V triad becomes V7. Minor keys use iiø7–V7.
  * - turnaround: the last chord steers back to the first: I → I vi7 ii7 V7 (quarters of the bar),
  *   otherwise its second half becomes V7 of the first chord.
  */
@@ -958,11 +1102,18 @@ function qualityFor(base: Family | 'sus4' | 'sus2', labels: string[]): ChordQual
  *   with the hint finds the same root), and `identifyChord` accepts the notes at all.
  * - Colour is named relative to `expected`: playing exactly the expected Cmaj7 is not "adding" a
  *   maj7. An expected slash bass is not reported as an inversion.
+ * - `mode` (the chart's mode, default major) spells the names: Bbmaj7 in D minor, not A#maj7.
  * - Priority of the main message: sus4→3 resolution > sus chord > added tones > inversion / slash
  *   bass > open voicing (span > 12 semitones with a gap wider than a 4th between neighbours). Inversion and open voicing are appended as short
  *   "…, too." remarks when something else leads.
  */
-export function describePlayed(expected: Chord, played: Midi[], key: KeyName, previous?: Midi[]): ColourFeedback | null {
+export function describePlayed(
+  expected: Chord,
+  played: Midi[],
+  key: KeyName,
+  previous?: Midi[],
+  mode: Mode = 'major',
+): ColourFeedback | null {
   if (played.length === 0) return null;
   const root = mod12(expected.root);
   const rels = new Set(played.map((m) => mod12(m - root)));
@@ -985,7 +1136,7 @@ export function describePlayed(expected: Chord, played: Midi[], key: KeyName, pr
     allowed.add(11);
   }
   if (![...rels].every((r) => allowed.has(r))) return null;
-  const match = identifyChord(played, expected, key);
+  const match = identifyChord(played, expected, key, mode);
   if (!match) return null;
   if (!rels.has(0) && mod12(match.chord.root) !== root) return null;
 
@@ -1023,8 +1174,8 @@ export function describePlayed(expected: Chord, played: Midi[], key: KeyName, pr
 
   const symbolFor = (labels: string[]): string => {
     const q = qualityFor(base, labels);
-    if (q) return chordSymbol(mk(root, q, bassPc), key);
-    return mod12(match.chord.root) === root ? match.symbol : chordSymbol(expected, key);
+    if (q) return chordSymbol(mk(root, q, bassPc), key, mode);
+    return mod12(match.chord.root) === root ? match.symbol : chordSymbol(expected, key, mode);
   };
   // Labels already in the expected chord still belong in the symbol (Cmaj7 + 9 → Cmaj9).
   const allLabels: string[] = [];
@@ -1090,7 +1241,7 @@ export function describePlayed(expected: Chord, played: Midi[], key: KeyName, pr
     if (bassRel === 3 || bassRel === 4) inv = 1;
     else if (bassRel === 6 || bassRel === 7 || bassRel === 8) inv = 2;
     else if ((bassRel === 9 || bassRel === 10 || bassRel === 11) && (expInts.has(bassRel) || added.length > 0)) inv = 3;
-    const name = pcName(bassPc, key);
+    const name = chordToneName(expected, bassPc, key, mode);
     if (parts.length === 0) {
       const message =
         inv === 1

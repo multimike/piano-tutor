@@ -28,6 +28,8 @@ import {
   detectKey,
   detectKeyFromChords,
   scalePitchClasses,
+  chordRootName,
+  chordToneName,
 } from './theory';
 import type { Chord, ChordQuality, KeyName, Mode } from './types';
 
@@ -69,7 +71,8 @@ describe('pitch classes and keys', () => {
     expect(pcName(3, 'B')).toBe('D#');
     // C major / A minor pop spelling
     expect([1, 3, 6, 8, 10].map((p) => pcName(p))).toEqual(['Db', 'Eb', 'F#', 'Ab', 'Bb']);
-    expect([1, 3, 6, 8, 10].map((p) => pcName(p, 'A', 'minor'))).toEqual(['Db', 'Eb', 'F#', 'Ab', 'Bb']);
+    // …except A minor's raised leading tone, which is G# (harmonic minor), not Ab
+    expect([1, 3, 6, 8, 10].map((p) => pcName(p, 'A', 'minor'))).toEqual(['Db', 'Eb', 'F#', 'G#', 'Bb']);
     // minor keys spell like their relative major
     expect(pcName(6, 'E', 'minor')).toBe('F#');
     expect(pcName(6, 'Gb', 'minor')).toBe('F#');
@@ -79,6 +82,19 @@ describe('pitch classes and keys', () => {
     // Gb major: Cb spelled as B
     expect(pcName(11, 'Gb')).toBe('B');
     expect(pcName(6, 'Gb')).toBe('Gb');
+  });
+
+  it('minor keys spell the raised leading tone as a sharp (regression)', () => {
+    expect(pcName(8, 'A', 'minor')).toBe('G#');
+    expect(pcName(1, 'D', 'minor')).toBe('C#');
+    expect(pcName(6, 'G', 'minor')).toBe('F#');
+    expect(pcName(11, 'C', 'minor')).toBe('B');
+    expect(pcName(4, 'F', 'minor')).toBe('E');
+    expect(pcName(3, 'E', 'minor')).toBe('D#');
+    expect(noteName(56, 'A', 'minor')).toBe('G#3');
+    // the relative major keeps its own spelling
+    expect(pcName(8, 'C')).toBe('Ab');
+    expect(pcName(1, 'F')).toBe('Db');
   });
 
   it('noteName uses C4 = 60 and key spelling', () => {
@@ -320,7 +336,8 @@ describe('roman numerals', () => {
     expect(t(C(4, 'maj'))).toBe('V/vi');
     expect(t(C(9, '7'))).toBe('V7/ii');
     expect(t(C(2, 'maj'))).toBe('V/V');
-    expect(t(C(0, '7'))).toBe('V7/IV');
+    expect(t(C(0, '7'))).toBe('I7'); // blues tonic, not V7/IV
+    expect(t(C(5, '7'))).toBe('IV7');
     expect(t(C(6, 'dim'))).toBe('vii°/V');
     expect(t(C(10, 'maj'))).toBe('bVII');
     expect(t(C(8, 'maj'))).toBe('bVI');
@@ -553,5 +570,67 @@ describe('detectKey', () => {
   it('detectKeyFromChords', () => {
     expect(detectKeyFromChords(['G', 'D', 'Em', 'C'].map(parseChordSymbol))).toEqual({ key: 'G', mode: 'major' });
     expect(detectKeyFromChords(['Em', 'C', 'D', 'B7', 'Em'].map(parseChordSymbol))).toEqual({ key: 'E', mode: 'minor' });
+  });
+});
+
+describe('chord spelling by function (regression)', () => {
+  const ch = (root: number, quality: ChordQuality, bass?: number): Chord =>
+    bass === undefined ? { root, quality } : { root, quality, bass };
+
+  it('passing / leading-tone diminished chords take the letter below their resolution', () => {
+    expect(chordSymbol(ch(8, 'dim'), 'C')).toBe('G#dim'); // G → G#dim → Am
+    expect(chordSymbol(ch(1, 'dim'), 'C')).toBe('C#dim'); // C → C#dim → Dm
+    expect(chordSymbol(ch(3, 'dim'), 'C')).toBe('D#dim'); // Dm7 → D#dim → Em
+    expect(chordSymbol(ch(6, 'dim'), 'F')).toBe('F#dim'); // F → F#dim → Gm
+    expect(chordSymbol(ch(1, 'dim7'), 'C')).toBe('C#dim7');
+    expect(chordSymbol(ch(6, 'm7b5'), 'C')).toBe('F#m7b5');
+    expect(chordSymbol(ch(11, 'dim'), 'C')).toBe('Bdim'); // diatonic vii°
+  });
+
+  it('borrowed flat-side roots are flats even in sharp keys', () => {
+    expect(chordSymbol(romanToChord('bVI', 'G'), 'G')).toBe('Eb');
+    expect(chordSymbol(romanToChord('bIII', 'G'), 'G')).toBe('Bb');
+    expect(chordSymbol(romanToChord('bVII', 'D'), 'D')).toBe('C');
+    expect(chordSymbol(romanToChord('bVI', 'C'), 'C')).toBe('Ab');
+    // diatonic roots keep the key's spelling
+    expect(chordSymbol(ch(6, 'min'), 'D')).toBe('F#m');
+    expect(chordSymbol(ch(1, 'maj'), 'Db')).toBe('Db');
+  });
+
+  it('minor keys: V and vii° use the raised leading tone', () => {
+    expect(chordSymbol(romanToChord('vii°', 'A', 'minor'), 'A', 'minor')).toBe('G#dim');
+    expect(chordSymbol(romanToChord('vii°', 'D', 'minor'), 'D', 'minor')).toBe('C#dim');
+    expect(chordSymbol(ch(10, 'maj'), 'D', 'minor')).toBe('Bb');
+    expect(chordSymbol(ch(3, 'maj'), 'G', 'minor')).toBe('Eb');
+    expect(chordToneName(ch(4, 'maj'), 8, 'A', 'minor')).toBe('G#');
+    expect(chordToneName(ch(9, 'maj'), 1, 'D', 'minor')).toBe('C#');
+    expect(chordToneName(ch(2, 'maj'), 6, 'G', 'minor')).toBe('F#');
+  });
+
+  it('chord tones and slash basses are spelled from the chord root', () => {
+    expect(chordToneName(ch(4, '7'), 8, 'C')).toBe('G#'); // E7's third
+    expect(chordToneName(ch(5, 'min'), 8, 'C')).toBe('Ab'); // Fm's third
+    expect(chordSymbol(ch(4, 'maj', 8), 'C')).toBe('E/G#');
+    expect(chordSymbol(ch(2, 'maj', 6), 'C')).toBe('D/F#');
+    expect(chordSymbol(ch(7, 'maj', 0), 'C')).toBe('G/C'); // pedal: not a chord tone
+    expect(chordSymbol(ch(0, 'maj', 10), 'C')).toBe('C/Bb');
+    expect(chordRootName(ch(1, 'dim'), 'C')).toBe('C#');
+  });
+
+  it('identifyChord names chords in the minor key (Bb in D minor, not A#)', () => {
+    expect(identifyChord([58, 62, 65, 69], { root: 10, quality: 'maj' }, 'D', 'minor')?.symbol).toBe('Bbmaj7');
+    expect(identifyChord([58, 62, 65], undefined, 'D', 'minor')?.symbol).toBe('Bb');
+    expect(identifyChord([51, 55, 58], undefined, 'G', 'minor')?.symbol).toBe('Eb');
+    expect(identifyChord([64, 68, 71], undefined, 'A', 'minor')?.symbol).toBe('E');
+  });
+
+  it('chordToRoman: tonic dominant 7ths and Picardy thirds read as I', () => {
+    const blues = ['C7', 'F7', 'C7', 'G7'].map(parseChordSymbol);
+    expect(blues.map((c) => chordToRoman(c, 'C'))).toEqual(['I7', 'IV7', 'I7', 'V7']);
+    expect(chordToRoman(parseChordSymbol('C9'), 'C')).toBe('I9');
+    expect(chordToRoman(parseChordSymbol('A'), 'A', 'minor')).toBe('I');
+    expect(chordToRoman(parseChordSymbol('A7'), 'A', 'minor')).toBe('I7');
+    // other secondary dominants are unchanged
+    expect(chordToRoman(parseChordSymbol('E7'), 'C')).toBe('V7/vi');
   });
 });

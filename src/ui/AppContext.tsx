@@ -2,7 +2,7 @@
  * App-wide state: services, current profile, navigation, MIDI status, toasts, lit-key driver lifecycle.
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import type { MidiPortInfo, Profile } from '../core/types';
+import type { Midi, MidiPortInfo, Profile } from '../core/types';
 import { MidiChannelLightDriver } from '../lights/drivers';
 import { MidiManager } from '../midi/midiIO';
 import type { Screen, Services } from './services';
@@ -13,7 +13,18 @@ export interface Toast {
   kind: 'info' | 'success' | 'warn';
 }
 
-export interface MidiStatus { supported: boolean; ok: boolean; error?: string; inputs: MidiPortInfo[]; outputs: MidiPortInfo[] }
+export interface MidiStatus {
+  supported: boolean;
+  ok: boolean;
+  /**
+   * True while the first MIDI access request is still open — in Chrome that is until the person
+   * answers the browser's permission prompt. Don't call MIDI unsupported/unavailable meanwhile.
+   */
+  pending?: boolean;
+  error?: string;
+  inputs: MidiPortInfo[];
+  outputs: MidiPortInfo[];
+}
 
 export interface AppState {
   services: Services;
@@ -56,13 +67,15 @@ export function AppProvider({ services, children }: { services: Services; childr
     return last && profiles.get(last) ? last : null;
   });
   const [history, setHistory] = useState<Screen[]>(() => [profileId ? { name: 'home' } : { name: 'profiles' }]);
-  const [midiStatus, setMidiStatus] = useState<MidiStatus>({
-    supported: false, ok: false, inputs: [], outputs: [],
+  const [midiStatus, setMidiStatus] = useState<MidiStatus>(() => {
+    const supported = MidiManager.isSupported();
+    return { supported, ok: false, pending: supported, inputs: [], outputs: [] };
   });
+  /** The running lit-key driver (also published as services.lights). */
+  const lightsRef = useRef<MidiChannelLightDriver | null>(null);
   const [toasts, setToasts] = useState<Toast[]>([]);
   const toastId = useRef(0);
 
-  useEffect(() => profiles.subscribe(() => setVersion(v => v + 1)), [profiles]);
 
   const profile = useMemo(
     () => (profileId ? profiles.get(profileId) ?? null : null),
@@ -76,14 +89,37 @@ export function AppProvider({ services, children }: { services: Services; childr
     window.setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 4500);
   }, []);
 
+  // Re-render on every profile change, and warn once (app-wide) when saving stops working.
+  useEffect(() => {
+    let wasPersistent = profiles.persistent;
+    return profiles.subscribe(() => {
+      setVersion(v => v + 1);
+      const now = profiles.persistent;
+      if (wasPersistent && !now) toast("Your latest practice isn't being saved — open Who's playing? to export a copy.", 'warn');
+      wasPersistent = now;
+    });
+  }, [profiles, toast]);
+
+  // Once at startup: tidy up recordings of profiles deleted earlier (only when the profile list is complete).
+  useEffect(() => {
+    if (profiles.persistent && !profiles.recoveredFromCorruption) {
+      void services.recordings.removeOrphans(profiles.list().map(p => p.id)).catch(() => undefined);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   const readMidiStatus = useCallback(async (): Promise<MidiStatus> => {
     const res = await midi.init();
-    return { supported: res.ok || MidiManager.isSupported(), ok: res.ok, error: res.error, inputs: midi.inputs(), outputs: midi.outputs() };
+    return {
+      supported: res.ok || MidiManager.isSupported(), ok: res.ok, pending: false, error: res.error,
+      inputs: midi.inputs(), outputs: midi.outputs(),
+    };
   }, [midi]);
 
   const refreshMidi = useCallback(async (): Promise<MidiStatus> => {
     const next = await readMidiStatus();
     setMidiStatus(next);
+    if (next.ok) lightsRef.current?.resync(); // e.g. access granted on a retry
     return next;
   }, [readMidiStatus]);
 
@@ -92,10 +128,15 @@ export function AppProvider({ services, children }: { services: Services; childr
     let cancelled = false;
     const refresh = () => setMidiStatus(s => ({ ...s, inputs: midi.inputs(), outputs: midi.outputs() }));
     void readMidiStatus().then(next => {
-      if (!cancelled) setMidiStatus(next);
+      if (cancelled) return;
+      setMidiStatus(next);
+      // Lights set up before MIDI access arrived couldn't reach the piano yet (mute included).
+      lightsRef.current?.resync();
     });
     const off = midi.onDevicesChanged(connected => {
       refresh();
+      // A piano switched on / re-plugged forgets its light-channel mute and lit keys.
+      if (connected.length) lightsRef.current?.resync();
       if (connected.length) toast(`🎹 ${connected[0].name} connected — ready when you are!`, 'success');
     });
     const detachKeys = midi.attachComputerKeyboard(window);
@@ -116,22 +157,60 @@ export function AppProvider({ services, children }: { services: Services; childr
     if (!cfg || !cfg.enabled || !cfg.outputId) { services.lights = null; return; }
     const driver = new MidiChannelLightDriver(midi, cfg);
     services.lights = driver;
-    return () => { driver.clear(); driver.dispose(); if (services.lights === driver) services.lights = null; };
+    lightsRef.current = driver;
+    return () => {
+      driver.clear();
+      driver.dispose();
+      if (services.lights === driver) services.lights = null;
+      if (lightsRef.current === driver) lightsRef.current = null;
+    };
   }, [lightsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // React cleanups don't run when the tab closes or reloads: leave the piano dark and its light
+  // channel audible again. Back/forward-cache restores re-mute on the next render (resync for safety).
+  useEffect(() => {
+    const onHide = () => lightsRef.current?.release();
+    const onShow = (e: PageTransitionEvent) => { if (e.persisted) lightsRef.current?.resync(); };
+    window.addEventListener('pagehide', onHide);
+    window.addEventListener('pageshow', onShow);
+    return () => {
+      window.removeEventListener('pagehide', onHide);
+      window.removeEventListener('pageshow', onShow);
+    };
+  }, []);
 
   // Backing level from settings (the master gain — notes the app plays back to you — stays put).
   useEffect(() => {
     if (profile) services.audio.setBackingVolume(profile.settings.backingVolume);
   }, [services.audio, profile?.settings.backingVolume]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Monitor virtual input (and optionally MIDI) through the synth when enabled.
+  // Monitor virtual input (and optionally MIDI) through the synth when enabled. The sustain pedal
+  // works like on a piano: keys released while it is down keep sounding until it comes up.
   useEffect(() => {
-    return midi.onNote(e => {
+    const audio = services.audio;
+    let pedal = midi.isSustainDown();
+    const ringing = new Set<Midi>();
+    const offNote = midi.onNote(e => {
       const monitor = e.source !== 'midi' || profile?.settings.monitorInput;
       if (!monitor) return;
-      if (e.type === 'on') services.audio.noteOn(e.midi, e.velocity);
-      else services.audio.noteOff(e.midi);
+      if (e.type === 'on') {
+        ringing.delete(e.midi); // re-strike: the synth restarts the note
+        audio.noteOn(e.midi, e.velocity);
+      } else if (pedal) {
+        ringing.add(e.midi);
+      } else {
+        audio.noteOff(e.midi);
+      }
     });
+    const releaseRinging = () => {
+      for (const m of ringing) audio.noteOff(m);
+      ringing.clear();
+    };
+    const offSustain = midi.onSustain(down => {
+      pedal = down;
+      if (!down) releaseRinging();
+    });
+    return () => { offNote(); offSustain(); releaseRinging(); };
   }, [midi, services.audio, profile?.settings.monitorInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const navigate = useCallback((s: Screen) => setHistory(h => [...h.slice(-30), s]), []);

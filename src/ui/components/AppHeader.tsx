@@ -45,7 +45,9 @@ export function AppHeader(): JSX.Element {
   const pillText = device ? device.name : 'Computer keyboard';
   const pillTitle = device
     ? `${device.name} is connected — play away. Click for MIDI settings.`
-    : midiStatus.ok
+    : midiStatus.pending
+      ? 'Waiting for permission to use MIDI — choose Allow in the browser prompt. The computer keyboard always works.'
+      : midiStatus.ok
       ? 'No piano found yet — plug it in over USB and it will wake up. The computer keyboard always works (A W S E D…). Click for settings.'
       : `${midiStatus.error ?? 'Web MIDI is not available in this browser.'} The computer keyboard always works (A W S E D…). Click for settings.`;
 

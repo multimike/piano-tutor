@@ -10,11 +10,13 @@ import {
   assessStruggle,
   daysPlayedThisWeek,
   encouragement,
+  isMeaningfulSession,
   localDate,
   median,
   newSongProgress,
   nextStage,
   overnightEffect,
+  PLAYALONG_HISTORY_PREFIX,
   suggestSwitch,
   suggestTempo,
   transitionReport,
@@ -238,12 +240,12 @@ describe('applySession', () => {
   });
   it('fades the guide with good sessions and brings help back after a struggle', () => {
     const p = progress({ guideLevel: 1, sessions: 2, bestAccuracy: 0.95 });
-    expect(applySession(p, summary({}, { accuracy: 0.95, timingErrorsMs: [200] })).guideLevel).toBe(2);
-    expect(applySession(p, summary({}, { accuracy: 0.5 })).guideLevel).toBe(0);
+    expect(applySession(p, summary({ guideLevel: 1 }, { accuracy: 0.95, timingErrorsMs: [200] })).guideLevel).toBe(2);
+    expect(applySession(p, summary({ guideLevel: 1 }, { accuracy: 0.5 })).guideLevel).toBe(0);
     // explicit history: one earlier weak session blocks the fade
-    expect(applySession(p, summary({}, { accuracy: 0.95, timingErrorsMs: [200] }), [0.95, 0.7]).guideLevel).toBe(1);
+    expect(applySession(p, summary({ guideLevel: 1 }, { accuracy: 0.95, timingErrorsMs: [200] }), [0.95, 0.7]).guideLevel).toBe(1);
     // first ever session can't fade (needs ≥ 2 sessions)
-    expect(applySession(progress({ guideLevel: 1 }), summary({}, { accuracy: 1 })).guideLevel).toBe(1);
+    expect(applySession(progress({ guideLevel: 1 }), summary({ guideLevel: 1 }, { accuracy: 1 })).guideLevel).toBe(1);
   });
   it('records transition medians by local date and blends repeat sessions on the same day', () => {
     const s1 = summary({ startedAt: new Date(2026, 10, 10, 23, 30).toISOString() }, { transitions: [{ key: 'G→Am', gapsMs: [200, 220, 240] }] });
@@ -256,9 +258,11 @@ describe('applySession', () => {
   });
 
   describe('stage transitions', () => {
-    it('chords → pattern needs ≥ 0.85 in wait mode with guide ≤ 1', () => {
+    it('chords → pattern needs ≥ 0.85 in wait mode (any guide level)', () => {
       expect(applySession(progress(), summary({ mode: 'wait', guideLevel: 1 }, { accuracy: 0.85 })).stage).toBe('pattern');
-      expect(applySession(progress(), summary({ mode: 'wait', guideLevel: 2 }, { accuracy: 0.95 })).stage).toBe('chords');
+      // Less help is at least as good as full lights (regression: default guide 2+ was stuck forever).
+      expect(applySession(progress(), summary({ mode: 'wait', guideLevel: 2 }, { accuracy: 0.95 })).stage).toBe('pattern');
+      expect(applySession(progress({ guideLevel: 4 }), summary({ mode: 'wait', guideLevel: 4 }, { accuracy: 0.9 })).stage).toBe('pattern');
       expect(applySession(progress(), summary({ mode: 'playalong', guideLevel: 0 }, { accuracy: 0.95 })).stage).toBe('chords');
       expect(applySession(progress(), summary({ mode: 'wait', guideLevel: 0 }, { accuracy: 0.84 })).stage).toBe('chords');
     });
@@ -346,6 +350,89 @@ describe('overnightEffect', () => {
       transitionHistory: { 'C→G': [{ date: '2026-10-31', medianMs: 300 }, { date: '2026-11-01', medianMs: 250 }] },
     });
     expect(overnightEffect(p)[0].message).toContain('yesterday');
+  });
+});
+
+describe('meaningful sessions (regression: one chord then Stop gave a stage-up)', () => {
+  it('needs at least 8 steps and 20 s at the piano', () => {
+    expect(isMeaningfulSession(stats({ stepsTotal: 8, durationMs: 20000 }))).toBe(true);
+    expect(isMeaningfulSession(stats({ stepsTotal: 1, stepsHit: 1, accuracy: 1, durationMs: 3000 }))).toBe(false);
+    expect(isMeaningfulSession(stats({ stepsTotal: 7, durationMs: 120000 }))).toBe(false);
+    expect(isMeaningfulSession(stats({ stepsTotal: 40, durationMs: 19999 }))).toBe(false);
+    expect(isMeaningfulSession(stats({ stepsTotal: Number.NaN, durationMs: Number.NaN }))).toBe(false);
+  });
+  it('a single perfect chord changes no stage, best, tempo or guide — but still counts as a session', () => {
+    const before = progress({ guideLevel: 1, sessions: 3, bestAccuracy: 0.95, tempoFactor: 0.7 });
+    const one = summary({ mode: 'wait', guideLevel: 1 }, { stepsTotal: 1, stepsHit: 1, accuracy: 1, timingErrorsMs: [40], durationMs: 2500 });
+    expect(nextStage('chords', one)).toBe('chords');
+    const after = applySession(before, one, [0.95, 0.95]);
+    expect(after.stage).toBe('chords');
+    expect(after.bestAccuracy).toBe(0.95);
+    expect(after.bestTempoFactor).toBe(0);
+    expect(after.tempoFactor).toBe(0.7);
+    expect(after.guideLevel).toBe(1);
+    expect(after.sessions).toBe(4);
+    expect(after.lastPracticed).toBe(one.startedAt);
+  });
+});
+
+describe('applySession uses what was actually played', () => {
+  it('fades the guide from the level played, not the stored level', () => {
+    // Stored full guide, learner switched lights off and played well → stays off (not back to full).
+    const p = progress({ guideLevel: 0, sessions: 3, bestAccuracy: 0.95 });
+    const off = applySession(p, summary({ guideLevel: 4 }, { accuracy: 0.95, timingErrorsMs: [100] }), [0.95, 0.95]);
+    expect(off.guideLevel).toBe(4);
+    // Stored level 3, learner chose full lights and struggled → full lights (not "less help").
+    const q = progress({ guideLevel: 3, sessions: 3, bestAccuracy: 0.9 });
+    expect(applySession(q, summary({ guideLevel: 0 }, { accuracy: 0.5 })).guideLevel).toBe(0);
+  });
+  it('a slow try keeps the recommended tempo instead of resetting it', () => {
+    const p = progress({ tempoFactor: 0.85, sessions: 5 });
+    const slowGood = applySession(p, summary({ tempoFactor: 0.6 }, { accuracy: 0.95 }));
+    expect(slowGood.tempoFactor).toBe(0.85);
+    // A hard session even at the slow tempo still eases the recommendation by one step.
+    const slowHard = applySession(p, summary({ tempoFactor: 0.6 }, { accuracy: 0.4 }));
+    expect(slowHard.tempoFactor).toBe(0.8);
+    // At or above the recommendation, tempo still adapts from what was played.
+    expect(applySession(p, summary({ tempoFactor: 0.85 }, { accuracy: 0.95 })).tempoFactor).toBe(0.9);
+    expect(applySession(p, summary({ tempoFactor: 0.9 }, { accuracy: 0.95 })).tempoFactor).toBe(0.95);
+  });
+});
+
+describe('overnightEffect — modes and the current day', () => {
+  const mon = new Date(2026, 10, 9, 19, 0).toISOString();
+  const tue = new Date(2026, 10, 10, 19, 0).toISOString();
+  it('never compares wait-mode hesitation with play-along onset error', () => {
+    let p = applySession(progress(), summary({ mode: 'wait', startedAt: mon }, { transitions: [{ key: 'G→Am', gapsMs: [650] }] }));
+    p = applySession(p, summary({ mode: 'playalong', startedAt: tue }, { transitions: [{ key: 'G→Am', gapsMs: [-150] }] }));
+    expect(p.transitionHistory['G→Am']).toEqual([{ date: '2026-11-09', medianMs: 650 }]);
+    expect(p.transitionHistory[`${PLAYALONG_HISTORY_PREFIX}G→Am`]).toEqual([{ date: '2026-11-10', medianMs: 150 }]);
+    expect(overnightEffect(p)).toEqual([]);
+  });
+  it('compares play-along by distance from the beat (early is not "faster")', () => {
+    let p = applySession(progress(), summary({ mode: 'playalong', startedAt: mon }, { transitions: [{ key: 'G→Am', gapsMs: [40] }] }));
+    p = applySession(p, summary({ mode: 'playalong', startedAt: tue }, { transitions: [{ key: 'G→Am', gapsMs: [-150] }] }));
+    expect(overnightEffect(p)).toEqual([]);
+    p = applySession(p, summary({ mode: 'playalong', startedAt: new Date(2026, 10, 11, 9).toISOString() }, {
+      transitions: [{ key: 'G→Am', gapsMs: [-30] }],
+    }));
+    expect(overnightEffect(p)).toEqual([
+      { key: 'G→Am', beforeMs: 150, afterMs: 30, deltaMs: 120, message: 'G→Am: 150 ms yesterday → 30 ms today' },
+    ]);
+  });
+  it('shows nothing when this session measured no chord changes (no stale earlier days)', () => {
+    let p = applySession(progress(), summary({ startedAt: mon }, { transitions: [{ key: 'G→Am', gapsMs: [300] }] }));
+    p = applySession(p, summary({ startedAt: tue }, { transitions: [{ key: 'G→Am', gapsMs: [200] }] }));
+    expect(overnightEffect(p)).toHaveLength(1);
+    const thu = applySession(p, summary({ startedAt: new Date(2026, 10, 12, 19).toISOString() }, { transitions: [] }));
+    expect(overnightEffect(thu)).toEqual([]);
+    // An explicit day wins over lastPracticed.
+    expect(overnightEffect(thu, '2026-11-10')).toHaveLength(1);
+    expect(overnightEffect(p, new Date(2026, 10, 12, 8))).toEqual([]);
+  });
+  it('ignores negative values left in the wait series by older saves', () => {
+    const p = progress({ transitionHistory: { 'C→G': [{ date: '2026-11-09', medianMs: 300 }, { date: '2026-11-10', medianMs: -80 }] } });
+    expect(overnightEffect(p)).toEqual([]);
   });
 });
 

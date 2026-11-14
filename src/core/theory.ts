@@ -8,6 +8,10 @@
  *   (KeyName 'Gb' minor is spelled as F# minor, 'Db' minor as C# minor, 'Ab' minor as G# minor —
  *   minor keys follow their relative major.)
  * - C major / A minor use the common pop spelling Db Eb F# Ab Bb.
+ * - Minor keys spell the raised leading tone as a sharp (G# in A minor, C# in D minor).
+ * - Chord symbols spell roots by function (see chordRootName): leading-tone diminished chords are
+ *   sharp (G#dim → Am in C), borrowed chromatic roots are flat (Eb = bVI in G); chord tones and
+ *   slash basses are spelled from the chord's root letter (E/G#, not E/Ab).
  * - Only single accidentals are produced: in Gb major the 4th degree (Cb) is spelled 'B', and in
  *   F#-ish sharp keys E# would be spelled 'F'. This keeps the output readable for learners.
  */
@@ -110,10 +114,33 @@ export function usesFlats(key: KeyName, mode: Mode = 'major'): boolean {
   return t === 0 || FLAT_MAJOR_PCS.has(t);
 }
 
-function namesFor(key: KeyName, mode: Mode): string[] {
+function baseNamesFor(key: KeyName, mode: Mode): string[] {
   const t = spellingTonic(key, mode);
   if (t === 0) return C_NAMES;
   return FLAT_MAJOR_PCS.has(t) ? FLAT_NAMES : SHARP_NAMES;
+}
+
+const NAMES_CACHE = new Map<string, string[]>();
+
+/**
+ * Spelling table for a key. Minor keys use their relative major's table, except the raised leading
+ * tone (harmonic minor's 7th, one semitone below the tonic), which is always a sharpened letter:
+ * G# in A minor, C# in D minor, F# in G minor (B and E stay naturals in C and F minor).
+ */
+function namesFor(key: KeyName, mode: Mode): string[] {
+  const cacheKey = `${key}:${mode}`;
+  const cached = NAMES_CACHE.get(cacheKey);
+  if (cached) return cached;
+  let names = baseNamesFor(key, mode);
+  if (mode === 'minor') {
+    const lt = mod12(keyToPc(key) - 1);
+    if (names[lt] !== SHARP_NAMES[lt]) {
+      names = [...names];
+      names[lt] = SHARP_NAMES[lt];
+    }
+  }
+  NAMES_CACHE.set(cacheKey, names);
+  return names;
 }
 
 /** "Db", "F#"… spelled for the key (default C major). */
@@ -179,12 +206,69 @@ export function chordPitchClasses(chord: Chord): PitchClass[] {
   return out;
 }
 
-/** e.g. "Bbm", "Gb/Bb", "Cmaj7", "Gsus4", "Am7", "C#dim", "Bm7b5", "Cadd9", "G7sus4". */
+const DIM_FAMILY = new Set<ChordQuality>(['dim', 'dim7', 'm7b5']);
+const LETTERS = ['C', 'D', 'E', 'F', 'G', 'A', 'B'];
+
+/**
+ * The root of a chord spelled by its function in the key:
+ * - a root in the key (or minor's raised leading tone) uses the key's spelling;
+ * - a chromatic diminished chord a half step below a scale note is a leading-tone chord and takes
+ *   the letter below its resolution (C → C#dim → Dm, G → G#dim → Am, F → F#dim → Gm);
+ * - any other chromatic root is a borrowed / flat-side chord and takes the flat letter
+ *   (bVI in G = Eb, bIII in G = Bb, bVII in D = C).
+ */
+export function chordRootName(chord: Chord, key: KeyName = 'C', mode: Mode = 'major'): string {
+  const r = mod12(chord.root);
+  const names = namesFor(key, mode);
+  const scale = scalePitchClasses(key, mode);
+  if (scale.includes(r)) return names[r];
+  if (mode === 'minor' && r === mod12(keyToPc(key) - 1)) return names[r];
+  if (DIM_FAMILY.has(chord.quality)) {
+    return scale.includes(mod12(r + 1)) ? SHARP_NAMES[r] : names[r];
+  }
+  return FLAT_NAMES[r];
+}
+
+/** Letter steps above the root for each chord-tone interval (3rd = 2 letters up, 5th = 4…). */
+function letterStepsFor(quality: ChordQuality, interval: number): number | undefined {
+  switch (mod12(interval)) {
+    case 0: return 0;
+    case 2: return 1;
+    case 3: case 4: return 2;
+    case 5: return 3;
+    case 6: case 7: case 8: return 4;
+    case 9: return quality === 'dim7' ? 6 : 5;
+    case 10: case 11: return 6;
+    default: return undefined;
+  }
+}
+
+/**
+ * A note of a chord spelled from the chord's root letter (E7 → G#, Fm → Ab, C#dim → E), so chord
+ * tones read the way the chord is built. Notes that are not chord tones (a pedal bass), or that
+ * would need a double accidental, fall back to the key's spelling.
+ */
+export function chordToneName(chord: Chord, p: PitchClass, key: KeyName = 'C', mode: Mode = 'major'): string {
+  const target = mod12(p);
+  const interval = mod12(target - chord.root);
+  const isTone = CHORD_INTERVALS[chord.quality].some((i) => mod12(i) === interval);
+  const steps = isTone ? letterStepsFor(chord.quality, interval) : undefined;
+  if (steps === undefined) return pcName(target, key, mode);
+  const rootName = chordRootName(chord, key, mode);
+  const letter = LETTERS[(LETTERS.indexOf(rootName[0]) + steps) % 7];
+  const acc = mod12(target - LETTER_PC[letter]);
+  if (acc === 0) return letter;
+  if (acc === 1) return `${letter}#`;
+  if (acc === 11) return `${letter}b`;
+  return pcName(target, key, mode);
+}
+
+/** e.g. "Bbm", "Gb/Bb", "Cmaj7", "Gsus4", "Am7", "C#dim", "Bm7b5", "Cadd9", "G7sus4", "E/G#". */
 export function chordSymbol(chord: Chord, key: KeyName = 'C', mode: Mode = 'major'): string {
-  const root = pcName(chord.root, key, mode);
+  const root = chordRootName(chord, key, mode);
   let s = root + QUALITY_SUFFIX[chord.quality];
   if (chord.bass !== undefined && mod12(chord.bass) !== mod12(chord.root)) {
-    s += '/' + pcName(chord.bass, key, mode);
+    s += '/' + chordToneName(chord, chord.bass, key, mode);
   }
   return s;
 }
@@ -420,7 +504,8 @@ export function chordToRoman(chord: Chord, key: KeyName, mode: Mode = 'major'): 
     const domSuffix: Partial<Record<ChordQuality, string>> = { maj: 'V', '7': 'V7', '9': 'V9' };
     const ltSuffix: Partial<Record<ChordQuality, string>> = { dim: 'vii°', dim7: 'vii°7', m7b5: 'viiø7' };
     const head = domSuffix[base.quality] ?? ltSuffix[base.quality];
-    if (head) {
+    // A dominant-type chord on the tonic is I7 / I9 (blues) or a Picardy I in minor, not V7/IV.
+    if (head && deg !== 0) {
       for (let d = 1; d < 7 && !numeral; d++) {
         if (mode === 'minor' && d === 6) continue; // V/VII in minor reads better as IV
         const target = diatonicTriadNumeral(d, scale);
@@ -610,6 +695,7 @@ function buildMatch(
   bass: PitchClass,
   score: number,
   key: KeyName | undefined,
+  mode: Mode,
 ): ChordMatch {
   const chord: Chord = { root, quality };
   if (bass !== root) chord.bass = bass;
@@ -620,7 +706,7 @@ function buildMatch(
     .map((c) => c.label);
   return {
     chord,
-    symbol: chordSymbol(chord, key ?? 'C'),
+    symbol: chordSymbol(chord, key ?? 'C', key ? mode : 'major'),
     inversion: inv < 0 ? 0 : inv,
     colourTones,
     score: Math.round(score * 1000) / 1000,
@@ -640,12 +726,14 @@ function buildMatch(
  *   diatonicism as tie-breakers). Returns null when nothing fits (best score < 1).
  * - When the lowest note is not the root, `chord.bass` is set (C/E); `inversion` is the bass's index
  *   in the chord's tones (0 when the bass is not a chord tone).
+ * - `key` + `mode` (default major) spell the symbol (Bb in D minor, not A#) and give the diatonic
+ *   tie-break its scale.
  */
-export function identifyChord(midis: Midi[], hint?: Chord, key?: KeyName): ChordMatch | null {
+export function identifyChord(midis: Midi[], hint?: Chord, key?: KeyName, mode: Mode = 'major'): ChordMatch | null {
   if (midis.length === 0) return null;
   const played = new Set(midis.map(pc));
   const bass = pc(Math.min(...midis));
-  const keyScale = key ? new Set(scalePitchClasses(key)) : undefined;
+  const keyScale = key ? new Set(scalePitchClasses(key, mode)) : undefined;
 
   if (played.size < 3) {
     if (!hint) return null;
@@ -653,7 +741,7 @@ export function identifyChord(midis: Midi[], hint?: Chord, key?: KeyName): Chord
     const hintTones = new Set(chordPitchClasses({ root: hintRoot, quality: hint.quality }));
     if (![...played].every((p) => hintTones.has(p))) return null;
     const score = scoreCandidate(hintRoot, hint.quality, played, bass, hint, keyScale);
-    return buildMatch(hintRoot, hint.quality, played, bass, score, key);
+    return buildMatch(hintRoot, hint.quality, played, bass, score, key, mode);
   }
 
   let best: { root: PitchClass; quality: ChordQuality; score: number } | undefined;
@@ -664,7 +752,7 @@ export function identifyChord(midis: Midi[], hint?: Chord, key?: KeyName): Chord
     }
   }
   if (!best || best.score < 1) return null;
-  return buildMatch(best.root, best.quality, played, bass, best.score, key);
+  return buildMatch(best.root, best.quality, played, bass, best.score, key, mode);
 }
 
 // ─── Key detection ──────────────────────────────────────────────────────────

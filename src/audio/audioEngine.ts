@@ -9,9 +9,20 @@
  * - backingScheduler.ts lookahead scheduler (25 ms timer, 0.12 s lookahead), looping, tempo changes
  * - tempoMap.ts         beat ↔ clock mapping that survives tempo changes
  *
+ * - phraseScheduler.ts  lookahead scheduler for playNotes / playRecording (only near-future notes
+ *                       become voices, so long recordings neither jank nor trip the polyphony cap)
+ *
  * Signal flow: notes/live/backing buses → mix → gentle compressor → master gain → destination.
- * Polyphony is capped at MAX_VOICES; the oldest voice is stolen (quick fade) when the cap is hit.
+ * Polyphony is capped at MAX_VOICES; when the cap is hit the oldest voice that has already started is
+ * stolen (quick fade). Voices scheduled for the future are never stolen before sounding unless nothing
+ * else can be.
  * The AudioContext is created lazily (first resume() or first sound).
+ *
+ * Autoplay: a context created outside a user gesture (e.g. by a Web MIDI note while monitoring) starts
+ * 'suspended' with a frozen clock. One-shot sounds (live notes, playNote, drums, pads, phrases, wait-mode
+ * accompaniment) made while it is suspended and no gesture is active are dropped instead of queued, so
+ * they can't all burst out together when it resumes. The first pointer/key gesture anywhere on the page
+ * resumes it.
  *
  * Without an AudioContext every sound method is a no-op; promises from playNotes/playRecording still
  * resolve after the music's duration, and startBacking still runs on the performance.now() clock
@@ -21,6 +32,7 @@ import { accompanimentNotes, getStyle } from '../core/patterns';
 import type { Arrangement, HandsMode, NoteEvent, Recording, Step } from '../core/types';
 import { BackingRun, type BackingSink, type ScheduledSound } from './backingScheduler';
 import { buildBackingTimeline, grooveHitAt, resolveDrumStyleId } from './backingTimeline';
+import { PhraseRun, type PhraseNote } from './phraseScheduler';
 import { safeBpm } from './tempoMap';
 import { drumVoice, instrumentVoice, makeNoiseBuffer, type NoteParams, type SynthKit, type Voice } from './voices';
 
@@ -71,6 +83,48 @@ function perfNow(): number {
 
 const clamp01 = (v: number): number => Math.min(1, Math.max(0, v));
 
+/** navigator.userActivation.isActive, or undefined when the browser doesn't expose it. */
+function userActivationActive(): boolean | undefined {
+  const nav = (globalThis as { navigator?: { userActivation?: { isActive?: unknown } } }).navigator;
+  const active = nav?.userActivation?.isActive;
+  return typeof active === 'boolean' ? active : undefined;
+}
+
+type GestureTarget = {
+  addEventListener(type: string, listener: () => void, options?: AddEventListenerOptions): void;
+  removeEventListener(type: string, listener: () => void, options?: EventListenerOptions): void;
+};
+
+const GESTURE_EVENTS = ['pointerdown', 'keydown', 'touchend'] as const;
+
+/**
+ * Resume a suspended context on the first user gesture anywhere on the page (capture phase, so it runs
+ * before any screen handler), then stop listening. Without it, a context first created by a MIDI note
+ * would stay silent on screens that never call resume().
+ */
+function armGestureUnlock(ctx: AudioContext): void {
+  const g = globalThis as Partial<GestureTarget>;
+  if (typeof g.addEventListener !== 'function' || typeof g.removeEventListener !== 'function') return;
+  const target = g as GestureTarget;
+  const opts = { capture: true, passive: true };
+  const disarm = (): void => {
+    for (const type of GESTURE_EVENTS) target.removeEventListener(type, unlock, opts);
+  };
+  function unlock(): void {
+    if (ctx.state === 'running' || ctx.state === 'closed') {
+      disarm();
+      return;
+    }
+    void ctx.resume().then(
+      () => {
+        if (ctx.state === 'running') disarm();
+      },
+      () => undefined,
+    );
+  }
+  for (const type of GESTURE_EVENTS) target.addEventListener(type, unlock, opts);
+}
+
 interface Graph {
   ctx: AudioContext;
   kit: SynthKit;
@@ -97,6 +151,8 @@ export class AudioEngine {
   private readonly pending = new Set<Pending>();
   /** Voices started by playNotes/playRecording (so stopPhrases can silence only those). */
   private readonly phraseVoices = new Set<Voice>();
+  /** Running phrase schedulers (playNotes/playRecording). */
+  private readonly phraseRuns = new Set<PhraseRun>();
 
   /** Cheap: the AudioContext is created lazily on first use. */
   constructor() {}
@@ -135,7 +191,7 @@ export class AudioEngine {
   /** One-shot note. `when` in AudioContext seconds (default now). */
   playNote(midi: number, velocity: number, durSec: number, opts?: { when?: number; instrument?: Instrument }): void {
     const g = this.ensure();
-    if (!g) return;
+    if (!g || !this.canSound(g)) return;
     this.sound(g, g.notesBus, opts?.instrument ?? 'piano', {
       midi,
       velocity,
@@ -151,7 +207,7 @@ export class AudioEngine {
       return;
     }
     const g = this.ensure();
-    if (!g) return;
+    if (!g || !this.canSound(g)) return;
     const key = Math.round(midi);
     const prev = this.live.get(key);
     if (prev) {
@@ -173,7 +229,7 @@ export class AudioEngine {
 
   playDrum(kind: DrumKind, when?: number, velocity = 100): void {
     const g = this.ensure();
-    if (!g) return;
+    if (!g || !this.canSound(g)) return;
     this.drum(g, g.notesBus, kind, when ?? g.ctx.currentTime, velocity);
   }
 
@@ -183,29 +239,36 @@ export class AudioEngine {
    * not waited out). Resolves early if stopAll() is called.
    */
   playNotes(notes: NoteEvent[], bpm: number, opts?: { instrument?: Instrument }): Promise<void> {
-    if (notes.length === 0) return Promise.resolve();
+    const valid = notes.filter((n) => Number.isFinite(n.startBeat));
+    if (valid.length === 0) return Promise.resolve();
     const spb = 60 / safeBpm(bpm);
-    const start = Math.min(...notes.map((n) => n.startBeat));
-    const end = Math.max(...notes.map((n) => n.startBeat + Math.max(0, n.beats)));
-    const g = this.ensure();
-    if (g) {
-      const t0 = g.ctx.currentTime + PHRASE_LEAD_SEC;
-      for (const n of notes) {
-        this.phrase(this.sound(g, g.notesBus, opts?.instrument ?? 'piano', {
-          midi: n.midi,
-          velocity: n.velocity,
-          when: t0 + (n.startBeat - start) * spb,
-          durSec: Math.max(0.05, n.beats * spb),
-        }));
-      }
+    let start = Infinity;
+    let end = -Infinity;
+    for (const n of valid) {
+      start = Math.min(start, n.startBeat);
+      end = Math.max(end, n.startBeat + Math.max(0, Number.isFinite(n.beats) ? n.beats : 0));
     }
+    this.startPhrase(
+      valid.map((n) => ({
+        offset: (n.startBeat - start) * spb,
+        midi: n.midi,
+        velocity: n.velocity,
+        durSec: Math.max(0.05, (Number.isFinite(n.beats) ? n.beats : 0) * spb),
+      })),
+      opts?.instrument ?? 'piano',
+    );
     return this.wait(((end - start) * spb + PHRASE_LEAD_SEC) * 1000);
   }
 
-  /** Wait mode: when a step is completed, play the app's part of that step + a soft groove hit. */
-  playStepAccompaniment(step: Step, hands: HandsMode, bpm: number, styleId: string): void {
+  /**
+   * Wait mode: when a step is completed, play the app's part of that step + a soft groove hit.
+   * `beatsPerBar` is the bar length of the chart being played (arrangement.chart.beatsPerBar), so the
+   * groove hit lands where the play-along backing would put it (e.g. an imported 3/4 piece uses the
+   * 'pulse' drums but 3-beat bars). Defaults to the drum style's own bar length.
+   */
+  playStepAccompaniment(step: Step, hands: HandsMode, bpm: number, styleId: string, beatsPerBar?: number): void {
     const g = this.ensure();
-    if (!g) return;
+    if (!g || !this.canSound(g)) return;
     const spb = 60 / safeBpm(bpm);
     const t = g.ctx.currentTime + 0.005;
     for (const n of accompanimentNotes(step, hands)) {
@@ -213,7 +276,8 @@ export class AudioEngine {
       this.sound(g, g.backingBus, 'piano', { midi: n.midi, velocity: n.velocity, when: t, durSec: Math.min(Math.max(0.1, n.beats * spb), 4) });
     }
     const drumStyle = resolveDrumStyleId(styleId);
-    for (const kind of grooveHitAt(drumStyle, step.startBeat, getStyle(drumStyle).beatsPerBar)) {
+    const bpb = beatsPerBar !== undefined && Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : getStyle(drumStyle).beatsPerBar;
+    for (const kind of grooveHitAt(drumStyle, step.startBeat, bpb)) {
       this.drum(g, g.backingBus, kind, t, kind === 'hat' ? 55 : 50);
     }
   }
@@ -226,7 +290,7 @@ export class AudioEngine {
    */
   playPad(pitchClasses: number[], durSec: number, opts?: { when?: number; velocity?: number }): void {
     const g = this.ensure();
-    if (!g) return;
+    if (!g || !this.canSound(g)) return;
     const pcs = [...new Set(pitchClasses.filter(Number.isFinite).map((p) => ((Math.round(p) % 12) + 12) % 12))];
     if (pcs.length === 0) return;
     const when = opts?.when ?? g.ctx.currentTime;
@@ -281,20 +345,23 @@ export class AudioEngine {
   playRecording(rec: Recording): Promise<void> {
     const notes = rec.notes.filter((n) => Number.isFinite(n.startMs));
     if (notes.length === 0) return Promise.resolve();
-    const start = Math.min(...notes.map((n) => n.startMs));
-    const end = Math.max(...notes.map((n) => n.startMs + Math.max(0, n.durMs)));
-    const g = this.ensure();
-    if (g) {
-      const t0 = g.ctx.currentTime + PHRASE_LEAD_SEC;
-      for (const n of notes) {
-        this.phrase(this.sound(g, g.notesBus, 'piano', {
-          midi: n.midi,
-          velocity: n.velocity,
-          when: t0 + (n.startMs - start) / 1000,
-          durSec: Math.max(0.05, n.durMs / 1000),
-        }));
-      }
+    // A loop, not Math.min(...spread): recordings can hold more notes than the call stack takes args.
+    let start = Infinity;
+    let end = -Infinity;
+    for (const n of notes) {
+      const dur = Number.isFinite(n.durMs) ? Math.max(0, n.durMs) : 0;
+      start = Math.min(start, n.startMs);
+      end = Math.max(end, n.startMs + dur);
     }
+    this.startPhrase(
+      notes.map((n) => ({
+        offset: (n.startMs - start) / 1000,
+        midi: n.midi,
+        velocity: n.velocity,
+        durSec: Math.max(0.05, (Number.isFinite(n.durMs) ? n.durMs : 0) / 1000),
+      })),
+      'piano',
+    );
     return this.wait(end - start + PHRASE_LEAD_SEC * 1000);
   }
 
@@ -302,6 +369,7 @@ export class AudioEngine {
   stopAll(): void {
     for (const run of [...this.backings]) run.stop();
     this.backings.clear();
+    this.stopPhraseRuns();
     const g = this.graph;
     if (g) {
       const now = g.ctx.currentTime;
@@ -318,6 +386,7 @@ export class AudioEngine {
    * tracks and live monitored notes keep sounding (e.g. a memory-game "I've got it" skip).
    */
   stopPhrases(): void {
+    this.stopPhraseRuns();
     const g = this.graph;
     if (g) {
       const now = g.ctx.currentTime;
@@ -331,7 +400,7 @@ export class AudioEngine {
   /** A short, bright "well done" sparkle: rising C-major arpeggio into a ringing chord. */
   celebrate(): void {
     const g = this.ensure();
-    if (!g) return;
+    if (!g || !this.canSound(g)) return;
     const t = g.ctx.currentTime + 0.02;
     const arp = [72, 76, 79, 84];
     arp.forEach((m, i) => {
@@ -403,6 +472,7 @@ export class AudioEngine {
       comp.connect(master);
       master.connect(ctx.destination);
       this.graph = { ctx, kit: { ctx, noise: makeNoiseBuffer(ctx) }, master, mix, notesBus, liveBus, backingBus };
+      if (ctx.state !== 'running') armGestureUnlock(ctx);
       return this.graph;
     } catch {
       this.failed = true;
@@ -429,14 +499,25 @@ export class AudioEngine {
     }
   }
 
-  /** Register a voice, enforcing the polyphony cap (steal the oldest). */
+  /**
+   * Register a voice, enforcing the polyphony cap. The victim is the oldest voice that has already
+   * started; a voice still waiting to start is only stolen when every voice is in the future, and then
+   * the one starting last (stealing the next one due would silence the note about to play).
+   */
   private track(g: Graph, v: Voice): Voice {
     const now = g.ctx.currentTime;
     if (this.voices.length >= MAX_VOICES) this.voices = this.voices.filter((x) => x.end > now);
     while (this.voices.length >= MAX_VOICES) {
-      let oldest = 0;
-      for (let i = 1; i < this.voices.length; i++) if (this.voices[i].start < this.voices[oldest].start) oldest = i;
-      const [victim] = this.voices.splice(oldest, 1);
+      let victimIdx = -1;
+      for (let i = 0; i < this.voices.length; i++) {
+        const x = this.voices[i];
+        if (x.start <= now && (victimIdx < 0 || x.start < this.voices[victimIdx].start)) victimIdx = i;
+      }
+      if (victimIdx < 0) {
+        victimIdx = 0;
+        for (let i = 1; i < this.voices.length; i++) if (this.voices[i].start > this.voices[victimIdx].start) victimIdx = i;
+      }
+      const [victim] = this.voices.splice(victimIdx, 1);
       victim.kill(now);
       for (const [k, lv] of this.live) if (lv === victim) this.live.delete(k);
     }
@@ -453,6 +534,46 @@ export class AudioEngine {
     if (!v) return;
     this.phraseVoices.add(v);
     v.onEnded(() => this.phraseVoices.delete(v));
+  }
+
+  /** Schedule a phrase through the lookahead scheduler (silently skipped when nothing can sound). */
+  private startPhrase(notes: PhraseNote[], instrument: Instrument): void {
+    const g = this.ensure();
+    if (!g || !this.canSound(g)) return;
+    const run = new PhraseRun(
+      {
+        clock: () => g.ctx.currentTime,
+        play: (n, when) => {
+          this.phrase(this.sound(g, g.notesBus, instrument, { midi: n.midi, velocity: n.velocity, when, durSec: n.durSec }));
+        },
+      },
+      notes,
+      g.ctx.currentTime + PHRASE_LEAD_SEC,
+      () => this.phraseRuns.delete(run),
+    );
+    this.phraseRuns.add(run);
+    run.start();
+  }
+
+  private stopPhraseRuns(): void {
+    for (const run of [...this.phraseRuns]) run.stop();
+    this.phraseRuns.clear();
+  }
+
+  /**
+   * Whether a one-shot sound made now will be heard now. A running context: yes. A suspended one
+   * (created outside a user gesture) has a frozen clock, so anything scheduled on it would wait and
+   * then play all at once on resume: drop the sound, unless a user gesture is active right now, in
+   * which case resume and play (it starts within a few ms). Browsers without
+   * navigator.userActivation keep the old behaviour (resume and play).
+   */
+  private canSound(g: Graph): boolean {
+    const state = g.ctx.state;
+    if (state === 'running') return true;
+    if (state === 'closed') return false;
+    if (userActivationActive() === false) return false;
+    void g.ctx.resume().catch(() => undefined);
+    return true;
   }
 
   private resolvePending(): void {

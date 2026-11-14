@@ -6,12 +6,23 @@
  *   The whole state is loaded once at construction and cached in memory; every change rewrites the value.
  * - Corrupt storage (unparsable JSON, wrong shape, or individual unusable entries) never crashes the app:
  *   the raw value is copied to `STORAGE_KEY + '.corrupt'` and the store starts with whatever could be
- *   recovered (possibly nothing).
+ *   recovered (possibly nothing). An existing, different backup is never overwritten (a later one gets a
+ *   timestamped key, see {@link corruptBackupKey}). If the backup itself can't be written (e.g. quota),
+ *   the unreadable value is NOT overwritten: profile saves are held back ({@link persistent} is false)
+ *   and the backup is retried on every change. {@link recoveredFromCorruption} stays true for the session
+ *   so the UI can offer the backup ({@link readCorruptBackup}).
  * - Missing/invalid fields of stored profiles are filled with defaults on load ("migration"), so older
  *   saves keep working. Values of the wrong type are replaced by the default rather than rejected.
  * - When storage is unavailable or throws on read, the store runs purely in memory ({@link persistent} is
- *   false). A failing write (e.g. quota exceeded) keeps the in-memory state, records `lastSaveError`, and
- *   is retried on the next change.
+ *   false). A failing write (e.g. quota exceeded) is retried once with older sessions' detail arrays
+ *   (timingErrorsMs, transition gaps — nothing reads them after the session) trimmed; if it still fails the
+ *   in-memory state is kept, `lastSaveError` is set (subscribers are notified, so the UI can warn and offer
+ *   an export), and the save is retried on the next change.
+ * - Several tabs/windows: the store listens for the 'storage' event (on `window` when it uses
+ *   localStorage, or on `options.events`) and reloads when another tab changed the profiles. Every change
+ *   also re-reads the stored value first and reloads when it differs from what this tab last read or
+ *   wrote, so a stale tab never overwrites newer data with its old snapshot. (Unsaved changes of a tab
+ *   whose own writes were failing give way to the other tab's saved data.)
  * - Profiles handed out by list()/get()/update() are snapshots that must be treated as read-only; all
  *   changes go through update() (whose callback receives a private deep copy). list() returns the same
  *   array instance until something changes, so it can be used directly as a React external-store snapshot.
@@ -19,12 +30,15 @@
  * - setMemoryBest keeps the best (highest) level; it never lowers a stored best.
  * - removeImportedSong also drops the song from the active songs (its progress is kept).
  * - addToRepertoire keeps the original completedAt when the song is already in the repertoire.
+ * - exportProfile can include recordings (passed in by the caller — they live in IndexedDB, see
+ *   profile/backup.ts); importProfile ignores them (profile/backup.ts restores them).
  * - importProfile requires `id` and `name`; every other field is optional (filled with defaults like an
  *   older save) but must have the right type when present. Both the export envelope
  *   `{ app: 'piano-tutor', version: 1, profile }` and a bare profile object are accepted.
  */
 import type {
   GuideLevel,
+  Recording,
   LightConfig,
   PracticeDay,
   Profile,
@@ -37,7 +51,10 @@ import type {
 } from '../core/types';
 import { MAX_ACTIVE_SONGS } from '../core/types';
 import { DEFAULT_LIGHT_CONFIG } from '../lights/drivers';
-import { applySession, localDate as coachLocalDate, newSongProgress } from '../practice/coach';
+import { applySession, isMeaningfulSession, localDate as coachLocalDate, newSongProgress } from '../practice/coach';
+
+/** Learning-path exercise ids ('path-<stepId>', see core/curriculum findSong). */
+const isPathSongId = (songId: string): boolean => songId.startsWith('path-');
 
 export const STORAGE_KEY = 'pianoTutor.profiles.v1';
 export const LAST_PROFILE_KEY = 'pianoTutor.lastProfile';
@@ -50,6 +67,8 @@ export const STORAGE_VERSION = 1;
 /** Export file header values. */
 export const EXPORT_APP = 'piano-tutor';
 export const EXPORT_VERSION = 1;
+/** When a save fails, sessions older than the newest N lose their detail arrays and the save is retried. */
+export const DETAILED_SESSIONS_KEPT_ON_FULL_STORAGE = 20;
 /** Minimum accuracy for the chords of a session to count as "known". */
 export const CHORDS_KNOWN_MIN_ACCURACY = 0.8;
 
@@ -87,6 +106,32 @@ export class MemoryStorage implements KVStorage {
   removeItem(key: string): void {
     this.map.delete(key);
   }
+}
+
+/** Minimal shape of a 'storage' event (window's StorageEvent fits). */
+export interface StorageEventLike {
+  key: string | null;
+}
+
+/** Where 'storage' events come from (window, or a stand-in in tests). */
+export interface StorageEventSource {
+  addEventListener(type: 'storage', listener: (e: StorageEventLike) => void): void;
+  removeEventListener(type: 'storage', listener: (e: StorageEventLike) => void): void;
+}
+
+export interface ProfileStoreOptions {
+  /**
+   * Source of cross-tab 'storage' events. Default: `window` when the store uses the real localStorage
+   * (no `storage` argument), otherwise none. Pass null to disable.
+   */
+  events?: StorageEventSource | null;
+}
+
+function defaultEventSource(): StorageEventSource | null {
+  const w = (globalThis as { window?: Partial<StorageEventSource> }).window;
+  return w && typeof w.addEventListener === 'function' && typeof w.removeEventListener === 'function'
+    ? (w as StorageEventSource)
+    : null;
 }
 
 function defaultStorage(): KVStorage | null {
@@ -148,6 +193,32 @@ function isStage(x: unknown): x is SongStage {
 function deepClone<T>(x: T): T {
   if (typeof structuredClone === 'function') return structuredClone(x);
   return JSON.parse(JSON.stringify(x)) as T;
+}
+
+function serialize(profiles: Profile[]): string {
+  return JSON.stringify({ version: STORAGE_VERSION, profiles });
+}
+
+/**
+ * Copies of the profiles with the detail arrays (timingErrorsMs, transition gaps) dropped from all but the
+ * newest {@link DETAILED_SESSIONS_KEPT_ON_FULL_STORAGE} sessions. Null when there is nothing to trim.
+ */
+function compactProfiles(profiles: Profile[]): Profile[] | null {
+  let changed = false;
+  const out = profiles.map((p) => {
+    const cut = p.sessions.length - DETAILED_SESSIONS_KEPT_ON_FULL_STORAGE;
+    if (cut <= 0) return p;
+    let touched = false;
+    const sessions = p.sessions.map((s, i) => {
+      if (i >= cut || (s.stats.timingErrorsMs.length === 0 && s.stats.transitions.length === 0)) return s;
+      touched = true;
+      return { ...s, stats: { ...s.stats, timingErrorsMs: [], transitions: [] } };
+    });
+    if (!touched) return p;
+    changed = true;
+    return { ...p, sessions };
+  });
+  return changed ? out : null;
 }
 
 /** Accuracy of a session's stats in [0, 1] (falls back to hits/total when `accuracy` is not finite). */
@@ -339,7 +410,9 @@ export function normalizeProfile(x: unknown): Profile | undefined {
     color: typeof x.color === 'string' && x.color !== '' ? x.color : PROFILE_COLORS[0],
     createdAt: typeof x.createdAt === 'string' && x.createdAt !== '' ? x.createdAt : new Date().toISOString(),
     settings,
-    activeSongIds: uniqueStrings(x.activeSongIds).slice(0, MAX_ACTIVE_SONGS),
+    // Path exercises ('path-<step>') live on the learning path and never hold an active-song slot
+    // (older versions could add them).
+    activeSongIds: uniqueStrings(x.activeSongIds).filter((s) => !isPathSongId(s)).slice(0, MAX_ACTIVE_SONGS),
     repertoire,
     songProgress,
     patternMastery: numberRecord(x.patternMastery, 0, 1),
@@ -405,28 +478,75 @@ export class ProfileStore {
   private profiles: Profile[] = [];
   private lastId: string | null = null;
   private readonly listeners = new Set<() => void>();
+  /** The stored profiles value as this tab last read or wrote it (to spot changes by other tabs). */
+  private lastRaw: string | null = null;
+  /** Unreadable stored value whose backup could not be written yet (STORAGE_KEY must not be overwritten). */
+  private unbackedCorruptRaw: string | null = null;
+  private readonly events: StorageEventSource | null;
+  private readonly onStorage = (e: StorageEventLike): void => {
+    if (e.key === null || e.key === STORAGE_KEY) {
+      if (this.syncFromStorage()) this.notify();
+    } else if (e.key === LAST_PROFILE_KEY) {
+      const last = this.read(LAST_PROFILE_KEY);
+      this.lastId = last !== null && last !== '' ? last : null;
+    }
+  };
   /** The most recent failed write (null after a successful one). */
   lastSaveError: Error | null = null;
-  /** True when corrupt data was found on load (a backup was kept under CORRUPT_BACKUP_KEY). */
+  /**
+   * True when unreadable data was found in storage during this session. Its copy is under
+   * {@link corruptBackupKey} (null if the copy could not be written — then the original is left alone).
+   */
   recoveredFromCorruption = false;
+  /** Storage key holding the copy of unreadable data (CORRUPT_BACKUP_KEY, or a timestamped variant). */
+  corruptBackupKey: string | null = null;
 
   /** storage default: window.localStorage (or an in-memory fallback). */
-  constructor(storage?: KVStorage) {
+  constructor(storage?: KVStorage, options: ProfileStoreOptions = {}) {
     const s = storage ?? defaultStorage();
     this.memoryOnly = s === null;
     this.storage = s ?? new MemoryStorage();
     this.load();
+    const events = options.events !== undefined ? options.events : storage === undefined && s !== null ? defaultEventSource() : null;
+    this.events = events;
+    events?.addEventListener('storage', this.onStorage);
+  }
+
+  /** Stop listening for other tabs' changes. */
+  dispose(): void {
+    this.events?.removeEventListener('storage', this.onStorage);
   }
 
   /** True while changes actually reach durable storage. */
   get persistent(): boolean {
-    return !this.memoryOnly && this.lastSaveError === null;
+    return !this.memoryOnly && this.lastSaveError === null && this.unbackedCorruptRaw === null;
+  }
+
+  /** True when the store runs in memory only (storage unavailable) — nothing is saved at all. */
+  get memoryOnlyMode(): boolean {
+    return this.memoryOnly;
   }
 
   /** Re-read storage (e.g. after another tab changed it) and notify subscribers. */
   reload(): void {
     this.load();
     this.notify();
+  }
+
+  /**
+   * Reload only when the stored profiles differ from what this tab last read or wrote (another tab saved).
+   * Returns true (and notifies) when something was reloaded.
+   */
+  refresh(): boolean {
+    const changed = this.syncFromStorage();
+    if (changed) this.notify();
+    return changed;
+  }
+
+  /** The text of the unreadable-data backup, if one was kept (for a "download it" offer). */
+  readCorruptBackup(): string | null {
+    if (this.corruptBackupKey === null) return this.unbackedCorruptRaw;
+    return this.read(this.corruptBackupKey) ?? this.unbackedCorruptRaw;
   }
 
   list(): Profile[] {
@@ -440,6 +560,7 @@ export class ProfileStore {
   create(name: string, avatar?: string, color?: string): Profile {
     const trimmed = (name ?? '').trim();
     if (trimmed === '') throw new Error('Please enter a name for the new profile.');
+    this.syncFromStorage();
     const profile = normalizeProfile({
       id: newId('profile'),
       name: trimmed,
@@ -456,6 +577,7 @@ export class ProfileStore {
 
   /** Immutable update; persists and notifies. Throws if not found. */
   update(id: string, fn: (p: Profile) => Profile): Profile {
+    this.syncFromStorage();
     const index = this.profiles.findIndex((p) => p.id === id);
     if (index < 0) throw new Error(`Profile not found: ${id}`);
     const result = fn(deepClone(this.profiles[index]));
@@ -471,6 +593,7 @@ export class ProfileStore {
   }
 
   remove(id: string): void {
+    this.syncFromStorage();
     if (!this.profiles.some((p) => p.id === id)) return;
     this.profiles = this.profiles.filter((p) => p.id !== id);
     this.save();
@@ -503,14 +626,14 @@ export class ProfileStore {
 
   /** Max 3 active songs; adding a 4th throws an Error with a friendly message. */
   setActiveSongs(id: string, songIds: string[]): Profile {
-    const unique = uniqueStrings(songIds);
+    const unique = uniqueStrings(songIds).filter((s) => !isPathSongId(s));
     if (unique.length > MAX_ACTIVE_SONGS) throw new Error(tooManySongsMessage());
     return this.update(id, (p) => ({ ...p, activeSongIds: unique }));
   }
 
   addActiveSong(id: string, songId: string): Profile {
     const p = this.require(id);
-    if (p.activeSongIds.includes(songId)) return p;
+    if (p.activeSongIds.includes(songId) || isPathSongId(songId)) return p; // path exercises: see normalise
     if (p.activeSongIds.length >= MAX_ACTIVE_SONGS) throw new Error(tooManySongsMessage());
     return this.update(id, (q) => ({ ...q, activeSongIds: [...q.activeSongIds, songId] }));
   }
@@ -559,12 +682,15 @@ export class ProfileStore {
    * Details: the practice day is the local date of summary.startedAt (today if unparsable). The coach gets
    * this song's earlier session accuracies for the guide fade. "Accuracy weighted by tempo" =
    * accuracy × min(1, tempoFactor), rounded to 3 decimals. Sessions without attempted steps
-   * (stepsTotal 0) don't change mastery or chordsKnown.
+   * (stepsTotal 0) don't change mastery or chordsKnown; sessions that are not meaningful
+   * (practice/coach.isMeaningfulSession, e.g. one chord then Stop) don't change mastery and aren't used
+   * for the guide fade.
    */
   recordSession(id: string, summary: SessionSummary, chordsPlayed: string[]): Profile {
     return this.update(id, (p) => {
       const stats = summary.stats;
       const attempted = stats.stepsTotal > 0;
+      const meaningful = isMeaningfulSession(stats);
       const acc = accuracyOf(stats);
 
       const sessions = [...p.sessions, deepClone(summary)].slice(-MAX_SESSIONS_KEPT);
@@ -583,13 +709,13 @@ export class ProfileStore {
       }
 
       const previousAccuracies = p.sessions
-        .filter((s) => s.songId === summary.songId && s.stats.stepsTotal > 0)
+        .filter((s) => s.songId === summary.songId && s.stats.stepsTotal > 0 && isMeaningfulSession(s.stats))
         .map((s) => accuracyOf(s.stats));
       const progress = p.songProgress[summary.songId] ?? newSongProgress(summary.songId, p.settings.defaultGuideLevel);
       const songProgress = { ...p.songProgress, [summary.songId]: applySession(progress, summary, previousAccuracies) };
 
       let patternMastery = p.patternMastery;
-      if (attempted && summary.styleId) {
+      if (attempted && meaningful && summary.styleId) {
         const tempo = isFiniteNumber(summary.tempoFactor) ? clamp(summary.tempoFactor, 0, 1) : 0;
         const weighted = round(acc * tempo, 3);
         const old = patternMastery[summary.styleId] ?? 0;
@@ -630,10 +756,17 @@ export class ProfileStore {
     return this.update(id, (q) => ({ ...q, memoryBest: { ...q.memoryBest, [songId]: level } }));
   }
 
-  /** Pretty JSON of one profile with a format header { app:'piano-tutor', version:1, profile }. */
-  exportProfile(id: string): string {
+  /**
+   * Pretty JSON of one profile with a format header { app:'piano-tutor', version:1, profile }. When
+   * `recordings` is given (read from the RecordingStore by the caller), they are included as
+   * `recordings` so a backup really is complete (see profile/backup.ts).
+   */
+  exportProfile(id: string, recordings?: Recording[]): string {
     const profile = this.require(id);
-    return JSON.stringify({ app: EXPORT_APP, version: EXPORT_VERSION, profile }, null, 2);
+    const envelope = recordings
+      ? { app: EXPORT_APP, version: EXPORT_VERSION, profile, recordings: recordings.filter((r) => r.profileId === id) }
+      : { app: EXPORT_APP, version: EXPORT_VERSION, profile };
+    return JSON.stringify(envelope, null, 2);
   }
 
   /** Validates and imports; on id clash creates a new id and appends " (imported)" to name. */
@@ -657,6 +790,7 @@ export class ProfileStore {
       raw = parsed;
     }
     validateImported(raw);
+    this.syncFromStorage();
     let profile = normalizeProfile(raw);
     if (!profile) throw new Error('Invalid profile file: "id" must be a non-empty string.');
     if (this.get(profile.id)) profile = { ...profile, id: newId('profile'), name: `${profile.name} (imported)` };
@@ -670,6 +804,7 @@ export class ProfileStore {
   // ─── internals ───
 
   private require(id: string): Profile {
+    this.syncFromStorage();
     const p = this.get(id);
     if (!p) throw new Error(`Profile not found: ${id}`);
     return p;
@@ -710,8 +845,8 @@ export class ProfileStore {
   }
 
   private load(): void {
-    this.recoveredFromCorruption = false;
     const raw = this.read(STORAGE_KEY);
+    this.lastRaw = raw;
     this.profiles = raw === null ? [] : this.parseStored(raw);
     const last = this.read(LAST_PROFILE_KEY);
     this.lastId = last !== null && last !== '' ? last : null;
@@ -745,13 +880,64 @@ export class ProfileStore {
     return out;
   }
 
+  /**
+   * Re-read the stored profiles and reload when another tab changed them since this tab last read or
+   * wrote them. Returns true when the in-memory profiles were replaced (callers notify).
+   */
+  private syncFromStorage(): boolean {
+    if (this.memoryOnly) return false;
+    const raw = this.read(STORAGE_KEY);
+    if (this.memoryOnly || raw === this.lastRaw) return false;
+    this.load();
+    return true;
+  }
+
   private backupCorrupt(raw: string): void {
     this.recoveredFromCorruption = true;
-    this.write(CORRUPT_BACKUP_KEY, raw);
+    if (!this.writeCorruptBackup(raw)) this.unbackedCorruptRaw = raw;
+  }
+
+  /** Keep a copy of unreadable data without ever overwriting a different, earlier copy. */
+  private writeCorruptBackup(raw: string): boolean {
+    const existing = this.read(CORRUPT_BACKUP_KEY);
+    if (existing === raw) {
+      this.corruptBackupKey = CORRUPT_BACKUP_KEY;
+      return true;
+    }
+    const key = existing === null ? CORRUPT_BACKUP_KEY : `${CORRUPT_BACKUP_KEY}.${new Date().toISOString()}`;
+    if (key !== CORRUPT_BACKUP_KEY && this.read(key) === raw) {
+      this.corruptBackupKey = key;
+      return true;
+    }
+    if (!this.write(key, raw)) return false;
+    this.corruptBackupKey = key;
+    return true;
   }
 
   private save(): void {
-    this.write(STORAGE_KEY, JSON.stringify({ version: STORAGE_VERSION, profiles: this.profiles }));
+    if (this.unbackedCorruptRaw !== null) {
+      // The stored value is unreadable and has no copy yet: never overwrite the only copy.
+      if (!this.writeCorruptBackup(this.unbackedCorruptRaw)) {
+        this.lastSaveError = new Error(
+          'Saved data that could not be read is being kept safe, so changes are not saved yet. Export your profile to keep a copy.',
+        );
+        return;
+      }
+      this.unbackedCorruptRaw = null;
+    }
+    const json = serialize(this.profiles);
+    if (this.write(STORAGE_KEY, json)) {
+      this.lastRaw = json;
+      return;
+    }
+    // Probably full storage: drop old sessions' detail arrays and try once more.
+    const compacted = compactProfiles(this.profiles);
+    if (compacted === null) return;
+    const smaller = serialize(compacted);
+    if (this.write(STORAGE_KEY, smaller)) {
+      this.profiles = compacted;
+      this.lastRaw = smaller;
+    }
   }
 
   private writeLastId(id: string | null): void {

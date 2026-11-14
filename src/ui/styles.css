@@ -189,8 +189,10 @@ input[type='range'] { accent-color: var(--accent); }
 /* Toasts */
 .toasts { position: fixed; bottom: 16px; left: 50%; transform: translateX(-50%); display: flex; flex-direction: column; gap: 8px; z-index: 50; width: min(480px, calc(100% - 32px)); }
 .toast { background: var(--ink); color: var(--bg); padding: 10px 14px; border-radius: var(--radius-sm); box-shadow: var(--shadow); font-weight: 550; }
-.toast.success { background: var(--good); color: #fff; }
-.toast.warn { background: var(--warn); color: #fff; }
+/* Soft tinted backgrounds with the theme's ink keep text readable in light and dark (≥ 4.5:1);
+   the coloured edge carries the meaning. */
+.toast.success { background: var(--good-soft); color: var(--ink); border: 1px solid var(--good); border-left-width: 5px; }
+.toast.warn { background: var(--warn-soft); color: var(--ink); border: 1px solid var(--warn); border-left-width: 5px; }
 
 /* Modal */
 .modal-backdrop { position: fixed; inset: 0; background: rgb(20 14 8 / 45%); display: grid; place-items: center; z-index: 40; padding: 16px; }

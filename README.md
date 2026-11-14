@@ -1,0 +1,40 @@
+# Piano Tutor
+
+A piano tutor for learning to **accompany** songs on a digital piano over USB MIDI. It focuses on chords, patterns and rhythm, and is designed to keep you wanting to practise.
+
+## Run it
+
+```bash
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 in **Chrome or Edge** (Web MIDI is needed for a USB piano) and allow MIDI access when asked.
+No piano connected? The computer keyboard works too: `A W S E D F T G Y H U J K O L P ;` play the notes,
+and `Z` / `X` shift the octave down or up.
+
+```bash
+npm test          # unit + UI tests (Vitest)
+npm run typecheck
+npm run build     # production build in dist/
+```
+
+## What's inside
+
+- **Learning path** of common progressions (I–V–vi–IV first, all white keys). Each step changes one thing at a time.
+- **Practice** in *wait mode* (the app waits for you while a soft band holds the chord) or *play along* (backing band with count-in).
+  It measures how quickly you find each chord change ("G→Am 140 ms"), adjusts the tempo for you, and fades out the guide lights as you improve.
+- **Styles** (ballad pulse, broken chords, waltz, reggae, bossa, swing, gospel and more). Any song works with any style. Each song keeps its own feel by default, and remixing is opt-in.
+- **Colour lab**: decorate chords (add9, maj7, sus4→3, secondary dominants, borrowed iv, passing diminished, two-five and more). The app names what you played.
+- **Memory game** built from the song you're learning: musical call and response.
+- **2–3 active songs**, a repertoire, "Day 1 vs today" recordings, and gentle "days played this week" instead of streaks.
+- **Lit-key keyboards**: Settings → Lit keys has a "Find my channel" wizard.
+- **MIDI import**: bring the real part of a song from your own MIDI file. It's simplified in levels (rhythm and top note first).
+- **Profiles** are saved on this computer, in this browser (localStorage + IndexedDB). Export a profile to a JSON file as a backup.
+
+No copyrighted melodies, lyrics or signature parts are included. Built-in songs are chord charts only.
+
+See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design principles and module map, and
+[docs/INTEGRATION_NOTES.md](docs/INTEGRATION_NOTES.md) for module gotchas.
+
+The `prototype/` folder holds the first Python chord-loop generator. Its MIDI files are used as test fixtures.

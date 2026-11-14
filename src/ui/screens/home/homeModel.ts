@@ -15,6 +15,11 @@ export type ContinueTarget =
 
 export const pathSongId = (step: PathStep): string => `path-${step.id}`;
 
+/** Active song ids without learning-path exercises (those live on the path, never in an active slot). */
+export function activeSongIds(profile: Profile): string[] {
+  return profile.activeSongIds.filter(id => !id.startsWith('path-'));
+}
+
 /**
  * What the big "Continue" button does:
  *  - brand-new profile (no sessions, nothing completed) → the first path step;
@@ -27,7 +32,7 @@ export function continueTarget(profile: Profile): ContinueTarget {
     const step = LEARNING_PATH[0];
     return { kind: 'first', step, songId: pathSongId(step) };
   }
-  const active = new Set(profile.activeSongIds);
+  const active = new Set(activeSongIds(profile));
   for (let i = profile.sessions.length - 1; i >= 0; i--) {
     const id = profile.sessions[i].songId;
     if (!active.has(id)) continue;
@@ -48,7 +53,7 @@ export type SongRole = 'Stretch' | 'Comfort' | 'Fun';
  * Ties keep the order of activeSongIds. A single active song gets no role (there is nothing to compare).
  */
 export function songRoles(profile: Profile): Record<string, SongRole> {
-  const ids = profile.activeSongIds;
+  const ids = activeSongIds(profile);
   const out: Record<string, SongRole> = {};
   if (ids.length < 2) return out;
   const ranked = ids

@@ -157,6 +157,45 @@ export class RecordingStore {
     await done;
   }
 
+  /**
+   * Remove recordings whose profile no longer exists (e.g. a profile delete whose recording clean-up
+   * failed). `keepProfileIds` must be the COMPLETE list of existing profiles — callers should skip the
+   * sweep when that list can't be trusted (profiles not persisted, or recovered from unreadable data).
+   * Resolves with the number of recordings removed.
+   */
+  async removeOrphans(keepProfileIds: readonly string[]): Promise<number> {
+    const keep = new Set(keepProfileIds);
+    const db = await this.db();
+    if (!db) {
+      const m = this.mem();
+      let removed = 0;
+      for (const [id, r] of m) {
+        if (!keep.has(r.profileId)) {
+          m.delete(id);
+          removed += 1;
+        }
+      }
+      return removed;
+    }
+    const tx = db.transaction(RECORDINGS_STORE, 'readwrite');
+    const done = transactionDone(tx);
+    const store = tx.objectStore(RECORDINGS_STORE);
+    let removed = 0;
+    // Walk the profileId index by key only (no recording bodies are loaded).
+    const cursorReq = store.index(IDX_PROFILE).openKeyCursor();
+    cursorReq.onsuccess = () => {
+      const cursor = cursorReq.result;
+      if (!cursor) return;
+      if (typeof cursor.key !== 'string' || !keep.has(cursor.key)) {
+        store.delete(cursor.primaryKey);
+        removed += 1;
+      }
+      cursor.continue();
+    };
+    await done;
+    return removed;
+  }
+
   /** First recording ever and the latest, for "Day 1 vs today". */
   async firstAndLatest(profileId: string, songId: string): Promise<{ first?: Recording; latest?: Recording }> {
     const db = await this.db();

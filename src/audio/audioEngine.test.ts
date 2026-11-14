@@ -277,10 +277,15 @@ class FakeBufferSource extends FakeSource {
 
 class FakeContext {
   static instances: FakeContext[] = [];
+  /** Created without a user gesture, a real context starts 'suspended'. */
+  static initialState: 'suspended' | 'running' = 'suspended';
+  /** When false, resume() leaves the context suspended (no user gesture yet). */
+  static resumable = true;
   nodes: FakeNode[] = [];
   currentTime = 0;
   sampleRate = 8000;
-  state: 'suspended' | 'running' | 'closed' = 'suspended';
+  state: 'suspended' | 'running' | 'closed' = FakeContext.initialState;
+  resumeCalls = 0;
   baseLatency = 0.005;
   outputLatency = 0.02;
   destination: FakeNode;
@@ -289,7 +294,8 @@ class FakeContext {
     this.destination = new FakeNode(this);
   }
   resume(): Promise<void> {
-    this.state = 'running';
+    this.resumeCalls++;
+    if (FakeContext.resumable) this.state = 'running';
     return Promise.resolve();
   }
   getOutputTimestamp(): { contextTime: number; performanceTime: number } {
@@ -322,6 +328,8 @@ class FakeContext {
 describe('AudioEngine with a (fake) AudioContext', () => {
   beforeEach(() => {
     FakeContext.instances = [];
+    FakeContext.initialState = 'suspended';
+    FakeContext.resumable = true;
     vi.stubGlobal('AudioContext', FakeContext);
     vi.useFakeTimers({ toFake: [...FAKE_TIMERS.toFake] });
   });
@@ -458,8 +466,14 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     const e = new AudioEngine();
     e.noteOn(60, 90);
     const live = e.activeVoices();
-    const p = e.playNotes(phrase, 30);
+    const p = e.playNotes(phrase, 120);
     const r = e.playRecording(recording);
+    // Phrases are scheduled with a short lookahead: run the clock until every note is a voice.
+    const ctx = ctxOf();
+    for (let i = 0; i < 40; i++) {
+      ctx.currentTime += 0.025;
+      vi.advanceTimersByTime(25);
+    }
     const before = e.activeVoices();
     expect(before).toBe(live + phrase.length + recording.notes.length);
     e.stopPhrases();
@@ -480,6 +494,182 @@ describe('AudioEngine with a (fake) AudioContext', () => {
       .filter((s): s is FakeOsc => s instanceof FakeOsc && s.type === 'triangle')
       .map((o) => Math.round(o.frequency.value * 2 * 100) / 100); // pad's triangle is an octave down
     expect(freqs).toEqual([110, 220, 130.81, 164.81]);
+  });
+
+  /** Advance the fake audio clock and the timers together, in 25 ms steps. */
+  async function runClock(ctx: FakeContext, seconds: number): Promise<void> {
+    for (let t = 0; t < seconds; t += 0.025) {
+      ctx.currentTime += 0.025;
+      await vi.advanceTimersByTimeAsync(25);
+    }
+  }
+
+  /** Piano voices = 3 oscillators each; group the sources by voice. */
+  const pianoVoiceSources = (ctx: FakeContext): FakeSource[][] => {
+    const srcs = ctx.sources();
+    const out: FakeSource[][] = [];
+    for (let i = 0; i < srcs.length; i += 3) out.push(srcs.slice(i, i + 3));
+    return out;
+  };
+
+  it('a long recording plays every note: the polyphony cap never silences notes before they start', async () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    // 200 overlapping notes (3 s each, every 50 ms): far more than MAX_VOICES at once.
+    const long: Recording = {
+      ...recording,
+      notes: Array.from({ length: 200 }, (_, i) => ({ midi: 48 + (i % 24), velocity: 70, startMs: 10_000 + i * 50, durMs: 3000 })),
+    };
+    let done = false;
+    const p = e.playRecording(long).then(() => {
+      done = true;
+    });
+    const ctx = ctxOf();
+    // Only the notes near "now" are turned into voices up front (no burst of thousands of nodes).
+    expect(e.activeVoices()).toBeLessThan(10);
+    await runClock(ctx, 10.5);
+    const voices = pianoVoiceSources(ctx);
+    expect(voices).toHaveLength(200);
+    // Every note starts at its own time and sounds (is not stopped at/before its start).
+    const starts = voices.map((v) => v[0].startedAt!);
+    for (let i = 1; i < starts.length; i++) expect(starts[i] - starts[i - 1]).toBeCloseTo(0.05, 6);
+    expect(voices.every((v) => v.every((s) => s.stoppedAt! > s.startedAt!))).toBe(true);
+    expect(e.activeVoices()).toBeLessThanOrEqual(MAX_VOICES);
+    await vi.advanceTimersByTimeAsync(3000);
+    expect(done).toBe(true);
+    await p;
+  });
+
+  it("playNotes: a loop denser than the cap (e.g. 'Listen' on a 4-bar loop) keeps its first chord", async () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    // 16 beats × 4-note chords = 64 notes, each ringing a whole bar.
+    const loop: NoteEvent[] = [];
+    for (let b = 0; b < 16; b++) for (const m of [48, 60, 64, 67]) loop.push({ midi: m, startBeat: b, beats: 4, hand: 'R', velocity: 80 });
+    const p = e.playNotes(loop, 120);
+    const ctx = ctxOf();
+    await runClock(ctx, 8.2);
+    const voices = pianoVoiceSources(ctx);
+    expect(voices).toHaveLength(64);
+    const first = voices.slice(0, 4);
+    expect(first.every((v) => v[0].startedAt! < 0.1 && v[0].stoppedAt! > 1.5)).toBe(true);
+    expect(voices.every((v) => v[0].stoppedAt! > v[0].startedAt!)).toBe(true);
+    e.stopAll();
+    await p;
+  });
+
+  it('the cap steals a started voice first, and never the next scheduled note', () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    // Every voice is in the future: the one starting LAST is stolen, not the one due next.
+    for (let i = 1; i <= MAX_VOICES + 1; i++) e.playNote(60, 90, 0.5, { when: i });
+    const c = ctxOf();
+    const byVoice = pianoVoiceSources(c);
+    expect(byVoice[0][0].stoppedAt!).toBeGreaterThan(byVoice[0][0].startedAt!);
+    expect(byVoice[MAX_VOICES - 1][0].stoppedAt!).toBe(byVoice[MAX_VOICES - 1][0].startedAt!); // when = 48 s was stolen
+    expect(e.activeVoices()).toBe(MAX_VOICES);
+    // Once voices have started, a started one is stolen instead of a future one.
+    c.currentTime = 1.2; // only the first voice (when = 1) has started
+    e.playNote(62, 90, 0.5, { when: 60 });
+    expect(byVoice[0][0].stoppedAt!).toBeLessThan(1.3);
+    expect(byVoice[1][0].stoppedAt!).toBeGreaterThan(byVoice[1][0].startedAt!);
+  });
+
+  it('stopPhrases stops the phrase scheduler: no more notes are scheduled', async () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    const long: Recording = {
+      ...recording,
+      notes: Array.from({ length: 100 }, (_, i) => ({ midi: 60, velocity: 70, startMs: i * 100, durMs: 80 })),
+    };
+    const p = e.playRecording(long);
+    const ctx = ctxOf();
+    await runClock(ctx, 1);
+    e.stopPhrases();
+    await p;
+    const n = ctx.sources().length;
+    await runClock(ctx, 2);
+    expect(ctx.sources().length).toBe(n);
+    expect(n).toBeLessThan(100 * 3);
+  });
+
+  describe('suspended context (created without a user gesture, e.g. by a MIDI note)', () => {
+    let activation: { isActive: boolean };
+    let listeners: Map<string, () => void>;
+    beforeEach(() => {
+      FakeContext.resumable = false;
+      activation = { isActive: false };
+      listeners = new Map();
+      vi.stubGlobal('navigator', { userActivation: activation });
+      vi.stubGlobal('addEventListener', (type: string, fn: () => void) => listeners.set(type, fn));
+      vi.stubGlobal('removeEventListener', (type: string) => listeners.delete(type));
+    });
+
+    it('drops one-shot sounds instead of queueing them for a burst on resume', async () => {
+      const e = new AudioEngine();
+      for (let m = 60; m < 72; m++) e.noteOn(m, 90);
+      e.playNote(60, 90, 1);
+      e.playDrum('kick');
+      e.playPad([0, 4, 7], 1);
+      e.celebrate();
+      e.playStepAccompaniment(step, 'right', 90, 'pulse');
+      const p = e.playNotes(phrase, 120);
+      expect(e.activeVoices()).toBe(0);
+      expect(ctxOf().sources()).toHaveLength(0);
+      // The phrase still resolves on time (screens keep their timing).
+      await vi.advanceTimersByTimeAsync(2100);
+      await expect(p).resolves.toBeUndefined();
+      // noteOff of a dropped note is harmless.
+      expect(() => e.noteOff(60)).not.toThrow();
+    });
+
+    it('plays (and resumes) when a user gesture is active', () => {
+      const e = new AudioEngine();
+      e.noteOn(60, 90);
+      expect(e.activeVoices()).toBe(0);
+      activation.isActive = true;
+      FakeContext.resumable = true;
+      e.noteOn(62, 90);
+      expect(e.activeVoices()).toBe(1);
+      expect(ctxOf().state).toBe('running');
+    });
+
+    it('the first pointer/key gesture anywhere resumes the context, then stops listening', async () => {
+      const e = new AudioEngine();
+      e.noteOn(60, 90); // creates the context, suspended
+      expect([...listeners.keys()].sort()).toEqual(['keydown', 'pointerdown', 'touchend']);
+      FakeContext.resumable = true;
+      listeners.get('pointerdown')!();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(ctxOf().state).toBe('running');
+      expect(listeners.size).toBe(0);
+      e.noteOn(64, 90);
+      expect(e.activeVoices()).toBe(1);
+    });
+
+    it('a context that starts running does not listen for gestures', () => {
+      FakeContext.initialState = 'running';
+      const e = new AudioEngine();
+      e.noteOn(60, 90);
+      expect(e.activeVoices()).toBe(1);
+      expect(listeners.size).toBe(0);
+    });
+  });
+
+  it("playStepAccompaniment: the groove hit follows the chart's bar length when given", () => {
+    FakeContext.initialState = 'running';
+    const kicks = (bpb?: number): number => {
+      FakeContext.instances = [];
+      const e = new AudioEngine();
+      // Bar 2's downbeat of a 3/4 piece (beat 3); 'reference' uses the 4/4 'pulse' drums.
+      e.playStepAccompaniment({ ...step, startBeat: 3 }, 'both', 90, 'reference', bpb);
+      return ctxOf()
+        .sources()
+        .filter((s): s is FakeOsc => s instanceof FakeOsc && s.type === 'sine').length;
+    };
+    expect(kicks(3)).toBe(1); // downbeat → kick
+    expect(kicks()).toBe(0); // style default (4/4): beat 3 → snare
+    expect(kicks(Number.NaN)).toBe(0); // invalid → style default
   });
 
   it('a throwing AudioContext constructor degrades to no-op', () => {

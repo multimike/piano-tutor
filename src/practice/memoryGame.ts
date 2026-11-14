@@ -15,8 +15,10 @@
  *   (Am7 → Am). Level 1 = the root (C4–B4); level 2 = root+fifth or root+third (chosen per round),
  *   root at the bottom; level 3 = root-position triads near middle C; level 4 = voice-led triads
  *   (core/voicing.voiceSequence, seeded centre) so inversions appear the way accompanists play them;
- *   level 5 = like 4, but some non-final chords are coloured (maj → maj7/add9, V → V7, min → m7/madd9,
- *   dim → m7b5) and voiced as 3-note shapes (5th dropped). The landing chord is always a plain triad.
+ *   level 5 = like 4, but some non-final chords are coloured and voiced as 3-note shapes (5th
+ *   dropped). Colour comes from the song: a chart chord's own 7th/extension (C7 in a blues), else
+ *   only tones in the key (maj7 on I/IV, V7, m7/madd9, m7b5) — never a B natural against a blues Bb.
+ *   The landing chord is always a plain triad.
  * - Matching: levels 1–3 compare the set of pitch classes and the bass pitch class; levels 4–5 compare
  *   the exact set of MIDI notes. Duplicate presses within an item are ignored.
  * - Grouping: an item collects note-ons within `chordWindowMs` of its first note. It is judged as soon
@@ -30,7 +32,7 @@
  *   clamped to 60–110 bpm, right hand, velocity 80.
  */
 import type { Chord, ChordChart, ChordQuality, Midi, NoteEvent, PitchClass } from '../core/types';
-import { chordSymbol, chordToRoman, chordsEqual, keyToPc, pc, pcName } from '../core/theory';
+import { chordSymbol, chordToRoman, chordsEqual, keyToPc, pc, pcName, scalePitchClasses } from '../core/theory';
 import { voiceSequence, voicingTones } from '../core/voicing';
 
 export interface MemoryItem {
@@ -151,18 +153,31 @@ function rootPosition(tones: PitchClass[], centre: Midi): Midi[] {
   return best;
 }
 
-function colourOf(chord: Chord, tonic: PitchClass, rand: () => number): Chord {
+/**
+ * A colour for a phrase chord, taken from the song: when the chart chord already has a 7th or an
+ * extension (C7 in a blues, Am7, Gmaj7), that is the colour. A plain triad only gets tones that are
+ * in the key: maj7 when the major 7th is diatonic (I, IV), otherwise a 7th that is (V7, VII7 in
+ * minor) or add9; m7 / madd9 likewise; dim → m7b5 or dim7. Returns the triad when nothing fits.
+ */
+function colourOf(original: Chord, triad: Chord, scale: Set<PitchClass>, rand: () => number): Chord {
+  if (original.quality !== triad.quality) return { root: triad.root, quality: original.quality };
   const r = rand();
-  switch (chord.quality) {
-    case 'maj':
-      if (mod12(chord.root - tonic) === 7) return { root: chord.root, quality: '7' };
-      return { root: chord.root, quality: r < 0.5 ? 'maj7' : 'add9' };
+  const has = (iv: number): boolean => scale.has(mod12(triad.root + iv));
+  const pick = (options: ChordQuality[]): Chord =>
+    options.length === 0 ? triad : { root: triad.root, quality: options[Math.min(options.length - 1, Math.floor(r * options.length))] };
+  switch (triad.quality) {
+    case 'maj': {
+      const seventh: ChordQuality[] = has(11) ? ['maj7'] : has(10) ? ['7'] : [];
+      // V keeps its dominant pull: the 7th only.
+      if (seventh[0] === '7') return pick(seventh);
+      return pick([...seventh, ...(has(2) ? (['add9'] as ChordQuality[]) : [])]);
+    }
     case 'min':
-      return { root: chord.root, quality: r < 0.5 ? 'm7' : 'madd9' };
+      return pick([...(has(10) ? (['m7'] as ChordQuality[]) : []), ...(has(2) ? (['madd9'] as ChordQuality[]) : [])]);
     case 'dim':
-      return { root: chord.root, quality: 'm7b5' };
+      return has(10) ? { root: triad.root, quality: 'm7b5' } : has(9) ? { root: triad.root, quality: 'dim7' } : triad;
     default:
-      return chord;
+      return triad;
   }
 }
 
@@ -186,8 +201,9 @@ export function generateRound(chart: ChordChart, level: number, seed: number): M
   const rand = mulberry32(seed);
   const len = phraseLength(lv);
   const { key, mode } = chart;
-  const tonic = keyToPc(key);
-  const base = phraseChords(chart, len, rand).map(triadOf);
+  const original = phraseChords(chart, len, rand);
+  const base = original.map(triadOf);
+  const scale = new Set(scalePitchClasses(key, mode));
 
   let chords: Chord[] = base;
   let shapes: Midi[][];
@@ -204,10 +220,12 @@ export function generateRound(chart: ChordChart, level: number, seed: number): M
     shapes = base.map((c) => rootPosition(voicingTones(c, 3), CENTRE + 2));
   } else {
     if (lv === 5) {
-      const colourable = base.map((_, i) => i).filter((i) => i < base.length - 1 && colourOf(base[i], tonic, () => 0).quality !== base[i].quality);
+      const colourable = base
+        .map((_, i) => i)
+        .filter((i) => i < base.length - 1 && colourOf(original[i], base[i], scale, () => 0).quality !== base[i].quality);
       const chosen = new Set(colourable.filter(() => rand() < 0.5));
       if (chosen.size === 0 && colourable.length > 0) chosen.add(colourable[Math.floor(rand() * colourable.length)]);
-      chords = base.map((c, i) => (chosen.has(i) ? colourOf(c, tonic, rand) : c));
+      chords = base.map((c, i) => (chosen.has(i) ? colourOf(original[i], c, scale, rand) : c));
     }
     const centre = CENTRE + Math.floor(rand() * 9) - 2; // 58–66
     shapes = voiceSequence(chords, { size: 3, centre, range: [53, 76] });

@@ -1,5 +1,8 @@
 /** Pure helpers for the practice screen (no React, no browser APIs). */
-import type { Arrangement, ChordChart, GuideFrame, Midi, PracticeMode, Song, SongStage } from '../../../core/types';
+import { playerNotes } from '../../../core/patterns';
+import type { Arrangement, ChordChart, GuideFrame, HandsMode, Midi, PracticeMode, Song, SongStage } from '../../../core/types';
+import { median } from '../../../practice/coach';
+import { playerChordChanges } from '../../../practice/engine';
 
 /** Reduction levels of an imported reference part. */
 export type RefLevel = 1 | 2 | 3 | 4;
@@ -81,12 +84,48 @@ export function pct(x: number): string {
   return `${Math.round((Number.isFinite(x) ? x : 0) * 100)}%`;
 }
 
+/** A duration for people: "140 ms" below a second, "2.4 s" from a second up. */
+export function formatMs(ms: number): string {
+  const r = Math.round(Number.isFinite(ms) ? Math.abs(ms) : 0);
+  if (r < 1000) return `${r} ms`;
+  const s = r / 1000;
+  return `${s >= 10 ? Math.round(s) : (Math.round(s * 10) / 10).toFixed(1)} s`;
+}
+
 /** "G→Am 140 ms" (wait) or "G→Am 40 ms late" (play-along: signed onset error). */
 export function gapText(ms: number, mode: PracticeMode): string {
   const r = Math.round(ms);
-  if (mode === 'wait') return `${r} ms`;
+  if (mode === 'wait') return formatMs(Math.max(0, r));
   if (Math.abs(r) < 35) return 'right on the beat';
-  return r > 0 ? `${r} ms late` : `${-r} ms early`;
+  return r > 0 ? `${formatMs(r)} late` : `${formatMs(-r)} early`;
+}
+
+/** Learning-path exercises are `path-<stepId>` songs: they live on the path, not among active songs. */
+export function isPathSong(songId: string): boolean {
+  return songId.startsWith('path-');
+}
+
+/**
+ * What the guide lights should see for the player's hands: only the steps that have player notes, each
+ * flagged as a chord change when the chord differs from the previous step the PLAYER plays (Step.isChordChange
+ * looks at all notes, so in e.g. 'waltz' with the right hand the guide's "chord changes" / "anchor"
+ * levels would otherwise light nothing). `index` maps an arrangement step index to the filtered one.
+ */
+export interface GuideView {
+  arrangement: Arrangement;
+  index(stepIndex: number): number;
+}
+
+export function guideView(arr: Arrangement, hands: HandsMode): GuideView {
+  const changes = playerChordChanges(arr, hands);
+  const map = new Map<number, number>();
+  const steps: Arrangement['steps'] = [];
+  arr.steps.forEach((s, i) => {
+    if (playerNotes(s, hands).length === 0) return;
+    map.set(i, steps.length);
+    steps.push({ ...s, index: steps.length, isChordChange: changes[i] });
+  });
+  return { arrangement: { ...arr, steps }, index: i => map.get(i) ?? -1 };
 }
 
 /** Friendly note on how a chord change compares with the previous try of the same change. */
@@ -95,7 +134,7 @@ export function changeTrend(key: string, ms: number, prev: number | undefined, m
   const a = mode === 'wait' ? ms : Math.abs(ms);
   const b = mode === 'wait' ? prev : Math.abs(prev);
   const d = Math.round(b - a);
-  if (d >= 30) return `Nice — ${key} got ${d} ms quicker`;
+  if (d >= 30) return `Nice — ${key} got ${formatMs(d)} quicker`;
   if (d <= -60) return `${key} took a moment longer — no rush`;
   return `${key} holding steady`;
 }
@@ -113,4 +152,60 @@ export function transitionAdvice(key: string, medianMs: number, mode: PracticeMo
 /** Hands-mode label. */
 export function handsLabel(h: 'left' | 'right' | 'both'): string {
   return h === 'both' ? 'both hands' : h === 'left' ? 'left hand' : 'right hand';
+}
+
+/**
+ * Per-chord-loop accuracy (and wait-mode median hesitation) for the struggle coach. A chord loop of one
+ * pass is identified by pass × loops-per-pass + loop-within-pass, never by the step index going
+ * backwards: in play-along a miss resolves only when its window closes, so step i's miss can arrive
+ * after step i+1's hit — that must not split a loop. A late result for the loop that was just closed
+ * updates that loop's accuracy.
+ */
+export class LoopTracker {
+  /** Accuracy per finished chord loop (loops with fewer than 2 attempts are left out), oldest first. */
+  readonly accuracies: number[] = [];
+  /** Median hesitation per finished chord loop that had timed steps (wait mode). */
+  readonly hesitations: number[] = [];
+  private seg: { id: number; hits: number; attempts: number; hes: number[]; accIdx: number | null } | null = null;
+  private prev: { id: number; hits: number; attempts: number; hes: number[]; accIdx: number | null } | null = null;
+  private readonly perPass: number;
+
+  constructor(private readonly arr: Arrangement, private readonly loopBeats: number, passBeats: number) {
+    this.perPass = Math.max(1, Math.ceil(passBeats / Math.max(1e-6, loopBeats) - 1e-6));
+  }
+
+  /** Record one resolved step of pass `loop`. Returns true when `accuracies` changed. */
+  track(stepIdx: number, loop: number, hit: boolean, hesMs?: number): boolean {
+    const step = this.arr.steps[stepIdx];
+    if (!step) return false;
+    const id = loop * this.perPass + Math.floor(step.startBeat / this.loopBeats + 1e-6);
+    if (this.seg && id < this.seg.id) {
+      const late = this.prev;
+      if (!late || late.id !== id) return false;
+      late.attempts++;
+      if (hit) late.hits++;
+      if (late.accIdx === null) return false;
+      this.accuracies[late.accIdx] = late.hits / late.attempts;
+      return true;
+    }
+    let changed = false;
+    if (this.seg && id !== this.seg.id) changed = this.close();
+    if (!this.seg) this.seg = { id, hits: 0, attempts: 0, hes: [], accIdx: null };
+    this.seg.attempts++;
+    if (hit) this.seg.hits++;
+    if (hesMs !== undefined) this.seg.hes.push(hesMs);
+    return changed;
+  }
+
+  private close(): boolean {
+    const s = this.seg;
+    this.seg = null;
+    if (!s) return false;
+    this.prev = s;
+    if (s.attempts < 2) return false;
+    s.accIdx = this.accuracies.length;
+    this.accuracies.push(s.hits / s.attempts);
+    if (s.hes.length) this.hesitations.push(median(s.hes));
+    return true;
+  }
 }

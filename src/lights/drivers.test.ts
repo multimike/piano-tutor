@@ -34,6 +34,20 @@ const cfg = (over: Partial<LightConfig> = {}): LightConfig => ({
 
 const frame = (over: Partial<GuideFrame> = {}): GuideFrame => ({ now: [], next: [], colour: [], safe: [], flash: [], ...over });
 
+/** Like MidiManager.send: drops (returns false) while the output is not reachable. */
+function unpluggableMidi(): { send: (bytes: number[], outputId?: string) => boolean; sent: number[][]; online: boolean } {
+  const m = {
+    sent: [] as number[][],
+    online: false,
+    send(bytes: number[]): boolean {
+      if (!m.online) return false;
+      m.sent.push([...bytes]);
+      return true;
+    },
+  };
+  return m;
+}
+
 describe('MidiChannelLightDriver', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -333,6 +347,61 @@ describe('MidiChannelLightDriver', () => {
   });
 });
 
+describe('MidiChannelLightDriver when the output is not reachable yet', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('retries a dropped channel mute before lighting keys (MIDI access not granted yet at start)', () => {
+    const m = unpluggableMidi();
+    const d = new MidiChannelLightDriver(m, cfg({ muteChannel: true, channel: 4 }));
+    expect(m.sent).toEqual([]); // dropped
+    m.online = true;
+    d.render(frame({ now: [60] }));
+    expect(m.sent).toEqual([[0xb3, 7, 0], [0x93, 60, 100]]); // mute first, then the light
+    d.render(frame({ now: [60, 64] }));
+    expect(m.sent.slice(2)).toEqual([[0x93, 64, 100]]); // muted once only
+  });
+
+  it('resync() re-mutes and re-lights after the piano is switched off and on again', () => {
+    const m = unpluggableMidi();
+    m.online = true;
+    const d = new MidiChannelLightDriver(m, cfg({ muteChannel: true, channel: 1 }));
+    d.render(frame({ now: [60, 64, 67] }));
+    m.online = false; // piano switched off: it forgets its mute and lights
+    d.render(frame({ now: [60, 64, 67] }));
+    m.online = true;
+    m.sent.length = 0;
+    d.resync();
+    expect(m.sent).toEqual([[0xb0, 7, 0], [0x90, 60, 100], [0x90, 64, 100], [0x90, 67, 100]]);
+  });
+
+  it('a note-on dropped while unplugged is sent on the next render instead of being treated as lit', () => {
+    const m = unpluggableMidi();
+    const d = new MidiChannelLightDriver(m, cfg());
+    d.render(frame({ now: [60] }));
+    m.online = true;
+    d.render(frame({ now: [60] }));
+    expect(m.sent).toEqual([[0x90, 60, 100]]);
+  });
+
+  it('release() turns lights off and restores the channel volume; the next render mutes again', () => {
+    const m = fakeMidi();
+    const d = new MidiChannelLightDriver(m, cfg({ muteChannel: true, channel: 2 }));
+    d.render(frame({ now: [60] }));
+    m.take();
+    d.release();
+    expect(m.take()).toEqual([[0x81, 60, 0], [0xb1, 123, 0], [0xb1, 7, 100]]);
+    d.render(frame({ now: [62] }));
+    expect(m.take()).toEqual([[0xb1, 7, 0], [0x91, 62, 100]]);
+    d.dispose();
+    expect(m.take()).toEqual([[0x81, 62, 0], [0xb1, 123, 0], [0xb1, 7, 100]]);
+  });
+});
+
 describe('probeChannel', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -358,9 +427,24 @@ describe('probeChannel', () => {
     expect(m.take()).toEqual([[0x90, 60, 127], [0x80, 60, 0]]);
   });
 
+  it('stop() sends the note-off at once and cancels the scheduled one, so a re-flash is not cut short', () => {
+    const m = fakeMidi();
+    const stop = probeChannel(m, 'o', 1, 60, 600);
+    vi.advanceTimersByTime(500);
+    stop();
+    expect(m.take()).toEqual([[0x90, 60, 127], [0x80, 60, 0]]);
+    probeChannel(m, 'o', 1, 60, 600); // "Flash again"
+    vi.advanceTimersByTime(300); // the first probe's old 600 ms deadline has passed
+    expect(m.take()).toEqual([[0x90, 60, 127]]); // still lit
+    vi.advanceTimersByTime(300);
+    expect(m.take()).toEqual([[0x80, 60, 0]]);
+    stop(); // idempotent
+    expect(m.take()).toEqual([]);
+  });
+
   it('ignores invalid channels and notes', () => {
     const m = fakeMidi();
-    probeChannel(m, 'o', 0);
+    probeChannel(m, 'o', 0)();
     probeChannel(m, 'o', 17);
     probeChannel(m, 'o', 2, 128);
     vi.runAllTimers();

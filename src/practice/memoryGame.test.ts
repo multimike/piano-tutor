@@ -410,3 +410,42 @@ describe('MemoryGame', () => {
     expect(g.getState().collected).toEqual([]);
   });
 });
+
+describe('level 5 colour comes from the song (regression)', () => {
+  const inKey = (chart: ChordChart, extra: number[] = []): Set<number> => {
+    const t = keyToPc(chart.key);
+    const steps = chart.mode === 'minor' ? [0, 2, 3, 5, 7, 8, 10] : [0, 2, 4, 5, 7, 9, 11];
+    return new Set([...steps, ...extra].map((i) => (t + i) % 12));
+  };
+
+  it('a blues keeps its own dominant 7ths (no Cmaj7 / B natural against the Bb)', () => {
+    const blues = chartFromSymbols(['C7', 'F7', 'C7', 'G7'], { key: 'C' });
+    let sevenths = 0;
+    for (let s = 1; s <= 60; s++) {
+      const r = generateRound(blues, 5, s);
+      for (const it of r.items) {
+        if (/^C/.test(it.label)) expect(it.midis.map(pc)).not.toContain(11); // no B natural on the I chord
+        expect(it.label).not.toMatch(/maj7|add9/);
+        if (/^[CFG]7/.test(it.label)) sevenths++;
+      }
+    }
+    expect(sevenths).toBeGreaterThan(0); // the colour is the chart's own 7th
+  });
+
+  it('plain-triad songs only get colour tones from the key', () => {
+    const canon = chartFromSymbols(['C', 'G', 'Am', 'Em', 'F', 'C', 'F', 'G'], { key: 'C' });
+    const minorFall = chartFromSymbols(['Am', 'G', 'F', 'E'], { key: 'A', mode: 'minor' });
+    for (const [chart, extra] of [[canon, []], [minorFall, [11]]] as [ChordChart, number[]][]) {
+      const ok = inKey(chart, extra); // A minor also allows its raised leading tone (G#, from the E chord)
+      let coloured = 0;
+      for (let s = 1; s <= 60; s++) {
+        const r = generateRound(chart, 5, s);
+        for (const it of r.items) {
+          for (const m of it.midis) expect(ok.has(pc(m))).toBe(true);
+          if (/7|9/.test(it.label)) coloured++;
+        }
+      }
+      expect(coloured).toBeGreaterThan(0);
+    }
+  });
+});

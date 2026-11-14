@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MidiManager, type MidiNavigatorLike } from '../../midi/midiIO';
 import { createTestServices, renderWithApp, settle } from '../testUtils';
 import { SettingsScreen } from './SettingsScreen';
+import { readFileText } from './profiles/profileFiles';
 import type { Services } from '../services';
 
 /** Minimal Web MIDI fake with one piano (input + output). */
@@ -135,11 +136,75 @@ describe('SettingsScreen', () => {
     expect(send).toHaveBeenLastCalledWith([0xb3, 7, 100], 'out-1'); // volume restored on dispose
   });
 
+  it('"Flash again" ends the previous flash first, so its late note-off cannot cut the new one short', async () => {
+    const { services, getByLabelText, getByRole } = renderWithApp(<SettingsScreen />, { services: servicesWithPiano() });
+    await settle();
+    fireEvent.change(getByLabelText('Output'), { target: { value: 'out-1' } });
+    vi.useFakeTimers();
+    const send = vi.spyOn(services.midi, 'send');
+    fireEvent.click(getByRole('button', { name: 'Find my channel' }));
+    const dialog = getByRole('dialog', { name: 'Find my channel' });
+    act(() => { vi.advanceTimersByTime(500); });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Flash again' }));
+    expect(send.mock.calls.map(([b]) => b)).toEqual([[0x90, 60, 127], [0x80, 60, 0], [0x90, 60, 127]]);
+    act(() => { vi.advanceTimersByTime(300); }); // the first flash's old deadline
+    expect(send).toHaveBeenCalledTimes(3); // new flash still lit
+    act(() => { vi.advanceTimersByTime(300); });
+    expect(send).toHaveBeenLastCalledWith([0x80, 60, 0], 'out-1');
+  });
+
+  it('a saved lights output that is unplugged can\'t be tested or probed, and says so kindly', async () => {
+    const { services, profile, getByRole, getByText } = renderWithApp(<SettingsScreen />, { services: servicesWithPiano() });
+    await settle();
+    act(() => {
+      services.profiles.update(profile!.id, p => ({ ...p, settings: { ...p.settings, lights: { ...p.settings.lights, outputId: 'gone' } } }));
+    });
+    expect((getByRole('button', { name: 'Find my channel' }) as HTMLButtonElement).disabled).toBe(true);
+    expect((getByRole('button', { name: /Test lights/ }) as HTMLButtonElement).disabled).toBe(true);
+    expect(getByText(/isn't connected right now/)).toBeTruthy();
+  });
+
+  it('shows a waiting note (not "unavailable") while the MIDI permission prompt is open', async () => {
+    const services = createTestServices();
+    services.midi = new MidiManager({ requestMIDIAccess: () => new Promise<MIDIAccess>(() => undefined) });
+    const nav = navigator as Navigator & { requestMIDIAccess?: unknown };
+    Object.defineProperty(nav, 'requestMIDIAccess', { value: () => new Promise(() => undefined), configurable: true });
+    try {
+      const { getByText, queryByText } = renderWithApp(<SettingsScreen />, { services });
+      await settle();
+      expect(getByText(/Looking for your piano/)).toBeTruthy();
+      expect(queryByText(/isn't available here/)).toBeNull();
+    } finally {
+      delete (nav as { requestMIDIAccess?: unknown }).requestMIDIAccess;
+    }
+  });
+
   it('switch profile goes to the profiles screen', async () => {
     const { getByRole } = renderWithApp(<SettingsScreen />);
     await settle();
     expect(getByRole('button', { name: 'Export backup (JSON)' })).toBeTruthy();
     // Navigation is handled by App; clicking must not throw.
     fireEvent.click(getByRole('button', { name: 'Switch profile' }));
+  });
+
+  it('Export backup includes the recordings, like the profiles screen', async () => {
+    const services = createTestServices();
+    const sam = services.profiles.create('Sam', '🎹');
+    services.profiles.setLastProfileId(sam.id);
+    await services.recordings.save({ id: 'rec-1', profileId: sam.id, songId: 'song-1', createdAt: '2026-11-01T10:00:00.000Z', bpm: 90, notes: [] });
+    const blobs: Blob[] = [];
+    const names: string[] = [];
+    Object.defineProperty(URL, 'createObjectURL', { configurable: true, writable: true, value: (b: Blob) => { blobs.push(b); return 'blob:test'; } });
+    Object.defineProperty(URL, 'revokeObjectURL', { configurable: true, writable: true, value: () => undefined });
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { names.push(this.download); });
+    const { getByRole } = renderWithApp(<SettingsScreen />, { services, withProfile: false });
+    await settle();
+    await act(async () => { fireEvent.click(getByRole('button', { name: 'Export backup (JSON)' })); });
+    await settle();
+    expect(names).toHaveLength(1);
+    expect(names[0]).toMatch(/^piano-tutor-sam-.*\.json$/);
+    const parsed = JSON.parse(await readFileText(blobs[0])) as { profile: { id: string }; recordings?: { id: string }[] };
+    expect(parsed.profile.id).toBe(sam.id);
+    expect(parsed.recordings?.map(r => r.id)).toEqual(['rec-1']);
   });
 });

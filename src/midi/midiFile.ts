@@ -13,7 +13,15 @@ export interface ParsedMidi {
   ticksPerQuarter: number;
   /** First tempo (default 120). */
   bpm: number;
+  /** The song's meter: the time signature covering most of it (default 4/4). */
   timeSignature: [number, number];
+  /** Every time-signature change (beats from the start), when the file has any. */
+  timeSignatures?: { startBeat: number; timeSignature: [number, number] }[];
+  /**
+   * Beats before the first full bar, when the file writes its pickup (anacrusis) as a short time
+   * signature of its own (e.g. 1/4 at the start, then 4/4). Absent otherwise.
+   */
+  pickupBeats?: number;
   /** Key signature if present. */
   keySignature?: { sharpsFlats: number; minor: boolean };
   tracks: { name: string; channel: number | null; notes: NoteEvent[] }[];
@@ -112,7 +120,8 @@ interface RawTrack {
 
 interface ParseState {
   tempoUs?: number;
-  timeSignature?: [number, number];
+  /** Time-signature events of every track, in file order (absolute ticks). */
+  timeSigs: { tick: number; ts: [number, number] }[];
   keySignature?: { sharpsFlats: number; minor: boolean };
 }
 
@@ -179,10 +188,10 @@ function parseTrack(r: Reader, state: ParseState): RawTrack {
         if (type === 0x51 && d.length >= 3 && state.tempoUs === undefined) {
           const us = (d[0] << 16) | (d[1] << 8) | d[2];
           if (us > 0) state.tempoUs = us;
-        } else if (type === 0x58 && d.length >= 2 && state.timeSignature === undefined) {
+        } else if (type === 0x58 && d.length >= 2) {
           const num = d[0];
           const den = 2 ** Math.min(d[1], 6);
-          if (num > 0) state.timeSignature = [num, den];
+          if (num > 0) state.timeSigs.push({ tick, ts: [num, den] });
         } else if (type === 0x59 && d.length >= 2 && state.keySignature === undefined) {
           const sf = d[0] > 127 ? d[0] - 256 : d[0];
           state.keySignature = { sharpsFlats: Math.max(-7, Math.min(7, sf)), minor: d[1] === 1 };
@@ -254,7 +263,9 @@ function sortNotes(notes: NoteEvent[]): NoteEvent[] {
  * Details:
  * - A RIFF/RMID wrapper or leading junk is tolerated (the parser looks for "MThd"); unknown chunks
  *   are skipped; truncated tracks keep the notes read so far.
- * - Only the FIRST tempo / time signature / key signature (across all tracks) is reported.
+ * - Only the FIRST tempo / key signature (across all tracks) is reported. `timeSignature` is the
+ *   meter that covers most of the song; `timeSignatures` lists every change; a short first time
+ *   signature that only covers a pickup (e.g. 1/4, then 4/4) is reported as `pickupBeats`.
  * - `channel` uses human numbering 1–16 (null for tracks without notes). A track chunk containing
  *   notes on several channels (typical of type 0) is split into one entry per channel, named
  *   "<name> (ch N)"; channel-10 notes are dropped, and a chunk with only drum notes is excluded.
@@ -282,7 +293,7 @@ export function parseMidiFile(data: ArrayBuffer | Uint8Array): ParsedMidi {
     throw e;
   }
 
-  const state: ParseState = {};
+  const state: ParseState = { timeSigs: [] };
   const rawTracks: RawTrack[] = [];
   while (r.pos + 8 <= bytes.length) {
     const id = r.str(4);
@@ -326,15 +337,64 @@ export function parseMidiFile(data: ArrayBuffer | Uint8Array): ParsedMidi {
   }
 
   const bpm = Math.round((60_000_000 / tempoUs) * 1000) / 1000;
+  const endTick = rawTracks.reduce((m, t) => t.notes.reduce((mm, n) => Math.max(mm, n.endTick), m), 0);
+  const meter = analyseMeter(state.timeSigs, endTick, tpq);
   const parsed: ParsedMidi = {
     format,
     ticksPerQuarter: tpq,
     bpm,
-    timeSignature: state.timeSignature ?? [4, 4],
+    timeSignature: meter.main,
     tracks,
   };
+  if (meter.changes.length > 0) parsed.timeSignatures = meter.changes;
+  if (meter.pickupBeats !== undefined) parsed.pickupBeats = meter.pickupBeats;
   if (state.keySignature) parsed.keySignature = state.keySignature;
   return parsed;
+}
+
+const sameTs = (a: [number, number], b: [number, number]): boolean => a[0] === b[0] && a[1] === b[1];
+
+/**
+ * The song's main meter (longest-covering time signature up to the last note), the list of changes,
+ * and a pickup written as its own short time signature: the first signature differs from the main
+ * one and lasts less than one main bar before the next change.
+ */
+function analyseMeter(
+  events: { tick: number; ts: [number, number] }[],
+  endTick: number,
+  tpq: number,
+): { main: [number, number]; changes: { startBeat: number; timeSignature: [number, number] }[]; pickupBeats?: number } {
+  // Sorted by tick; at equal ticks the first one written wins (type-1 tracks often repeat them).
+  const sorted = events.map((e, i) => ({ ...e, i })).sort((a, b) => a.tick - b.tick || a.i - b.i);
+  const list: { tick: number; ts: [number, number] }[] = [];
+  for (const e of sorted) {
+    const last = list[list.length - 1];
+    if (last && last.tick === e.tick) continue;
+    if (last && sameTs(last.ts, e.ts)) continue; // repeated, not a change
+    list.push({ tick: e.tick, ts: e.ts });
+  }
+  if (list.length === 0) return { main: [4, 4], changes: [] };
+  const changes = list.map((e) => ({ startBeat: e.tick / tpq, timeSignature: e.ts }));
+  if (list.length === 1) return { main: list[0].ts, changes };
+
+  const end = Math.max(endTick, list[list.length - 1].tick);
+  const cover = new Map<string, { ts: [number, number]; ticks: number; first: number }>();
+  list.forEach((e, i) => {
+    const segEnd = i + 1 < list.length ? list[i + 1].tick : end;
+    const key = `${e.ts[0]}/${e.ts[1]}`;
+    const c = cover.get(key) ?? { ts: e.ts, ticks: 0, first: i };
+    c.ticks += Math.max(0, segEnd - Math.max(e.tick, 0));
+    cover.set(key, c);
+  });
+  const main = [...cover.values()].sort((a, b) => b.ticks - a.ticks || a.first - b.first)[0].ts;
+
+  let pickupBeats: number | undefined;
+  const [first, second] = list;
+  const firstLen = (second.tick - first.tick) / tpq;
+  if (first.tick === 0 && !sameTs(first.ts, main) && firstLen > EPS && firstLen < beatsPerBarFor(main) - EPS) {
+    pickupBeats = firstLen;
+  }
+  return pickupBeats === undefined ? { main, changes } : { main, changes, pickupBeats };
 }
 
 // ─── Writer ─────────────────────────────────────────────────────────────────
@@ -587,10 +647,12 @@ function windowMidis(notes: NoteEvent[], start: number, end: number): Midi[] {
   return out.sort((a, b) => a - b);
 }
 
-function chordIn(notes: NoteEvent[], start: number, end: number, hint: Chord | undefined, key: KeyName): Chord | null {
+function chordIn(
+  notes: NoteEvent[], start: number, end: number, hint: Chord | undefined, key: KeyName, mode: Mode,
+): Chord | null {
   const midis = windowMidis(notes, start, end);
   if (new Set(midis.map(pc)).size < 2) return null;
-  const m = identifyChord(midis, hint, key);
+  const m = identifyChord(midis, hint, key, mode); // the mode spells minor songs right (Bb, not A#)
   return m ? m.chord : null;
 }
 
@@ -621,11 +683,11 @@ export function detectChordChart(
   };
   for (let s = 0; s < totalBeats - EPS; s += win) {
     const e = Math.min(totalBeats, s + win);
-    const whole = chordIn(notes, s, e, prev, opts.key);
+    const whole = chordIn(notes, s, e, prev, opts.key, opts.mode);
     if (halfBars) {
       const mid = s + (e - s) / 2;
-      const h1 = chordIn(notes, s, mid, prev, opts.key);
-      const h2 = chordIn(notes, mid, e, h1 ?? prev, opts.key);
+      const h1 = chordIn(notes, s, mid, prev, opts.key, opts.mode);
+      const h2 = chordIn(notes, mid, e, h1 ?? prev, opts.key, opts.mode);
       if (
         h1 &&
         h2 &&
@@ -657,6 +719,105 @@ export function detectChordChart(
   return { key: opts.key, mode: opts.mode, beatsPerBar: bpb, bpm: opts.bpm, events, totalBeats };
 }
 
+// ─── Pickup (anacrusis) ─────────────────────────────────────────────────────
+
+/** How well a chart sits on the bar grid: chord changes, plus those that fall mid-bar. Lower = better. */
+function gridCost(chart: ChordChart): number {
+  const bpb = chart.beatsPerBar;
+  const offBar = chart.events.filter((ev) => {
+    const r = ev.startBeat % bpb;
+    return r > EPS && bpb - r > EPS;
+  }).length;
+  return chart.events.length + offBar;
+}
+
+function shiftNotes(notes: NoteEvent[], beats: number): NoteEvent[] {
+  if (beats === 0) return notes;
+  return notes.map((n) => ({ ...n, startBeat: Math.round((n.startBeat + beats) * 1e6) / 1e6 }));
+}
+
+/**
+ * Metric accent of offset `o`: how much sounding weight starts on the bar lines of a grid whose
+ * first downbeat is at `o` (notes starting together add up; each note weighs its length, capped at
+ * a bar). Downbeats carry the chords and basses, so the true grid collects the most.
+ */
+function downbeatAccent(notes: NoteEvent[], o: number, bpb: number): number {
+  let total = 0;
+  for (const n of notes) {
+    const r = (((n.startBeat - o) % bpb) + bpb) % bpb;
+    if (r <= ONSET_TOLERANCE || bpb - r <= ONSET_TOLERANCE) total += Math.min(n.beats, bpb);
+  }
+  return total;
+}
+
+/**
+ * Estimate a pickup from the music itself: the first downbeat is the offset (whole beats, or
+ * eighths in x/8 meters) whose bar lines carry clearly the most metric weight (at least 1.5× that
+ * of "no pickup"), and only when the chord chart on that grid is no messier than on the plain one
+ * (chord changes + mid-bar changes). Songs that start on the downbeat — or whose bars are
+ * symmetrical, like two chords per bar — are left alone. Returns 0 for no pickup.
+ */
+export function estimatePickupBeats(
+  notes: NoteEvent[],
+  opts: { key: KeyName; mode: Mode; beatsPerBar: number; bpm: number; windowBeats?: number; beatUnit?: number },
+): number {
+  const bpb = opts.beatsPerBar > 0 ? opts.beatsPerBar : 4;
+  if (notes.length === 0 || bpb <= 1) return 0;
+  const unit = opts.beatUnit && opts.beatUnit > 0 ? opts.beatUnit : 1;
+  const base = downbeatAccent(notes, 0, bpb);
+  let best = 0;
+  let bestAccent = base;
+  for (let o = unit; o < bpb - EPS; o += unit) {
+    const a = downbeatAccent(notes, o, bpb);
+    if (a > bestAccent + EPS) {
+      best = o;
+      bestAccent = a;
+    }
+  }
+  if (best === 0 || bestAccent < base * 1.5 - EPS) return 0;
+  const chartOpts = { key: opts.key, mode: opts.mode, beatsPerBar: bpb, bpm: opts.bpm, windowBeats: opts.windowBeats };
+  const plain = gridCost(detectChordChart(notes, chartOpts));
+  const shifted = gridCost(detectChordChart(shiftNotes(notes, bpb - best), chartOpts));
+  return shifted <= plain ? best : 0;
+}
+
+// ─── Hands from the file's own parts ────────────────────────────────────────
+
+const RIGHT_NAME = /(^|[^a-z])(right|rh|r\.h\.|treble|upper)([^a-z]|$)/i;
+const LEFT_NAME = /(^|[^a-z])(left|lh|l\.h\.|bass|lower)([^a-z]|$)/i;
+/** Two parts whose average pitches are at least this far apart are treated as "upper" and "lower". */
+const PART_SEPARATION = 7;
+
+function handFromName(name: string): Hand | null {
+  const r = RIGHT_NAME.test(name);
+  const l = LEFT_NAME.test(name);
+  return r === l ? null : r ? 'R' : 'L';
+}
+
+/**
+ * When exactly two parts (tracks / channels) are imported and they are a right and a left hand —
+ * named so (Right/Left, RH/LH, Treble/Bass, Upper/Lower) or clearly higher/lower on average — each
+ * part keeps its hand, so a left-hand note above middle C never pushes the melody aside.
+ * Returns null otherwise (then the pitch split is used).
+ */
+export function handsFromParts(parts: { name: string; notes: { midi: Midi }[] }[]): [Hand, Hand] | null {
+  if (parts.length !== 2 || parts.some((p) => p.notes.length === 0)) return null;
+  const [a, b] = parts.map((p) => handFromName(p.name));
+  if (a && b && a !== b) return [a, b];
+  if (a && !b) return [a, a === 'R' ? 'L' : 'R'];
+  if (b && !a) return [b === 'R' ? 'L' : 'R', b];
+  const mean = (p: { notes: { midi: Midi }[] }) => p.notes.reduce((t, n) => t + n.midi, 0) / p.notes.length;
+  const ma = mean(parts[0]);
+  const mb = mean(parts[1]);
+  if (Math.abs(ma - mb) < PART_SEPARATION) return null;
+  return ma > mb ? ['R', 'L'] : ['L', 'R'];
+}
+
+function fmtBeats(b: number): string {
+  const r = Math.round(b * 100) / 100;
+  return `${r}-beat`;
+}
+
 function slugify(s: string): string {
   const slug = s
     .normalize('NFKD')
@@ -680,13 +841,18 @@ function hashBytes(bytes: Uint8Array): string {
 }
 
 /**
- * Turn a MIDI file into a Song: detect key (core/theory detectKey), split hands (split point that
- * best separates bass and treble; default 60), quantise lightly to 1/16, detect chords per window
- * (core/theory identifyChord, merging repeated chords), and store the notes as `reference`.
+ * Turn a MIDI file into a Song: detect key (core/theory detectKey), split hands, quantise lightly
+ * to 1/16, find the first downbeat, detect chords per window (core/theory identifyChord, merging
+ * repeated chords), and store the notes as `reference`.
  * source = 'imported', defaultStyleId = 'reference', id = `import-<slug>-<hash>`.
  *
- * bpm = the file's first tempo (rounded to 0.01); beatsPerBar from the first time signature
- * (quarter beats, 6/8 → 3). Key: duration-weighted detectKey over all notes; a non-C key
+ * Hands: when exactly two parts are imported and they are a right and a left hand (handsFromParts),
+ * each keeps its hand; otherwise the split point that best separates bass and treble (default 60).
+ * bpm = the file's first tempo (rounded to 0.01); beatsPerBar from the song's main time signature
+ * (quarter beats, 6/8 → 3). Pickup: from a short first time signature (parsed.pickupBeats), else
+ * estimated from the harmony (estimatePickupBeats). A pickup is padded into a bar of its own (the
+ * notes move later by `beatsPerBar − pickup`), so the chart's bars, the backing and the count-in all
+ * start on a real downbeat. Key: duration-weighted detectKey over all notes; a non-C key
  * signature that agrees on the scale decides major vs relative minor. `opts.key` / `opts.mode`
  * override. The hash covers the file bytes and the selected tracks. Throws when the selection has
  * no notes.
@@ -697,17 +863,31 @@ export function importSongFromMidi(data: ArrayBuffer | Uint8Array, opts: ImportO
   const indexes =
     opts.tracks ?? parsed.tracks.map((t, i) => (t.notes.length > 0 ? i : -1)).filter((i) => i >= 0);
   const chosen = [...new Set(indexes)].filter((i) => Number.isInteger(i) && i >= 0 && i < parsed.tracks.length);
-  const raw = chosen.flatMap((i) => parsed.tracks[i].notes);
+  const parts = chosen.map((i) => parsed.tracks[i]).filter((t) => t.notes.length > 0);
+  const raw = parts.flatMap((t) => t.notes);
   if (raw.length === 0) throw new Error('No notes found in the selected MIDI tracks');
 
-  const split = chooseSplitPoint(raw);
-  const notes = sortNotes(assignHands(quantiseNotes(raw), split));
+  const partHands = handsFromParts(parts);
+  const split = partHands ? null : chooseSplitPoint(raw);
+  const handed = partHands
+    ? parts.flatMap((t, k) => t.notes.map((n) => ({ ...n, hand: partHands[k] })))
+    : assignHands(raw, split ?? 60);
+  let notes = sortNotes(quantiseNotes(handed));
   const detected = detectSongKey(notes, parsed.keySignature);
   const key = opts.key ?? detected.key;
   const mode = opts.mode ?? detected.mode;
   const beatsPerBar = beatsPerBarFor(parsed.timeSignature);
   const bpm = Math.round(parsed.bpm * 100) / 100;
-  const chart = detectChordChart(notes, { key, mode, beatsPerBar, bpm, windowBeats: opts.chordWindowBeats });
+  const chartOpts = { key, mode, beatsPerBar, bpm, windowBeats: opts.chordWindowBeats };
+  const pickup =
+    parsed.pickupBeats ??
+    estimatePickupBeats(notes, { ...chartOpts, beatUnit: parsed.timeSignature[1] >= 8 ? 0.5 : 1 });
+  if (pickup > EPS && pickup < beatsPerBar - EPS) notes = shiftNotes(notes, beatsPerBar - pickup);
+  const chart = detectChordChart(notes, chartOpts);
+  const handsText = partHands
+    ? `hands from the parts “${parts[partHands.indexOf('R')].name || 'upper'}” (right) and “${parts[partHands.indexOf('L')].name || 'lower'}” (left)`
+    : `hands split at ${noteName(split ?? 60, key, mode)}`;
+  const pickupText = pickup > EPS && pickup < beatsPerBar - EPS ? `, ${fmtBeats(pickup)} pickup before bar 1` : '';
 
   const title = opts.title.trim() || 'Imported song';
   const idHash = hashBytes(new Uint8Array([...bytes, ...chosen.flatMap((i) => [i & 0xff, (i >> 8) & 0xff])]));
@@ -719,7 +899,7 @@ export function importSongFromMidi(data: ArrayBuffer | Uint8Array, opts: ImportO
     defaultStyleId: 'reference',
     reference: notes,
     tags: ['imported'],
-    notes: `Imported from MIDI: ${notes.length} notes, hands split at ${noteName(split, key, mode)}.`,
+    notes: `Imported from MIDI: ${notes.length} notes, ${handsText}${pickupText}.`,
   };
   if (opts.artist?.trim()) song.artist = opts.artist.trim();
   return song;

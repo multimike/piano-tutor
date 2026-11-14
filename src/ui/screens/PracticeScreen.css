@@ -25,6 +25,7 @@
 .pr-status > * { width: 100%; margin: 0; }
 
 .pr-loopline { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; margin: 0; }
+.pr-nothing { color: var(--accent-ink); }
 .pr-numerals {
   font-family: var(--font-display); font-weight: 700; font-size: 1.25rem; letter-spacing: 0.02em; color: var(--ink);
 }

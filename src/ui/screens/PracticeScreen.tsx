@@ -3,12 +3,14 @@
  * and feedback, then a summary that shows real progress.
  */
 import { useMemo, useState } from 'react';
+import { safeBpm } from '../../audio/tempoMap';
 import { allSongs, findSong } from '../../core/curriculum';
 import { arrange, getStyle, hasStyle, playerNotes } from '../../core/patterns';
 import { chordSymbol, chordToRoman } from '../../core/theory';
 import type { Arrangement, GuideFrame, GuideLevel, HandsMode, PracticeMode, Song } from '../../core/types';
 import { reduceReference } from '../../midi/midiFile';
 import { newSongProgress, STAGE_INFO, suggestSwitch } from '../../practice/coach';
+import { hasPlayerNotes } from '../../practice/engine';
 import { useApp, useProfile } from '../AppContext';
 import { ChordStrip } from '../components/ChordStrip';
 import { EmptyState, ProgressBar, StageBadge } from '../components/common';
@@ -86,8 +88,10 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   const [guideOverride, setGuideOverride] = useState<GuideLevel | null>(null);
   const tempo = clampTempo(tempoOverride ?? progress.tempoFactor);
   const guideLevel: GuideLevel = guideOverride ?? progress.guideLevel;
-  const bpm = chart.bpm * tempo;
+  const bpm = safeBpm(chart.bpm * tempo); // the tempo you will hear (audio clamps to 20–400)
   const [struggleDismissed, setStruggleDismissed] = useState(false);
+  /** The coach offers one slow try first; a switch only once that slow try has been taken. */
+  const [slowTried, setSlowTried] = useState(false);
   const [highDismissed, setHighDismissed] = useState(false);
 
   const cfg = (tempoFactor = tempo): SessionConfig => ({
@@ -109,6 +113,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   };
   const slowTry = async () => {
     await session.stop({ silent: true });
+    setSlowTried(true);
     setTempoOverride(SLOW_TRY);
     toast('Saved. Now one slow, easy pass — just enjoy the changes.', 'success');
     start(SLOW_TRY);
@@ -139,6 +144,11 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   const nextChordIdx = chart.events.length ? (chordIdx + 1) % chart.events.length : 0;
   const passPos = step && arrangement.totalBeats > 0 ? step.startBeat / arrangement.totalBeats : 0;
 
+  const playable = useMemo(() => hasPlayerNotes(arrangement, hands), [arrangement, hands]);
+  const nothingToPlay = steps.length > 0 && !playable
+    ? `Nothing for the ${handsLabel(hands)} ${imported ? 'at this level' : 'in this feel'} — try both hands${imported ? ' or a fuller level' : ''}.`
+    : null;
+
   const previewFrame = useMemo<GuideFrame>(() => {
     const first = arrangement.steps.find(s => playerNotes(s, hands).length > 0);
     return first ? { ...EMPTY, next: [...new Set(playerNotes(first, hands).map(n => n.midi))].sort((a, b) => a - b) } : EMPTY;
@@ -148,9 +158,10 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   const frame = result ? (stageUp ? CELEBRATE_FRAME : EMPTY) : busy ? view.frame : previewFrame;
 
   const comfort = useMemo(
-    () => (view.struggle === 'unproductive' ? suggestSwitch(profile, song.id, 'unproductive', allSongs(profile)) : null),
-    [view.struggle, profile, song.id],
+    () => (view.struggle === 'unproductive' && slowTried ? suggestSwitch(profile, song.id, 'unproductive', allSongs(profile)) : null),
+    [view.struggle, slowTried, profile, song.id],
   );
+  const comfortTitle = comfort ? findSong(comfort.songId, profile)?.title ?? 'your comfort song' : null;
   const showStruggle = playing && view.struggle === 'unproductive' && !struggleDismissed;
   const lastPass = view.passAccuracies[view.passAccuracies.length - 1];
   const showHigh = playing && !showStruggle && !highDismissed
@@ -228,7 +239,9 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                 <p className="pr-loopline">
                   <span className="muted small">The loop</span>{' '}
                   <span className="pr-numerals">{numerals.filter(Boolean).join(' – ') || symbols.slice(0, loop.period).join(' – ')}</span>
-                  <span className="muted small"> · your first chord is lit</span>
+                  {nothingToPlay
+                    ? <span className="small pr-nothing" role="status"> · {nothingToPlay}</span>
+                    : <span className="muted small"> · your first chord is lit</span>}
                 </p>
               )}
             </div>
@@ -242,7 +255,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                 <button type="button" className="btn btn-big" onClick={session.stopListening}>Stop listening</button>
               ) : (
                 <>
-                  <button type="button" className="btn btn-primary btn-big" onClick={() => start()} disabled={view.status === 'saving' || steps.length === 0}>
+                  <button type="button" className="btn btn-primary btn-big" onClick={() => start()} disabled={view.status === 'saving' || !playable}>
                     Start
                   </button>
                   <button type="button" className="btn" onClick={() => session.listen(cfg())} disabled={view.status === 'saving'}>
@@ -259,15 +272,20 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
           {showStruggle && (
             <section className="card pr-banner" role="status" aria-label="A suggestion">
               <p>
-                {comfort?.message ?? "This one is putting up a fight — that's normal. Try one slow pass, or take a break and come back to it tomorrow. Your brain keeps working on it in the background."}
+                {!slowTried
+                  ? "This one is putting up a fight — that's normal. Let's try one slow, easy pass. Your brain keeps working on it in the background."
+                  : comfort && comfortTitle
+                    ? `Thanks for giving it a slow try. How about some time with "${comfortTitle}" now? This one will feel easier after a break — your brain keeps working on it.`
+                    : "Thanks for giving it a slow try. It might be a good moment for a break — come back to it tomorrow and it will often feel easier."}
               </p>
               <div className="row">
-                <button type="button" className="btn btn-primary btn-sm" onClick={() => void slowTry()}>One slow try at 60%</button>
-                {comfort && (
-                  <button type="button" className="btn btn-sm" onClick={() => void switchTo(comfort.songId)}>
-                    Switch to {findSong(comfort.songId, profile)?.title ?? 'your comfort song'}
+                {!slowTried ? (
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => void slowTry()}>One slow try at 60%</button>
+                ) : comfort && comfortTitle ? (
+                  <button type="button" className="btn btn-primary btn-sm" onClick={() => void switchTo(comfort.songId)}>
+                    Switch to {comfortTitle}
                   </button>
-                )}
+                ) : null}
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStruggleDismissed(true)}>Keep going</button>
               </div>
             </section>

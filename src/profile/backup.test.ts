@@ -1,0 +1,99 @@
+import { describe, expect, it, vi } from 'vitest';
+import { indexedDB, IDBKeyRange } from 'fake-indexeddb';
+import type { Recording } from '../core/types';
+import { exportProfileBackup, importProfileBackup } from './backup';
+import { RecordingStore } from './recordings';
+import { MemoryStorage, ProfileStore, newId } from './store';
+
+let n = 0;
+const recStore = () => {
+  n += 1;
+  return new RecordingStore(`backup-test-${n}-${Math.random().toString(36).slice(2)}`, indexedDB, IDBKeyRange);
+};
+
+function rec(id: string, profileId: string, createdAt = '2026-11-01T10:00:00.000Z'): Recording {
+  return { id, profileId, songId: 'song-1', createdAt, bpm: 90, notes: [{ midi: 60, velocity: 80, startMs: 0, durMs: 400 }] };
+}
+
+function profileWithRecordings(profiles: ProfileStore) {
+  const p = profiles.create('Ana');
+  const at = new Date(2026, 10, 10, 18).toISOString();
+  const stats = { stepsTotal: 20, stepsHit: 18, wrongNotes: 0, timingErrorsMs: [50], transitions: [], accuracy: 0.9, velocityStdDev: 5, durationMs: 60000 };
+  const base = { songId: 'song-1', styleId: 'pulse', mode: 'wait' as const, handsMode: 'both' as const, tempoFactor: 0.7, guideLevel: 0 as const, startedAt: at, stats };
+  profiles.recordSession(p.id, { ...base, id: newId('s'), recordingId: 'r1' }, []);
+  profiles.recordSession(p.id, { ...base, id: newId('s'), recordingId: 'r2' }, []);
+  return p;
+}
+
+describe('profile backups include recordings (regression: export → delete → import lost them)', () => {
+  it('round-trips profile and recordings through a delete', async () => {
+    const profiles = new ProfileStore(new MemoryStorage());
+    const recordings = recStore();
+    const p = profileWithRecordings(profiles);
+    await recordings.save(rec('r1', p.id, '2026-11-01T10:00:00.000Z'));
+    await recordings.save(rec('r2', p.id, '2026-11-02T10:00:00.000Z'));
+    await recordings.save(rec('other', 'someone-else'));
+
+    const backup = await exportProfileBackup(profiles, recordings, p.id);
+    expect(backup.recordingsIncluded).toBe(true);
+    expect(backup.recordingCount).toBe(2);
+
+    profiles.remove(p.id);
+    await recordings.removeAllForProfile(p.id);
+    expect(await recordings.list(p.id)).toEqual([]);
+
+    const result = await importProfileBackup(profiles, recordings, backup.json);
+    expect(result.profile.id).toBe(p.id);
+    expect(result.recordingsRestored).toBe(2);
+    expect(result.recordingsSkipped).toBe(0);
+    const { first, latest } = await recordings.firstAndLatest(p.id, 'song-1');
+    expect([first?.id, latest?.id]).toEqual(['r1', 'r2']);
+    expect(profiles.get(p.id)?.sessions.map((s) => s.recordingId)).toEqual(['r1', 'r2']);
+  });
+
+  it('on an id clash gives the copy its own recordings and relinks its sessions', async () => {
+    const profiles = new ProfileStore(new MemoryStorage());
+    const recordings = recStore();
+    const p = profileWithRecordings(profiles);
+    await recordings.save(rec('r1', p.id));
+    const { json } = await exportProfileBackup(profiles, recordings, p.id); // r2 was never saved
+
+    const { profile: copy, recordingsRestored } = await importProfileBackup(profiles, recordings, json);
+    expect(copy.id).not.toBe(p.id);
+    expect(recordingsRestored).toBe(1);
+    const copyRecs = await recordings.list(copy.id);
+    expect(copyRecs).toHaveLength(1);
+    expect(copyRecs[0].id).not.toBe('r1');
+    expect(profiles.get(copy.id)?.sessions.map((s) => s.recordingId)).toEqual([copyRecs[0].id, undefined]);
+    // The original is untouched.
+    expect((await recordings.list(p.id)).map((r) => r.id)).toEqual(['r1']);
+    expect(profiles.get(p.id)?.sessions.map((s) => s.recordingId)).toEqual(['r1', 'r2']);
+  });
+
+  it('still exports the profile when recordings cannot be read, and skips bad entries on import', async () => {
+    const profiles = new ProfileStore(new MemoryStorage());
+    const recordings = recStore();
+    const p = profiles.create('Bo');
+    vi.spyOn(recordings, 'list').mockRejectedValueOnce(new Error('IndexedDB is busy'));
+    const backup = await exportProfileBackup(profiles, recordings, p.id);
+    expect(backup.recordingsIncluded).toBe(false);
+    expect(JSON.parse(backup.json)).toMatchObject({ app: 'piano-tutor', profile: { id: p.id } });
+
+    const envelope = JSON.parse(backup.json) as Record<string, unknown>;
+    envelope.recordings = [rec('ok', 'whoever'), { id: 'bad' }, rec('', 'x')];
+    profiles.remove(p.id);
+    const result = await importProfileBackup(profiles, recordings, JSON.stringify(envelope));
+    expect(result.recordingsRestored).toBe(1);
+    expect(result.recordingsSkipped).toBe(2);
+    expect((await recordings.list(p.id)).map((r) => r.id)).toEqual(['ok']);
+  });
+
+  it('imports older files without recordings and keeps the friendly errors', async () => {
+    const profiles = new ProfileStore(new MemoryStorage());
+    const recordings = recStore();
+    const old = JSON.stringify({ app: 'piano-tutor', version: 1, profile: { id: 'old', name: 'Old' } });
+    expect((await importProfileBackup(profiles, recordings, old)).recordingsRestored).toBe(0);
+    await expect(importProfileBackup(profiles, recordings, 'nope')).rejects.toThrow(/not valid JSON/);
+    await expect(exportProfileBackup(profiles, recordings, 'missing')).rejects.toThrow(/not found/);
+  });
+});

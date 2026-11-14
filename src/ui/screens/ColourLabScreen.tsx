@@ -7,7 +7,7 @@
  * of what is played. Below: an ear-training mini game and the two principles.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { applyColour, COLOUR_TECHNIQUES, getTechnique } from '../../core/colour';
+import { applyColour, COLOUR_TECHNIQUES, getTechnique, techniqueForKey } from '../../core/colour';
 import { findSong } from '../../core/curriculum';
 import { arrange, getStyle, hasStyle } from '../../core/patterns';
 import { chordAtBeat, chordSymbol } from '../../core/theory';
@@ -80,7 +80,11 @@ function ColourLab({ song, onBack }: { song: Song; onBack: () => void }): JSX.El
 
   // ── Technique & feel ──
   const [techniqueId, setTechniqueId] = useState(() => pickDefaultTechnique(song, tried));
-  const technique = getTechnique(techniqueId);
+  // Descriptions and tips are worded for the song's key ("On D♭ just add E♭" in Db).
+  const songKey = song.chart.key;
+  const songMode = song.chart.mode;
+  const techniques = useMemo(() => COLOUR_TECHNIQUES.map(t => techniqueForKey(t, songKey, songMode)), [songKey, songMode]);
+  const technique = useMemo(() => techniqueForKey(getTechnique(techniqueId), songKey, songMode), [techniqueId, songKey, songMode]);
   const songStyle = hasStyle(song.defaultStyleId) ? song.defaultStyleId : null;
   const [feel, setFeel] = useState<Feel>('whole');
   const styleId = feel === 'song' && songStyle ? songStyle : 'whole';
@@ -277,7 +281,7 @@ function ColourLab({ song, onBack }: { song: Song; onBack: () => void }): JSX.El
       </header>
 
       <div className="cl-layout">
-        <TechniquePalette techniques={COLOUR_TECHNIQUES} selectedId={techniqueId} tried={tried} onSelect={selectTechnique} />
+        <TechniquePalette techniques={techniques} selectedId={techniqueId} tried={tried} onSelect={selectTechnique} />
 
         <div className="cl-main">
           <section className="card cl-compare" aria-labelledby="cl-compare-title">

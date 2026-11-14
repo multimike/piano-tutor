@@ -70,7 +70,12 @@ export function ConnectStep({ headingId, onNext }: StepProps): JSX.Element {
         )}
       </div>
 
-      {!midiStatus.supported ? (
+      {midiStatus.pending ? (
+        <p className="ob-note">
+          <strong>One moment…</strong> If your browser asks whether this site may use MIDI devices, choose Allow
+          so we can hear your piano.
+        </p>
+      ) : !midiStatus.supported ? (
         <div className="ob-note ob-note-warn">
           <strong>USB pianos need Chrome or Edge.</strong> This browser can't talk to MIDI devices. Open Piano Tutor in
           Chrome or Edge to use your piano — or use your computer keyboard right now.
@@ -135,17 +140,60 @@ const SIZES = [
   { keys: 88, lowest: 21, highest: 108 },
 ];
 
-export function KeyboardStep({ headingId, onNext, onBack }: StepProps): JSX.Element {
-  const { updateProfile, navigate } = useApp();
+export type LitAnswer = 'yes' | 'no' | '';
+
+export function KeyboardStep({ headingId, onNext, onBack, lit: litProp, onLitChange }: StepProps & {
+  /** The lit-keys answer, kept by the onboarding screen so Back/Next doesn't forget it. */
+  lit?: LitAnswer;
+  onLitChange?: (answer: LitAnswer) => void;
+}): JSX.Element {
+  const { updateProfile, midiStatus } = useApp();
   const profile = useProfile();
-  const [lit, setLit] = useState<'yes' | 'no' | ''>('');
-  const { keyboardLowest, keyboardHighest } = profile.settings;
+  const { keyboardLowest, keyboardHighest, lights } = profile.settings;
+  const [litLocal, setLitLocal] = useState<LitAnswer>(() => (lights.enabled || lights.outputId ? 'yes' : ''));
+  const lit = litProp ?? litLocal;
+  const setLit = (a: LitAnswer) => { setLitLocal(a); onLitChange?.(a); };
   const size = SIZES.find(s => s.lowest === keyboardLowest && s.highest === keyboardHighest)?.keys ?? 0;
 
   const chooseSize = (keys: number) => {
     const s = SIZES.find(x => x.keys === keys);
     if (!s) return;
-    updateProfile(p => ({ ...p, settings: { ...p.settings, keyboardLowest: s.lowest, keyboardHighest: s.highest } }));
+    updateProfile(p => {
+      const l = p.settings.lights;
+      // Lit keys aren't set up yet: their range is simply the keyboard's (Settings can change it later).
+      const follow = !l.enabled || (l.lowest === p.settings.keyboardLowest && l.highest === p.settings.keyboardHighest);
+      return {
+        ...p,
+        settings: {
+          ...p.settings,
+          keyboardLowest: s.lowest,
+          keyboardHighest: s.highest,
+          lights: follow ? { ...l, lowest: s.lowest, highest: s.highest } : l,
+        },
+      };
+    });
+  };
+
+  /** Pick the output the lit keys will use, so Settings → Lit keys is ready to go (lights stay off for now). */
+  const likelyOutput = (): string | undefined => {
+    const outs = midiStatus.outputs;
+    const chosen = profile.settings.midiOutputId;
+    if (chosen && outs.some(o => o.id === chosen)) return chosen;
+    return outs.length === 1 ? outs[0].id : undefined;
+  };
+
+  const answerLit = (answer: LitAnswer) => {
+    setLit(answer);
+    if (answer === '') return;
+    updateProfile(p => {
+      const l = p.settings.lights;
+      if (answer === 'yes') {
+        const out = l.outputId ?? likelyOutput();
+        return out === l.outputId ? p : { ...p, settings: { ...p.settings, lights: { ...l, outputId: out } } };
+      }
+      // "No": lit keys stay off (forget an output picked by an earlier "yes").
+      return l.outputId === undefined && !l.enabled ? p : { ...p, settings: { ...p.settings, lights: { ...l, enabled: false, outputId: undefined } } };
+    });
   };
 
   return (
@@ -168,16 +216,14 @@ export function KeyboardStep({ headingId, onNext, onBack }: StepProps): JSX.Elem
         <Segmented
           ariaLabel="Lit keys"
           value={lit}
-          onChange={setLit}
+          onChange={answerLit}
           options={[{ value: 'yes', label: 'Yes, it lights up' }, { value: 'no', label: 'No' }]}
         />
         <div aria-live="polite" className="ob-q-answer">
           {lit === 'yes' && (
             <p className="small">
-              Lovely — they make great guides. We'll start with the guide on screen so you can play straight away.{' '}
-              <button type="button" className="ob-link" onClick={() => navigate({ name: 'settings' })}>
-                Set it up in Settings later
-              </button>
+              Lovely — they make great guides. We'll start with the guide on screen so you can play straight away.
+              After your first loop, Settings → Lit keys can find the right channel for your keyboard in a minute.
             </p>
           )}
           {lit === 'no' && <p className="small">No problem — the keyboard on screen will show you where to play.</p>}

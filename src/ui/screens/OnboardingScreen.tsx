@@ -4,7 +4,7 @@
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { useApp, useProfile } from '../AppContext';
-import { ConnectStep, KeyboardStep, PlayStep } from './onboarding/steps';
+import { ConnectStep, KeyboardStep, PlayStep, type LitAnswer } from './onboarding/steps';
 import './OnboardingScreen.css';
 
 const STEPS = ['Connect', 'Keyboard', 'Play'] as const;
@@ -14,6 +14,7 @@ export function OnboardingScreen(): JSX.Element {
   const profile = useProfile();
   const headingId = useId();
   const [step, setStep] = useState(0);
+  const [lit, setLit] = useState<LitAnswer>(() => (profile.settings.lights.enabled || profile.settings.lights.outputId ? 'yes' : ''));
   const firstRender = useRef(true);
 
   // Move focus to the new step's heading so screen-reader and keyboard users land in the right place.
@@ -61,7 +62,7 @@ export function OnboardingScreen(): JSX.Element {
 
       <div className="card ob-card">
         {step === 0 && <ConnectStep headingId={headingId} onNext={next} />}
-        {step === 1 && <KeyboardStep headingId={headingId} onNext={next} onBack={prev} />}
+        {step === 1 && <KeyboardStep headingId={headingId} onNext={next} onBack={prev} lit={lit} onLitChange={setLit} />}
         {step === 2 && <PlayStep headingId={headingId} onBack={prev} />}
       </div>
     </section>

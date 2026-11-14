@@ -121,16 +121,20 @@ describe('arrange: the Db Gb Ab Bbm loop', () => {
           expect(n.midi).toBeLessThanOrEqual(79);
         } else expect(n.midi).toBeGreaterThanOrEqual(33);
       }
-      // Steps ordered, chord change exactly on bar starts (one chord per bar).
+      // Steps ordered, chord change exactly on bar starts (one chord per bar) — except the ballad
+      // push, which changes chord an eighth early (on the "and" of 4, the seam pushing into chord 0).
       const bpb = a.chart.beatsPerBar;
+      const push = id === 'ballad-push' ? 0.5 : 0;
       a.steps.forEach((s, i) => {
         expect(s.index).toBe(i);
         if (i > 0) expect(s.startBeat).toBeGreaterThan(a.steps[i - 1].startBeat);
-        const onBar = Math.abs(s.startBeat / bpb - Math.round(s.startBeat / bpb)) < 1e-9;
-        expect(s.isChordChange).toBe(onBar);
-        expect(s.chordIndex).toBe(Math.floor(s.startBeat / bpb + 1e-9));
+        const at = s.startBeat + push;
+        const onBar = Math.abs(at / bpb - Math.round(at / bpb)) < 1e-9;
+        expect(s.isChordChange).toBe(onBar || s.startBeat === 0);
+        const bar = Math.floor(at / bpb + 1e-9);
+        expect(s.chordIndex).toBe(s.startBeat === 0 ? 0 : bar % 4);
       });
-      expect(a.steps.filter((s) => s.isChordChange)).toHaveLength(4);
+      expect(a.steps.filter((s) => s.isChordChange)).toHaveLength(push ? 5 : 4);
     }
   });
 
@@ -165,9 +169,9 @@ describe('arrange: the Db Gb Ab Bbm loop', () => {
     expect(a.steps.map((s) => names(byHand(s.notes, 'L')))).toEqual([
       ['Db2', 'Db3'], ['Gb2', 'Gb3'], ['Ab2', 'Ab3'], ['Bb2', 'Bb3'],
     ]);
-    // RH: Db / Gb / Ab / Bbm triads, voice-led, above the LH octave.
+    // RH: Db / Gb / Ab / Bbm triads, voice-led as a loop (Bbm leads smoothly back to Db), above the LH octave.
     expect(a.steps.map((s) => names(byHand(s.notes, 'R')))).toEqual([
-      ['Ab3', 'Db4', 'F4'], ['Bb3', 'Db4', 'Gb4'], ['C4', 'Eb4', 'Ab4'], ['Db4', 'F4', 'Bb4'],
+      ['Db4', 'F4', 'Ab4'], ['Db4', 'Gb4', 'Bb4'], ['C4', 'Eb4', 'Ab4'], ['Db4', 'F4', 'Bb4'],
     ]);
     // Whole notes ring for the bar (a held common tone is re-struck, so it ends just before).
     for (const n of a.notes) expect(n.beats).toBeGreaterThan(3.9);
@@ -227,7 +231,7 @@ describe('arrange: the Db Gb Ab Bbm loop', () => {
     const bar1 = a.notes.filter((n) => n.startBeat < 4);
     expect(bar1.map((n) => n.startBeat)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]);
     expect(bar1.map((n) => n.hand).join('')).toBe('LLLRRRRR');
-    expect(names(bar1)).toEqual(['Db2', 'Ab2', 'Db3', 'Ab3', 'Db4', 'F4', 'Db4', 'Ab3']);
+    expect(names(bar1)).toEqual(['Db2', 'Ab2', 'Db3', 'Db4', 'F4', 'Ab4', 'F4', 'Db4']);
   });
 
   it("'reggae': short accented RH chords on 2 and 4, LH root on 1 and 3", () => {
@@ -397,7 +401,8 @@ describe('arrange: timing edge cases', () => {
       expect(a.chart.beatsPerBar).toBe(3);
       expect(a.totalBeats).toBe(12);
       for (const n of a.notes) expect(n.startBeat).toBeLessThan(12);
-      expect(a.steps.filter((s) => s.isChordChange).map((s) => s.startBeat)).toEqual([0, 3, 6, 9]);
+      const changes = id === 'ballad-push' ? [0, 2.5, 5.5, 8.5, 11.5] : [0, 3, 6, 9];
+      expect(a.steps.filter((s) => s.isChordChange).map((s) => s.startBeat)).toEqual(changes);
       assertNoSameNoteOverlap(a.notes);
     }
   });
@@ -540,5 +545,91 @@ describe('playerNotes / accompanimentNotes', () => {
     for (const h of ['both', 'left', 'right'] as const) {
       expect(playerNotes(step, h).length + accompanimentNotes(step, h).length).toBe(3);
     }
+  });
+});
+
+describe('arrange: regressions (music review)', () => {
+  it('default arrangements stay on a 61-key keyboard (lowest LH note ≥ C2 = 36)', async () => {
+    const { LEARNING_PATH, BUILTIN_SONGS, songForPathStep } = await import('./curriculum');
+    const songs = [...LEARNING_PATH.map(songForPathStep), ...BUILTIN_SONGS];
+    for (const song of songs) {
+      for (const id of REQUIRED) {
+        const a = arrange(song.chart, id);
+        for (const n of a.notes) {
+          expect(n.midi).toBeGreaterThanOrEqual(36);
+          if (n.hand === 'R') expect(n.midi).toBeLessThanOrEqual(79);
+        }
+      }
+    }
+  });
+
+  it('a repeated loop uses the same voicings on every pass (RH shape and LH octave)', () => {
+    const chart = chartFromSymbols(['C', 'F', 'G', 'Am'], { key: 'C', repeats: 4 });
+    for (const id of ['whole', 'pulse', 'ballad-push', 'arpeggio']) {
+      const a = arrange(chart, id);
+      const pass = (k: number): string[] =>
+        a.notes.filter((n) => n.startBeat >= k * 16 && n.startBeat < (k + 1) * 16)
+          .map((n) => `${n.hand}${n.midi}@${(n.startBeat - k * 16).toFixed(2)}`)
+          .sort();
+      // Pass 1 has no push into its first beat (the song starts there); compare passes 2–4 to each
+      // other and their chord shapes to pass 1.
+      expect(pass(2)).toEqual(pass(1));
+      expect(pass(3)).toEqual(pass(1));
+      const shapes = (k: number): string[] =>
+        a.steps.filter((s) => s.startBeat >= k * 16 && s.startBeat < (k + 1) * 16 && s.isChordChange)
+          .map((s) => s.notes.map((n) => n.midi).join(','));
+      if (id === 'whole') expect(shapes(0)).toEqual(shapes(1));
+    }
+  });
+
+  it("'ballad-push' anticipates the next chord on the 'and' of 4 and ties it over the bar line", () => {
+    const a = arrange(chartFromSymbols(['C', 'G', 'Am', 'F'], { key: 'C' }), 'ballad-push');
+    const rhAt = (beat: number): NoteEvent[] => byHand(a.notes, 'R').filter((n) => Math.abs(n.startBeat - beat) < 1e-9);
+    // C → G: the push at 3.5 is already G (B D G), held through beat 1 of the G bar (no re-strike at 4).
+    expect(rhAt(3.5).map((n) => pc(n.midi)).sort((x, y) => x - y)).toEqual([2, 7, 11]);
+    expect(rhAt(4)).toEqual([]);
+    for (const n of rhAt(3.5)) expect(n.beats).toBeGreaterThan(1.2);
+    // The push step is the chord change to G.
+    const step = a.steps.find((s) => Math.abs(s.startBeat - 3.5) < 1e-9);
+    expect(step?.chordIndex).toBe(1);
+    expect(step?.isChordChange).toBe(true);
+    expect(a.steps.find((s) => s.startBeat === 4)?.isChordChange).toBe(false);
+    // The first beat of the chart still has its RH strike.
+    expect(rhAt(0).length).toBe(3);
+    // A chord that lasts two bars re-strikes itself on the inner push and anticipates only at the change.
+    const long = arrange(chartFromSymbols(['C', 'G'], { key: 'C', barsPerChord: 2 }), 'ballad-push');
+    const inner = byHand(long.notes, 'R').filter((n) => n.startBeat === 3.5).map((n) => pc(n.midi)).sort((x, y) => x - y);
+    expect(inner).toEqual([0, 4, 7]);
+    const change = byHand(long.notes, 'R').filter((n) => n.startBeat === 7.5).map((n) => pc(n.midi)).sort((x, y) => x - y);
+    expect(change).toEqual([2, 7, 11]);
+  });
+
+  it("pedal point: the LH 'fifth' stays on the pedal instead of following the chord's fifth", () => {
+    const chart = chartFromSymbols(['C', 'G/C', 'Am/C', 'F/C'], { key: 'C' });
+    for (const id of ['ballad-push', 'swing', 'bossa', 'arpeggio']) {
+      const lh = byHand(arrange(chart, id).notes, 'L');
+      // Every LH note is a C or (over C and G/C) the G a fifth above the pedal — never D under G/C
+      // or E under Am/C.
+      for (const n of lh) {
+        const ev = Math.floor(n.startBeat / 4);
+        expect(ev <= 1 ? [0, 7] : [0]).toContain(pc(n.midi));
+      }
+    }
+    // Inversions keep the bass line: C/E plays E then E an octave up (not G).
+    const inv = byHand(arrange(chartFromSymbols(['C/E'], { key: 'C' }), 'swing').notes, 'L');
+    expect(inv.map((n) => pc(n.midi))).toEqual([4, 4]);
+  });
+
+  it('simplify keeps the root and the third, so major and minor stay distinct', () => {
+    const chart = chartFromSymbols(['C', 'G', 'Am', 'F', 'Dm', 'E'], { key: 'C' });
+    const a = arrange(chart, 'whole', { simplify: true });
+    const chords = ['C', 'G', 'Am', 'F', 'Dm', 'E'].map(parseChordSymbol);
+    a.steps.forEach((s, i) => {
+      const rh = byHand(s.notes, 'R').map((n) => pc(n.midi)).sort((x, y) => x - y);
+      const c = chords[i];
+      const third = (c.root + (c.quality === 'min' ? 3 : 4)) % 12;
+      expect(rh).toHaveLength(2);
+      expect(rh).toEqual([c.root, third].sort((x, y) => x - y));
+    });
   });
 });

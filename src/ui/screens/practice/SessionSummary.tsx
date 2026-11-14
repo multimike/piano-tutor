@@ -3,10 +3,12 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPathStep, nextPathStep, allSongs } from '../../../core/curriculum';
 import type { PathStep, Recording, Song } from '../../../core/types';
 import { GUIDE_LEVELS } from '../../../lights/guide';
-import { assessStruggle, encouragement, median, overnightEffect, STAGE_INFO, suggestSwitch, transitionReport } from '../../../practice/coach';
+import {
+  assessStruggle, encouragement, isMeaningfulSession, median, overnightEffect, STAGE_INFO, suggestSwitch, transitionReport,
+} from '../../../practice/coach';
 import { useApp, useProfile } from '../../AppContext';
 import { StageBadge, StatTile } from '../../components/common';
-import { gapText, pct, transitionAdvice } from './helpers';
+import { formatMs, gapText, isPathSong, pct, transitionAdvice } from './helpers';
 import type { SessionResult } from './usePracticeSession';
 
 export interface SummaryProps {
@@ -28,7 +30,7 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
 
   const message = useMemo(() => encouragement(stats, progressAfter), [stats, progressAfter]);
   const report = useMemo(() => transitionReport(stats), [stats]);
-  const overnight = useMemo(() => overnightEffect(progressAfter), [progressAfter]);
+  const overnight = useMemo(() => overnightEffect(progressAfter, new Date(summary.startedAt)), [progressAfter, summary.startedAt]);
   const timing = median(stats.timingErrorsMs.map(Math.abs));
 
   // Previous session of this song (for a gentle trend on accuracy).
@@ -50,8 +52,13 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
 
   // Learning-path step completion.
   const [nextStep, setNextStep] = useState<PathStep | null>(null);
-  const pathStepId = songId.startsWith('path-') ? songId.slice('path-'.length) : null;
-  const pathPassed = pathStepId !== null && getPathStep(pathStepId) !== undefined && stats.accuracy >= PATH_PASS - 1e-9 && stats.stepsTotal > 0;
+  // Only a meaningful session (about one full pass of the loop) can finish a step or offer to keep a song.
+  const meaningful = isMeaningfulSession(stats);
+  const isPath = isPathSong(songId);
+  const pathStepId = isPath ? songId.slice('path-'.length) : null;
+  const isPathStep = pathStepId !== null && getPathStep(pathStepId) !== undefined;
+  const pathPassed = isPathStep && meaningful && stats.accuracy >= PATH_PASS - 1e-9 && stats.stepsTotal > 0;
+  const pathTooShort = isPathStep && !meaningful && !profile.pathCompleted.includes(pathStepId);
   useEffect(() => {
     if (!pathPassed || !pathStepId) return;
     try {
@@ -93,6 +100,9 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
 
   const isActive = profile.activeSongIds.includes(songId);
   const inRepertoire = profile.repertoire.some(r => r.songId === songId);
+  // Path exercises live on the learning path: they never take an active-song slot or join the repertoire.
+  const offerActive = !isPath && meaningful && !isActive && !inRepertoire && progressAfter.stage !== 'done';
+  const offerRepertoire = !isPath && progressAfter.stage === 'done' && !inRepertoire;
 
   const addActive = () => {
     try {
@@ -107,7 +117,8 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
     toast(`"${song.title}" is in your repertoire. Yours to keep! 🎉`, 'success');
   };
 
-  const tempoBefore = summary.tempoFactor;
+  // Compare with the saved tempo before this session, not the tempo of this try (a slow try is not a step back).
+  const tempoBefore = progressBefore.tempoFactor;
   const tempoNext = progressAfter.tempoFactor;
   const guideNow = GUIDE_LEVELS.find(g => g.level === summary.guideLevel);
   const guideNext = GUIDE_LEVELS.find(g => g.level === progressAfter.guideLevel);
@@ -130,7 +141,7 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
         <div className="pr-tiles">
           <StatTile value={stats.stepsTotal ? pct(stats.accuracy) : '—'} label="chords landed" trend={accTrend} hint={previous ? `Last time: ${pct(previous.stats.accuracy)}` : undefined} />
           <StatTile
-            value={stats.timingErrorsMs.length ? `${Math.round(timing)} ms` : '—'}
+            value={stats.timingErrorsMs.length ? formatMs(timing) : '—'}
             label={mode === 'wait' ? 'typical pause before a chord' : 'typical distance from the beat'}
             hint="Smaller is steadier"
           />
@@ -139,7 +150,7 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
         </div>
       </section>
 
-      {(pathPassed || (!isActive && !inRepertoire) || (progressAfter.stage === 'done' && !inRepertoire)) && (
+      {(pathPassed || pathTooShort || offerActive || offerRepertoire) && (
         <section className="card pr-next" aria-label="What's next">
           {pathPassed && (
             <div className="row-between">
@@ -151,13 +162,16 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
               )}
             </div>
           )}
-          {progressAfter.stage === 'done' && !inRepertoire && (
+          {pathTooShort && (
+            <p className="pr-next-text">Play the loop all the way through to finish this step.</p>
+          )}
+          {offerRepertoire && (
             <div className="row-between">
               <p className="pr-next-text">You can play this one for real now.</p>
               <button type="button" className="btn btn-primary" onClick={toRepertoire}>Move to repertoire</button>
             </div>
           )}
-          {!isActive && !inRepertoire && progressAfter.stage !== 'done' && (
+          {offerActive && (
             <div className="row-between">
               <p className="pr-next-text small muted">Keep this song close at hand?</p>
               <button type="button" className="btn btn-sm" onClick={addActive}>Add to my active songs</button>

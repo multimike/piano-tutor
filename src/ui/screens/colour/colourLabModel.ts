@@ -3,7 +3,7 @@
  * tones, live naming of what the learner plays, and the ear-training order.
  */
 import { colourMap, describePlayed } from '../../../core/colour';
-import { chordAtBeat, chordPitchClasses, chordSymbol, chordsEqualIgnoringBass, identifyChord, pc, pcName } from '../../../core/theory';
+import { chordAtBeat, chordPitchClasses, chordSymbol, chordToneName, chordsEqualIgnoringBass, identifyChord, pc } from '../../../core/theory';
 import type { Arrangement, Chord, ChordChart, ColourTechniqueInfo, KeyName, Midi, Mode, NoteEvent, PitchClass } from '../../../core/types';
 
 const mod12 = (n: number): number => ((n % 12) + 12) % 12;
@@ -158,10 +158,10 @@ export function colourFrameParts(
  * True when the held notes are this chord: identifyChord agrees on root + quality and every chord
  * tone is present (the 5th may be left out of 4-note chords, as pianists do).
  */
-export function playsChord(held: Midi[], chord: Chord, key: KeyName): boolean {
+export function playsChord(held: Midi[], chord: Chord, key: KeyName, mode: Mode = 'major'): boolean {
   const pcs = new Set(held.map(pc));
   if (pcs.size < 3) return false;
-  const match = identifyChord(held, chord, key);
+  const match = identifyChord(held, chord, key, mode);
   if (!match || !chordsEqualIgnoringBass(match.chord, chord)) return false;
   const tones = chordPitchClasses({ root: chord.root, quality: chord.quality });
   const fifth = mod12(chord.root + 7);
@@ -198,13 +198,13 @@ export function liveFeedback(ctx: LiveContext): LiveFeedback | null {
   const colouredSym = chordSymbol(coloured, key, mode);
   const plainSym = chordSymbol(plain, key, mode);
   const changed = !chordsEqualIgnoringBass(plain, coloured);
-  const match = identifyChord(held, coloured, key);
+  const match = identifyChord(held, coloured, key, mode);
   const symbol = match && new Set(held.map(pc)).size >= 3 ? match.symbol : '';
 
   // 1. Exactly the coloured chord.
-  if (playsChord(held, coloured, key)) {
-    const vsPlain = changed ? describePlayed(plain, held, key, previous) : null;
-    const own = describePlayed(coloured, held, key, previous);
+  if (playsChord(held, coloured, key, mode)) {
+    const vsPlain = changed ? describePlayed(plain, held, key, previous, mode) : null;
+    const own = describePlayed(coloured, held, key, previous, mode);
     const tried: string[] = [];
     if (changed) tried.push(techniqueId);
     if (own?.techniqueId) tried.push(own.techniqueId);
@@ -217,17 +217,17 @@ export function liveFeedback(ctx: LiveContext): LiveFeedback | null {
   }
 
   // 2. A colour of the learner's own that still fits this spot.
-  const own = describePlayed(coloured, held, key, previous) ?? (changed ? describePlayed(plain, held, key, previous) : null);
+  const own = describePlayed(coloured, held, key, previous, mode) ?? (changed ? describePlayed(plain, held, key, previous, mode) : null);
   if (own) {
     return { symbol, message: own.message, tone: 'colour', tried: own.techniqueId ? [own.techniqueId] : [] };
   }
 
   // 3. The plain chord where a coloured one is waiting.
-  if (changed && playsChord(held, plain, key)) {
+  if (changed && playsChord(held, plain, key, mode)) {
     const pcs = new Set(held.map(pc));
     const missing = chordPitchClasses({ root: coloured.root, quality: coloured.quality })
       .filter(t => !pcs.has(t))
-      .map(t => pcName(t, key, mode));
+      .map(t => chordToneName(coloured, t, key, mode));
     const add = missing.length ? `Add ${missing.join(' and ')} for ${colouredSym}.` : `Try ${colouredSym} here.`;
     return { symbol: plainSym, message: `${plainSym} — the plain version. ${add}`, tone: 'hint', tried: [] };
   }

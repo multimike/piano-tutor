@@ -2,6 +2,7 @@
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LEARNING_PATH } from '../../core/curriculum';
+import { MidiManager } from '../../midi/midiIO';
 import { useApp } from '../AppContext';
 import { createTestServices, pressKey, renderWithApp, settle } from '../testUtils';
 import { OnboardingScreen } from './OnboardingScreen';
@@ -65,9 +66,17 @@ describe('ProfilesScreen + OnboardingScreen', () => {
     expect(screen.getByRole('button', { name: '88 keys' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: '61 keys' }));
     expect(services.profiles.get(created.id)?.settings).toMatchObject({ keyboardLowest: 36, keyboardHighest: 96 });
+    expect(services.profiles.get(created.id)?.settings.lights).toMatchObject({ lowest: 36, highest: 96 });
     fireEvent.click(screen.getByRole('button', { name: 'Yes, it lights up' }));
-    expect(screen.getByRole('button', { name: 'Set it up in Settings later' })).toBeTruthy();
+    // The answer doesn't pull the learner out of the "first loop in a minute" flow…
+    expect(screen.queryByRole('button', { name: /Settings/ })).toBeNull();
+    expect(screen.getByText(/Settings → Lit keys can find the right channel/)).toBeTruthy();
+    expect(currentScreen().name).toBe('onboarding');
     expect(services.profiles.get(created.id)?.settings.lights.enabled).toBe(false);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    // …and it is still there after going back a step.
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Yes, it lights up' }).getAttribute('aria-pressed')).toBe('true');
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
 
     // Step 3: play.
@@ -76,6 +85,41 @@ describe('ProfilesScreen + OnboardingScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: /Play my first chord loop/ }));
     expect(resume).toHaveBeenCalled();
     expect(currentScreen()).toEqual({ name: 'practice', songId: `path-${LEARNING_PATH[0].id}` });
+  });
+
+  it('a lit-keys "yes" picks the piano as the lights output (lights stay off until set up)', async () => {
+    const services = createTestServices();
+    const output = { id: 'out-1', name: 'Test Piano', manufacturer: 'Acme', type: 'output', state: 'connected', send: () => undefined };
+    const access = { sysexEnabled: false, inputs: new Map(), outputs: new Map([[output.id, output]]), onstatechange: null };
+    services.midi = new MidiManager({ requestMIDIAccess: () => Promise.resolve(access as unknown as MIDIAccess) });
+    renderWithApp(<Harness />, { withProfile: false, services });
+    await settle();
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Ana' } });
+    fireEvent.click(screen.getByRole('button', { name: 'Create & start' }));
+    const [created] = services.profiles.list();
+    fireEvent.click(screen.getByRole('button', { name: /^Next/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, it lights up' }));
+    expect(services.profiles.get(created.id)?.settings.lights).toMatchObject({ enabled: false, outputId: 'out-1' });
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    expect(services.profiles.get(created.id)?.settings.lights.outputId).toBeUndefined();
+  });
+
+  it('does not call the browser unsupported while the MIDI permission prompt is open', async () => {
+    const services = createTestServices();
+    services.midi = new MidiManager({ requestMIDIAccess: () => new Promise<MIDIAccess>(() => undefined) });
+    const nav = navigator as Navigator & { requestMIDIAccess?: unknown };
+    const had = Object.prototype.hasOwnProperty.call(nav, 'requestMIDIAccess');
+    Object.defineProperty(nav, 'requestMIDIAccess', { value: () => new Promise(() => undefined), configurable: true });
+    try {
+      renderWithApp(<Harness />, { withProfile: false, services });
+      await settle();
+      fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Lee' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Create & start' }));
+      expect(screen.queryByText(/USB pianos need Chrome or Edge/)).toBeNull();
+      expect(screen.getByText(/choose Allow/)).toBeTruthy();
+    } finally {
+      if (!had) delete (nav as { requestMIDIAccess?: unknown }).requestMIDIAccess;
+    }
   });
 
   it('skip setup goes home', async () => {
@@ -115,7 +159,7 @@ describe('ProfilesScreen + OnboardingScreen', () => {
     vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) { downloads.push(this.download); });
     fireEvent.click(screen.getByRole('button', { name: 'More for Lee Ann' }));
     fireEvent.click(screen.getByRole('menuitem', { name: 'Export backup' }));
-    expect(downloads).toEqual(['piano-tutor-lee-ann.json']);
+    await waitFor(() => expect(downloads).toEqual(['piano-tutor-lee-ann.json'])); // export reads recordings first
     expect(created).toHaveLength(1);
     const exported = await readFileText(created[0]);
     expect(JSON.parse(exported).profile.name).toBe('Lee Ann');
