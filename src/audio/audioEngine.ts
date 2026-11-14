@@ -95,6 +95,8 @@ export class AudioEngine {
   private readonly live = new Map<number, Voice>();
   private readonly backings = new Set<BackingRun>();
   private readonly pending = new Set<Pending>();
+  /** Voices started by playNotes/playRecording (so stopPhrases can silence only those). */
+  private readonly phraseVoices = new Set<Voice>();
 
   /** Cheap: the AudioContext is created lazily on first use. */
   constructor() {}
@@ -189,12 +191,12 @@ export class AudioEngine {
     if (g) {
       const t0 = g.ctx.currentTime + PHRASE_LEAD_SEC;
       for (const n of notes) {
-        this.sound(g, g.notesBus, opts?.instrument ?? 'piano', {
+        this.phrase(this.sound(g, g.notesBus, opts?.instrument ?? 'piano', {
           midi: n.midi,
           velocity: n.velocity,
           when: t0 + (n.startBeat - start) * spb,
           durSec: Math.max(0.05, n.beats * spb),
-        });
+        }));
       }
     }
     return this.wait(((end - start) * spb + PHRASE_LEAD_SEC) * 1000);
@@ -285,12 +287,12 @@ export class AudioEngine {
     if (g) {
       const t0 = g.ctx.currentTime + PHRASE_LEAD_SEC;
       for (const n of notes) {
-        this.sound(g, g.notesBus, 'piano', {
+        this.phrase(this.sound(g, g.notesBus, 'piano', {
           midi: n.midi,
           velocity: n.velocity,
           when: t0 + (n.startMs - start) / 1000,
           durSec: Math.max(0.05, n.durMs / 1000),
-        });
+        }));
       }
     }
     return this.wait(end - start + PHRASE_LEAD_SEC * 1000);
@@ -307,11 +309,23 @@ export class AudioEngine {
     }
     this.voices = [];
     this.live.clear();
-    for (const p of [...this.pending]) {
-      clearTimeout(p.timer);
-      p.resolve();
+    this.phraseVoices.clear();
+    this.resolvePending();
+  }
+
+  /**
+   * Stop only the phrases started by playNotes/playRecording and resolve their promises. Backing
+   * tracks and live monitored notes keep sounding (e.g. a memory-game "I've got it" skip).
+   */
+  stopPhrases(): void {
+    const g = this.graph;
+    if (g) {
+      const now = g.ctx.currentTime;
+      for (const v of this.phraseVoices) v.kill(now);
     }
-    this.pending.clear();
+    if (this.phraseVoices.size) this.voices = this.voices.filter((v) => !this.phraseVoices.has(v));
+    this.phraseVoices.clear();
+    this.resolvePending();
   }
 
   /** A short, bright "well done" sparkle: rising C-major arpeggio into a ringing chord. */
@@ -433,6 +447,20 @@ export class AudioEngine {
       for (const [k, lv] of this.live) if (lv === v) this.live.delete(k);
     });
     return v;
+  }
+
+  private phrase(v: Voice | null): void {
+    if (!v) return;
+    this.phraseVoices.add(v);
+    v.onEnded(() => this.phraseVoices.delete(v));
+  }
+
+  private resolvePending(): void {
+    for (const p of [...this.pending]) {
+      clearTimeout(p.timer);
+      p.resolve();
+    }
+    this.pending.clear();
   }
 
   private wait(ms: number): Promise<void> {

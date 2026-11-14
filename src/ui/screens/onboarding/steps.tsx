@@ -1,0 +1,226 @@
+/** The three onboarding steps: connect, keyboard, play. */
+import { useId, useState } from 'react';
+import { LEARNING_PATH } from '../../../core/curriculum';
+import { noteName } from '../../../core/theory';
+import type { InputSource, Midi } from '../../../core/types';
+import { useApp, useProfile } from '../../AppContext';
+import { Segmented } from '../../components/common';
+import { useHeldNotes, useNoteInput } from '../../hooks';
+import { KeyMap } from './KeyMap';
+
+interface Heard { midi: Midi; source: InputSource; inputId?: string }
+
+export interface StepProps {
+  /** Heading id (focused when the step appears). */
+  headingId: string;
+  onNext(): void;
+  onBack?: () => void;
+}
+
+// ─── 1. Connect your piano ───────────────────────────────────────────────────
+
+export function ConnectStep({ headingId, onNext }: StepProps): JSX.Element {
+  const { midiStatus, updateProfile } = useApp();
+  const profile = useProfile();
+  const groupId = useId();
+  const [heard, setHeard] = useState<Heard | null>(null);
+  const [showKeys, setShowKeys] = useState(false);
+  const held = useHeldNotes();
+
+  useNoteInput(e => {
+    if (e.type !== 'on') return;
+    setHeard({ midi: e.midi, source: e.source, inputId: e.inputId });
+    if (e.source === 'keyboard') setShowKeys(true);
+  });
+
+  const inputs = midiStatus.inputs;
+  const selectedId = profile.settings.midiInputId;
+  const selected = inputs.find(i => i.id === selectedId);
+
+  const sourceText = (h: Heard): string => {
+    if (h.source === 'keyboard') return 'your computer keyboard';
+    if (h.source === 'screen') return 'the on-screen keys';
+    const dev = inputs.find(i => i.id === h.inputId) ?? selected ?? (inputs.length === 1 ? inputs[0] : undefined);
+    return dev ? dev.name : 'your piano';
+  };
+
+  const chooseInput = (id: string) => {
+    updateProfile(p => ({ ...p, settings: { ...p.settings, midiInputId: id === '' ? undefined : id } }));
+  };
+
+  return (
+    <div className="ob-step">
+      <h1 id={headingId} tabIndex={-1} className="ob-title">Connect your piano</h1>
+      <p className="ob-lead">Plug your piano into this computer with a USB cable and switch it on.</p>
+
+      <div className={`ob-detector${heard ? ' is-heard' : ''}`} role="status" aria-live="polite">
+        {heard ? (
+          <>
+            <span className="ob-detector-mark" aria-hidden="true">✓</span>
+            <span>
+              <strong>Got it — {noteName(heard.midi)}</strong>
+              <span className="ob-detector-sub"> from {sourceText(heard)}. You're connected.</span>
+            </span>
+          </>
+        ) : (
+          <>
+            <span className="ob-detector-pulse" aria-hidden="true" />
+            <span><strong>Press any key on your piano</strong><span className="ob-detector-sub"> — we're listening.</span></span>
+          </>
+        )}
+      </div>
+
+      {!midiStatus.supported ? (
+        <div className="ob-note ob-note-warn">
+          <strong>USB pianos need Chrome or Edge.</strong> This browser can't talk to MIDI devices. Open Piano Tutor in
+          Chrome or Edge to use your piano — or use your computer keyboard right now.
+        </div>
+      ) : !midiStatus.ok && midiStatus.error ? (
+        <div className="ob-note ob-note-warn">
+          <strong>We couldn't reach your piano.</strong> {midiStatus.error}
+        </div>
+      ) : inputs.length === 0 ? (
+        <p className="ob-note">No piano found yet. Once it's plugged in and switched on, it will appear here by itself.</p>
+      ) : (
+        <fieldset className="ob-inputs">
+          <legend>{inputs.length === 1 ? 'We found your piano' : 'Which one is your piano?'}</legend>
+          <label className="ob-input-opt">
+            <input type="radio" name={groupId} value="" checked={!selectedId} onChange={() => chooseInput('')} />
+            <span>Any connected piano</span>
+          </label>
+          {inputs.map(i => (
+            <label key={i.id} className="ob-input-opt">
+              <input type="radio" name={groupId} value={i.id} checked={selectedId === i.id} onChange={() => chooseInput(i.id)} />
+              <span>
+                {i.name}
+                {i.manufacturer && <span className="muted small"> · {i.manufacturer}</span>}
+              </span>
+            </label>
+          ))}
+        </fieldset>
+      )}
+
+      <div className="ob-alt">
+        <button
+          type="button"
+          className="btn"
+          aria-expanded={showKeys}
+          aria-controls={`${groupId}-keys`}
+          onClick={() => setShowKeys(s => !s)}
+        >
+          <span aria-hidden="true">⌨️</span> Use my computer keyboard
+        </button>
+        {showKeys && (
+          <div id={`${groupId}-keys`} className="ob-alt-body">
+            <KeyMap held={held} />
+          </div>
+        )}
+      </div>
+
+      <div className="ob-actions">
+        <span className="spacer" />
+        <button type="button" className="btn btn-primary" onClick={onNext}>
+          {heard ? 'Next' : 'Next — I\'ll connect later'}
+        </button>
+      </div>
+    </div>
+  );
+}
+
+// ─── 2. Your keyboard ────────────────────────────────────────────────────────
+
+const SIZES = [
+  { keys: 61, lowest: 36, highest: 96 },
+  { keys: 76, lowest: 28, highest: 103 },
+  { keys: 88, lowest: 21, highest: 108 },
+];
+
+export function KeyboardStep({ headingId, onNext, onBack }: StepProps): JSX.Element {
+  const { updateProfile, navigate } = useApp();
+  const profile = useProfile();
+  const [lit, setLit] = useState<'yes' | 'no' | ''>('');
+  const { keyboardLowest, keyboardHighest } = profile.settings;
+  const size = SIZES.find(s => s.lowest === keyboardLowest && s.highest === keyboardHighest)?.keys ?? 0;
+
+  const chooseSize = (keys: number) => {
+    const s = SIZES.find(x => x.keys === keys);
+    if (!s) return;
+    updateProfile(p => ({ ...p, settings: { ...p.settings, keyboardLowest: s.lowest, keyboardHighest: s.highest } }));
+  };
+
+  return (
+    <div className="ob-step">
+      <h1 id={headingId} tabIndex={-1} className="ob-title">Your keyboard</h1>
+
+      <div className="ob-q">
+        <h2 className="ob-q-title" id={`${headingId}-size`}>How many keys does it have?</h2>
+        <Segmented
+          ariaLabel="Number of keys"
+          value={size}
+          onChange={chooseSize}
+          options={SIZES.map(s => ({ value: s.keys, label: `${s.keys} keys` }))}
+        />
+        <p className="small muted ob-hint">Not sure? A full-size piano has 88. You can change this any time in Settings.</p>
+      </div>
+
+      <div className="ob-q">
+        <h2 className="ob-q-title">Does it have lit keys?</h2>
+        <Segmented
+          ariaLabel="Lit keys"
+          value={lit}
+          onChange={setLit}
+          options={[{ value: 'yes', label: 'Yes, it lights up' }, { value: 'no', label: 'No' }]}
+        />
+        <div aria-live="polite" className="ob-q-answer">
+          {lit === 'yes' && (
+            <p className="small">
+              Lovely — they make great guides. We'll start with the guide on screen so you can play straight away.{' '}
+              <button type="button" className="ob-link" onClick={() => navigate({ name: 'settings' })}>
+                Set it up in Settings later
+              </button>
+            </p>
+          )}
+          {lit === 'no' && <p className="small">No problem — the keyboard on screen will show you where to play.</p>}
+        </div>
+      </div>
+
+      <div className="ob-actions">
+        {onBack && <button type="button" className="btn btn-ghost" onClick={onBack}>Back</button>}
+        <span className="spacer" />
+        <button type="button" className="btn btn-primary" onClick={onNext}>Next</button>
+      </div>
+    </div>
+  );
+}
+
+// ─── 3. Let's play ───────────────────────────────────────────────────────────
+
+export function PlayStep({ headingId, onBack }: Omit<StepProps, 'onNext'>): JSX.Element {
+  const { unlockAudio, navigate } = useApp();
+  const first = LEARNING_PATH[0];
+  // One sentence is plenty here: the first sentence of the step's goal.
+  const sentence = first ? (first.goal.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? first.goal) : 'Play four chords in a loop while the band plays along.';
+
+  const play = () => {
+    void unlockAudio(); // must start inside the click
+    if (first) navigate({ name: 'practice', songId: `path-${first.id}` });
+    else navigate({ name: 'home' });
+  };
+
+  return (
+    <div className="ob-step">
+      <h1 id={headingId} tabIndex={-1} className="ob-title">Let's play</h1>
+      {first && <span className="chip chip-accent ob-chip">{first.title}</span>}
+      <p className="ob-lead">{sentence} The band fills in the rest.</p>
+      <div className="ob-play">
+        <button type="button" className="btn btn-primary btn-big" onClick={play}>
+          <span aria-hidden="true">▶</span> Play my first chord loop
+        </button>
+        <p className="small muted">Sound on — turn your speakers up a little.</p>
+      </div>
+      <div className="ob-actions">
+        {onBack && <button type="button" className="btn btn-ghost" onClick={onBack}>Back</button>}
+      </div>
+    </div>
+  );
+}

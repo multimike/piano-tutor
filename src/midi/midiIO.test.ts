@@ -178,9 +178,9 @@ describe('MidiManager MIDI input parsing', () => {
     piano.emit([0x93, 64, 80], 1300); // channel 4
     piano.emit([0x9f, 67, 1], 1400); // channel 16
     expect(notes).toEqual([
-      { type: 'on', midi: 60, velocity: 100, timeMs: 1234.5, source: 'midi' },
-      { type: 'on', midi: 64, velocity: 80, timeMs: 1300, source: 'midi' },
-      { type: 'on', midi: 67, velocity: 1, timeMs: 1400, source: 'midi' },
+      { type: 'on', midi: 60, velocity: 100, timeMs: 1234.5, source: 'midi', inputId: 'in-1' },
+      { type: 'on', midi: 64, velocity: 80, timeMs: 1300, source: 'midi', inputId: 'in-1' },
+      { type: 'on', midi: 67, velocity: 1, timeMs: 1400, source: 'midi', inputId: 'in-1' },
     ]);
   });
 
@@ -188,13 +188,13 @@ describe('MidiManager MIDI input parsing', () => {
     const { piano, notes } = await setup();
     piano.emit([0x90, 60, 100]);
     piano.emit([0x90, 60, 0], 2000);
-    expect(notes[1]).toEqual({ type: 'off', midi: 60, velocity: 0, timeMs: 2000, source: 'midi' });
+    expect(notes[1]).toEqual({ type: 'off', midi: 60, velocity: 0, timeMs: 2000, source: 'midi', inputId: 'in-1' });
   });
 
   it('note-off 0x80 on any channel → off with release velocity', async () => {
     const { piano, notes } = await setup();
     piano.emit([0x85, 72, 64], 3000);
-    expect(notes).toEqual([{ type: 'off', midi: 72, velocity: 64, timeMs: 3000, source: 'midi' }]);
+    expect(notes).toEqual([{ type: 'off', midi: 72, velocity: 64, timeMs: 3000, source: 'midi', inputId: 'in-1' }]);
   });
 
   it('falls back to performance.now() when the event has no usable timestamp', async () => {

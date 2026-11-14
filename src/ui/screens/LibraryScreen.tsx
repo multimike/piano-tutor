@@ -1,1 +1,182 @@
-export function LibraryScreen(): JSX.Element { throw new Error('TODO'); }
+/**
+ * Library: built-in songs, the progressions behind them, and the learner's own MIDI imports.
+ * Add/remove active songs, jump to practice / memory game / colour lab, import and remove MIDI songs.
+ */
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { BUILTIN_SONGS, PROGRESSIONS, playableKeys } from '../../core/curriculum';
+import { MAX_ACTIVE_SONGS, type Progression, type Song } from '../../core/types';
+import { useApp, useProfile } from '../AppContext';
+import { EmptyState, Modal, Segmented } from '../components/common';
+import { FilePicker, IMPORT_NOTE, ImportMidiModal, type PickedFile } from './library/ImportMidiModal';
+import { SongCard } from './library/SongCard';
+import { readFileBytes } from './library/libraryUtils';
+import './LibraryScreen.css';
+
+type Tab = 'songs' | 'progressions' | 'imports';
+
+const SONGS = BUILTIN_SONGS.filter(s => s.source === 'builtin');
+const PROGRESSION_ROWS: { progression: Progression; song: Song }[] = [...PROGRESSIONS]
+  .sort((a, b) => a.order - b.order)
+  .flatMap(p => {
+    const song = BUILTIN_SONGS.find(s => s.id === `prog-${p.id}`);
+    return song ? [{ progression: p, song }] : [];
+  });
+
+export function LibraryScreen(): JSX.Element {
+  const { services, toast } = useApp();
+  const profile = useProfile();
+  const [tab, setTab] = useState<Tab>('songs');
+  const [picked, setPicked] = useState<PickedFile | null>(null);
+  const [removing, setRemoving] = useState<Song | null>(null);
+  const pickId = useRef(0);
+
+  // Leave the piano dark when we go.
+  useEffect(() => () => { services.lights?.clear(); }, [services]);
+
+  const knownIds = useMemo(() => {
+    const ids = new Set<string>();
+    for (const { progression } of PROGRESSION_ROWS) {
+      const home = progression.mode === 'minor' ? 'A' : 'C';
+      if (playableKeys(progression, profile.chordsKnown).includes(home)) ids.add(progression.id);
+    }
+    return ids;
+  }, [profile.chordsKnown]);
+
+  const imports = profile.importedSongs;
+  const activeCount = profile.activeSongIds.length;
+
+  const onFile = (file: File) => {
+    const id = ++pickId.current;
+    readFileBytes(file)
+      .then(bytes => { if (pickId.current === id) setPicked({ id, name: file.name, bytes }); })
+      .catch(() => {
+        if (pickId.current === id) {
+          setPicked({ id, name: file.name, bytes: null, readError: "We couldn't open that file. Is it still on your computer? Try picking it again." });
+        }
+      });
+  };
+
+  const confirmRemove = () => {
+    if (!removing) return;
+    try {
+      services.profiles.removeImportedSong(profile.id, removing.id);
+      toast(`Removed “${removing.title}”. You can import it again any time.`);
+    } catch (err) {
+      toast(err instanceof Error ? err.message : 'Could not remove that song right now', 'warn');
+    }
+    setRemoving(null);
+  };
+
+  return (
+    <div className="lib">
+      <header className="lib-head">
+        <div>
+          <h1>Library</h1>
+          <p className="muted lib-sub">
+            Pick something that makes you want to play. You have{' '}
+            <strong>{activeCount} of {MAX_ACTIVE_SONGS}</strong> active songs.
+          </p>
+        </div>
+        <Segmented<Tab>
+          ariaLabel="Library sections"
+          value={tab}
+          onChange={setTab}
+          options={[
+            { value: 'songs', label: 'Songs' },
+            { value: 'progressions', label: 'Progressions' },
+            { value: 'imports', label: <>My imports{imports.length > 0 && <span className="lib-count"> {imports.length}</span>}</> },
+          ]}
+        />
+      </header>
+
+      {tab === 'songs' && (
+        <section className="lib-panel" aria-labelledby="lib-songs-h">
+          <h2 id="lib-songs-h" className="lib-panel-title">Songs</h2>
+          <p className="muted lib-panel-intro">Chord charts of songs you might know. The app plays the band — you play the chords.</p>
+          <div className="lib-grid">
+            {SONGS.map(song => <SongCard key={song.id} song={song} />)}
+            <aside className="card-flat lib-tip">
+              <h3 className="lib-tip-title">Got the real piano part?</h3>
+              <p className="small">Import a MIDI file and learn it note for note — simplified first, then fuller as it gets comfy.</p>
+              <button type="button" className="btn btn-sm" onClick={() => setTab('imports')}>Go to My imports</button>
+            </aside>
+          </div>
+        </section>
+      )}
+
+      {tab === 'progressions' && (
+        <section className="lib-panel" aria-labelledby="lib-prog-h">
+          <h2 id="lib-prog-h" className="lib-panel-title">Progressions</h2>
+          <p className="muted lib-panel-intro">
+            The loops behind thousands of songs. Learn one and you can play along with many.
+            {knownIds.size > 0 && <> You already know the chords for <strong>{knownIds.size}</strong> of {PROGRESSION_ROWS.length}.</>}
+          </p>
+          <div className="lib-grid">
+            {PROGRESSION_ROWS.map(({ progression, song }) => (
+              <SongCard
+                key={song.id}
+                song={song}
+                badges={knownIds.has(progression.id) ? <span className="chip chip-good lib-known">You know these chords ✓</span> : undefined}
+              >
+                <p className="lib-numerals mono" aria-label={`Numerals: ${progression.numerals.join(', ')}`}>
+                  {progression.numerals.join(' – ')}
+                </p>
+                <p className="lib-feel">{progression.feel}</p>
+                <p className="lib-desc small">{progression.description}</p>
+              </SongCard>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {tab === 'imports' && (
+        <section className="lib-panel" aria-labelledby="lib-imp-h">
+          <h2 id="lib-imp-h" className="lib-panel-title">My imports</h2>
+          <div className="hero lib-import-hero">
+            <div className="lib-import-hero-text">
+              <h3>Import a MIDI file</h3>
+              <p className="small">{IMPORT_NOTE}</p>
+            </div>
+            <FilePicker label="Import a MIDI file" onFile={onFile} big />
+          </div>
+          {imports.length === 0 ? (
+            <EmptyState
+              icon="🎼"
+              title="Nothing imported yet"
+              text="Songs you import live here, with the real rhythm and notes — simplified until you're ready for more."
+            />
+          ) : (
+            <div className="lib-grid">
+              {imports.map(song => <SongCard key={song.id} song={song} onRemove={setRemoving} />)}
+            </div>
+          )}
+        </section>
+      )}
+
+      {picked && (
+        <ImportMidiModal
+          key={picked.id}
+          file={picked}
+          onClose={() => setPicked(null)}
+          onPickAnother={onFile}
+          onSaved={() => { setPicked(null); setTab('imports'); }}
+        />
+      )}
+
+      {removing && (
+        <Modal
+          title={`Remove “${removing.title}”?`}
+          onClose={() => setRemoving(null)}
+          footer={
+            <div className="lib-modal-footer">
+              <button type="button" className="btn btn-ghost" onClick={() => setRemoving(null)}>Keep it</button>
+              <button type="button" className="btn btn-danger" onClick={confirmRemove}>Remove</button>
+            </div>
+          }
+        >
+          <p>It leaves your library and your active songs. Your practice history stays, and you can import the file again any time.</p>
+        </Modal>
+      )}
+    </div>
+  );
+}

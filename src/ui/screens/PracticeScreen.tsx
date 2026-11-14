@@ -1,1 +1,333 @@
-export function PracticeScreen(_p: { songId: string; styleId?: string; level?: number }): JSX.Element { throw new Error('TODO'); }
+/**
+ * Practice — the core experience. Set up (mode, hands, tempo, lights, feel), play with live guide lights
+ * and feedback, then a summary that shows real progress.
+ */
+import { useMemo, useState } from 'react';
+import { allSongs, findSong } from '../../core/curriculum';
+import { arrange, getStyle, hasStyle, playerNotes } from '../../core/patterns';
+import { chordSymbol, chordToRoman } from '../../core/theory';
+import type { Arrangement, GuideFrame, GuideLevel, HandsMode, PracticeMode, Song } from '../../core/types';
+import { reduceReference } from '../../midi/midiFile';
+import { newSongProgress, STAGE_INFO, suggestSwitch } from '../../practice/coach';
+import { useApp, useProfile } from '../AppContext';
+import { ChordStrip } from '../components/ChordStrip';
+import { EmptyState, ProgressBar, StageBadge } from '../components/common';
+import { PianoKeyboard } from '../components/PianoKeyboard';
+import { useHeldNotes, useScreenKeys } from '../hooks';
+import { Controls } from './practice/Controls';
+import {
+  chordLoop, defaultMode, defaultRefLevel, EMPTY, handsLabel, isImported, keyboardRange, type RefLevel,
+} from './practice/helpers';
+import { LiveFeedback } from './practice/LiveFeedback';
+import { PracticeSummary } from './practice/SessionSummary';
+import { usePracticeSession, type SessionConfig } from './practice/usePracticeSession';
+import './PracticeScreen.css';
+
+const SLOW_TRY = 0.6;
+const CELEBRATE_FRAME: GuideFrame = { ...EMPTY, celebrate: true };
+
+export function PracticeScreen({ songId, styleId, level }: { songId: string; styleId?: string; level?: number }): JSX.Element {
+  const { navigate } = useApp();
+  const profile = useProfile();
+  const song = useMemo(() => findSong(songId, profile), [songId, profile]);
+  if (!song) {
+    return (
+      <EmptyState
+        icon="🎼"
+        title="We couldn't find that song"
+        text="It may have been removed. Pick another one from your library."
+        action={<button type="button" className="btn btn-primary" onClick={() => navigate({ name: 'library' })}>Open the library</button>}
+      />
+    );
+  }
+  return <Practice song={song} styleIdProp={styleId} levelProp={level} />;
+}
+
+function clampTempo(f: number): number {
+  return Math.min(1, Math.max(0.5, Number.isFinite(f) ? f : 0.7));
+}
+
+function asRefLevel(n: number | undefined): RefLevel | undefined {
+  return n === 1 || n === 2 || n === 3 || n === 4 ? n : undefined;
+}
+
+function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: string; levelProp?: number }): JSX.Element {
+  const { navigate, toast, updateProfile } = useApp();
+  const profile = useProfile();
+  const progress = profile.songProgress[song.id] ?? newSongProgress(song.id, profile.settings.defaultGuideLevel);
+  const imported = isImported(song);
+  const held = useHeldNotes();
+  const screenKeys = useScreenKeys();
+  const session = usePracticeSession(song.id);
+  const { view, result } = session;
+
+  // ── Arrangement ─────────────────────────────────────────────────────────
+  const defaultStyleId = hasStyle(song.defaultStyleId) ? song.defaultStyleId : 'pulse';
+  const wanted = styleIdProp ?? progress.styleId ?? defaultStyleId;
+  const styleId = hasStyle(wanted) ? wanted : defaultStyleId;
+  const [refLevel, setRefLevel] = useState<RefLevel>(() => asRefLevel(levelProp) ?? defaultRefLevel(progress.stage));
+
+  const arrangement = useMemo<Arrangement>(() => {
+    if (imported) return reduceReference(song, refLevel);
+    return arrange(song.chart, styleId);
+  }, [song, imported, refLevel, styleId]);
+  const chart = arrangement.chart;
+  const loop = useMemo(() => chordLoop(chart), [chart]);
+  const symbols = useMemo(() => chart.events.map(e => chordSymbol(e.chord, chart.key, chart.mode)), [chart]);
+  const numerals = useMemo(() => loop.chart.events.map(e => {
+    try { return chordToRoman(e.chord, chart.key, chart.mode); } catch { return ''; }
+  }), [loop, chart]);
+  const range = useMemo(() => keyboardRange(arrangement, profile.settings.keyboardLowest), [arrangement, profile.settings.keyboardLowest]);
+
+  // ── Settings ────────────────────────────────────────────────────────────
+  const [mode, setMode] = useState<PracticeMode>(() => defaultMode(progress.stage));
+  const [hands, setHands] = useState<HandsMode>('both');
+  const [tempoOverride, setTempoOverride] = useState<number | null>(null);
+  const [guideOverride, setGuideOverride] = useState<GuideLevel | null>(null);
+  const tempo = clampTempo(tempoOverride ?? progress.tempoFactor);
+  const guideLevel: GuideLevel = guideOverride ?? progress.guideLevel;
+  const bpm = chart.bpm * tempo;
+  const [struggleDismissed, setStruggleDismissed] = useState(false);
+  const [highDismissed, setHighDismissed] = useState(false);
+
+  const cfg = (tempoFactor = tempo): SessionConfig => ({
+    arrangement, mode, hands, tempoFactor, guideLevel, styleId: imported ? 'reference' : styleId, loopBeats: loop.beats,
+  });
+
+  const busy = view.status !== 'idle';
+  const playing = view.status === 'running' || view.status === 'countIn';
+
+  // ── Actions ─────────────────────────────────────────────────────────────
+  const start = (tempoFactor?: number) => {
+    setStruggleDismissed(false);
+    setHighDismissed(false);
+    session.start(cfg(tempoFactor));
+  };
+  const stop = async () => {
+    const r = await session.stop();
+    if (!r) toast('No notes that time, so nothing was saved. Ready when you are.');
+  };
+  const slowTry = async () => {
+    await session.stop({ silent: true });
+    setTempoOverride(SLOW_TRY);
+    toast('Saved. Now one slow, easy pass — just enjoy the changes.', 'success');
+    start(SLOW_TRY);
+  };
+  const switchTo = async (id: string) => {
+    await session.stop({ silent: true });
+    navigate({ name: 'practice', songId: id });
+  };
+  const pickStyle = (id: string) => {
+    if (id === styleId || busy) return;
+    updateProfile(p => {
+      const prog = p.songProgress[song.id] ?? newSongProgress(song.id, p.settings.defaultGuideLevel);
+      return { ...p, songProgress: { ...p.songProgress, [song.id]: { ...prog, styleId: id } } };
+    });
+    navigate({ name: 'practice', songId: song.id, styleId: id });
+  };
+  const again = () => {
+    setTempoOverride(null);
+    setGuideOverride(null);
+    session.clearResult();
+  };
+
+  // ── Live derived bits ───────────────────────────────────────────────────
+  const steps = arrangement.steps;
+  const step = steps[Math.min(view.stepIndex, Math.max(0, steps.length - 1))];
+  const chordIdx = step ? step.chordIndex : 0;
+  const stripIndex = playing ? chordIdx % Math.max(1, loop.period) : -1;
+  const nextChordIdx = chart.events.length ? (chordIdx + 1) % chart.events.length : 0;
+  const passPos = step && arrangement.totalBeats > 0 ? step.startBeat / arrangement.totalBeats : 0;
+
+  const previewFrame = useMemo<GuideFrame>(() => {
+    const first = arrangement.steps.find(s => playerNotes(s, hands).length > 0);
+    return first ? { ...EMPTY, next: [...new Set(playerNotes(first, hands).map(n => n.midi))].sort((a, b) => a - b) } : EMPTY;
+  }, [arrangement, hands]);
+
+  const stageUp = result !== null && result.progressAfter.stage !== result.progressBefore.stage;
+  const frame = result ? (stageUp ? CELEBRATE_FRAME : EMPTY) : busy ? view.frame : previewFrame;
+
+  const comfort = useMemo(
+    () => (view.struggle === 'unproductive' ? suggestSwitch(profile, song.id, 'unproductive', allSongs(profile)) : null),
+    [view.struggle, profile, song.id],
+  );
+  const showStruggle = playing && view.struggle === 'unproductive' && !struggleDismissed;
+  const lastPass = view.passAccuracies[view.passAccuracies.length - 1];
+  const showHigh = playing && !showStruggle && !highDismissed
+    && view.elapsedSec >= profile.settings.sessionMinutes * 60 && lastPass !== undefined && lastPass >= 0.85;
+
+  const feelName = imported ? 'Your imported part' : hasStyle(styleId) ? getStyle(styleId).name : styleId;
+  const keyLabel = `${chart.key} ${chart.mode === 'minor' ? 'minor' : 'major'}`;
+
+  const keyboard = (
+    <PianoKeyboard
+      lowest={range.lo}
+      highest={range.hi}
+      held={held}
+      frame={frame}
+      onNote={screenKeys}
+      keyName={chart.key}
+      labels="c"
+      className="pr-keyboard"
+    />
+  );
+
+  return (
+    <div className="pr stack-lg">
+      <header className="pr-head">
+        <div className="pr-head-text">
+          <h1 className="pr-title">{song.title}</h1>
+          <div className="row pr-meta">
+            {song.artist && <span className="muted small">{song.artist}</span>}
+            <StageBadge stage={progress.stage} />
+            <span className="chip">{keyLabel}</span>
+            <span className="chip">{imported ? `Level ${refLevel}` : feelName}</span>
+          </div>
+        </div>
+        {!busy && !result && (
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate({ name: 'home' })}>← Home</button>
+        )}
+      </header>
+
+      {result ? (
+        <>
+          {stageUp && <div className="card pr-stage pr-stage-celebrate">{keyboard}</div>}
+          <PracticeSummary song={song} result={result} onAgain={again} />
+        </>
+      ) : (
+        <>
+          <section className="card pr-stage" aria-label="Your piano">
+            <ChordStrip
+              chart={loop.chart}
+              currentIndex={stripIndex}
+              showRoman
+              ariaLabel={playing ? 'Chords of the loop, current chord highlighted' : 'Chords of the loop'}
+              className="pr-strip"
+            />
+
+            <div className="pr-status">
+              {view.status === 'countIn' && view.countIn !== null ? (
+                <p className="pr-countin" aria-live="assertive">
+                  <span className="pr-countin-n" key={view.countIn}>{view.countIn}</span>
+                  <span className="muted small">get ready…</span>
+                </p>
+              ) : playing ? (
+                <div className="pr-now">
+                  <p className="pr-now-chord">
+                    <span className="muted small">{mode === 'wait' ? 'Play' : 'Now'}</span>
+                    <strong>{symbols[chordIdx] ?? ''}</strong>
+                    {symbols.length > 1 && <span className="muted small">then {symbols[nextChordIdx]}</span>}
+                  </p>
+                  <ProgressBar value={passPos} label={`Time ${view.loops + 1} through`} />
+                </div>
+              ) : view.status === 'listening' ? (
+                <p className="pr-now-chord"><span className="muted small">Listen…</span><strong>{loop.period > 1 ? `${loop.period} chords` : symbols[0]}</strong></p>
+              ) : view.status === 'saving' ? (
+                <p className="muted" role="status">Saving your session…</p>
+              ) : (
+                <p className="pr-loopline">
+                  <span className="muted small">The loop</span>{' '}
+                  <span className="pr-numerals">{numerals.filter(Boolean).join(' – ') || symbols.slice(0, loop.period).join(' – ')}</span>
+                  <span className="muted small"> · your first chord is lit</span>
+                </p>
+              )}
+            </div>
+
+            {keyboard}
+
+            <div className="pr-actions">
+              {playing ? (
+                <button type="button" className="btn btn-primary btn-big" onClick={() => void stop()}>Stop</button>
+              ) : view.status === 'listening' ? (
+                <button type="button" className="btn btn-big" onClick={session.stopListening}>Stop listening</button>
+              ) : (
+                <>
+                  <button type="button" className="btn btn-primary btn-big" onClick={() => start()} disabled={view.status === 'saving' || steps.length === 0}>
+                    Start
+                  </button>
+                  <button type="button" className="btn" onClick={() => session.listen(cfg())} disabled={view.status === 'saving'}>
+                    <span aria-hidden="true">🎧</span> Listen first
+                  </button>
+                </>
+              )}
+              <span className="small muted pr-recap">
+                {mode === 'wait' ? 'Wait mode' : 'Play along'} · {handsLabel(hands)} · {Math.round(tempo * 100)}%
+              </span>
+            </div>
+          </section>
+
+          {showStruggle && (
+            <section className="card pr-banner" role="status" aria-label="A suggestion">
+              <p>
+                {comfort?.message ?? "This one is putting up a fight — that's normal. Try one slow pass, or take a break and come back to it tomorrow. Your brain keeps working on it in the background."}
+              </p>
+              <div className="row">
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => void slowTry()}>One slow try at 60%</button>
+                {comfort && (
+                  <button type="button" className="btn btn-sm" onClick={() => void switchTo(comfort.songId)}>
+                    Switch to {findSong(comfort.songId, profile)?.title ?? 'your comfort song'}
+                  </button>
+                )}
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setStruggleDismissed(true)}>Keep going</button>
+              </div>
+            </section>
+          )}
+          {showHigh && (
+            <section className="card pr-banner pr-banner-good" role="status" aria-label="End on a high">
+              <p>That's your {profile.settings.sessionMinutes} minutes — and that last time through was lovely. End on a high?</p>
+              <div className="row">
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => void stop()}>Finish here</button>
+                <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHighDismissed(true)}>Keep playing</button>
+              </div>
+            </section>
+          )}
+
+          {busy && view.status !== 'listening' ? (
+            <LiveFeedback view={view} />
+          ) : (
+            <div className="pr-setup">
+              <Controls
+                disabled={busy}
+                mode={mode}
+                onMode={setMode}
+                hands={hands}
+                onHands={setHands}
+                tempo={tempo}
+                autoTempo={tempoOverride === null}
+                onTempo={f => setTempoOverride(f === null ? null : clampTempo(f))}
+                bpm={bpm}
+                guideLevel={guideLevel}
+                onGuide={setGuideOverride}
+                imported={imported}
+                refLevel={refLevel}
+                onRefLevel={setRefLevel}
+                styleId={styleId}
+                defaultStyleId={defaultStyleId}
+                onStyle={pickStyle}
+              />
+              <section className="card pr-about" aria-labelledby="pr-about-h">
+                <h2 id="pr-about-h" className="pr-card-title">This song</h2>
+                <ol className="pr-loop-list" aria-label="Chords of the loop with roman numerals">
+                  {loop.chart.events.map((e, i) => (
+                    <li key={i}>
+                      <span className="pr-loop-sym">{symbols[i]}</span>
+                      <span className="pr-loop-num">{numerals[i]}</span>
+                      <span className="pr-loop-beats small muted">{e.beats} beat{e.beats === 1 ? '' : 's'}</span>
+                    </li>
+                  ))}
+                </ol>
+                {song.notes && <p className="small muted">{song.notes}</p>}
+                <p className="small"><strong>Goal right now:</strong> {STAGE_INFO[progress.stage].goal}.</p>
+                {progress.sessions > 0 && (
+                  <p className="small muted">
+                    {progress.sessions} session{progress.sessions === 1 ? '' : 's'} so far · best {Math.round(progress.bestAccuracy * 100)}%
+                  </p>
+                )}
+              </section>
+            </div>
+          )}
+        </>
+      )}
+    </div>
+  );
+}

@@ -404,7 +404,7 @@ export class MidiManager {
     if (held) {
       const t = nowMs();
       for (const midi of [...held].sort((a, b) => a - b)) {
-        this.emitNote({ type: 'off', midi, velocity: 0, timeMs: t, source: 'midi' });
+        this.emitNote({ type: 'off', midi, velocity: 0, timeMs: t, source: 'midi', inputId: id });
       }
     }
     if (this.sustainByInput.delete(id)) this.updateSustain();
@@ -430,10 +430,10 @@ export class MidiManager {
           this.heldByInput.set(inputId, held);
         }
         held.add(midi);
-        this.emitNote({ type: 'on', midi, velocity, timeMs, source: 'midi' });
+        this.emitNote({ type: 'on', midi, velocity, timeMs, source: 'midi', inputId });
       } else {
         held?.delete(midi);
-        this.emitNote({ type: 'off', midi, velocity: kind === 0x80 ? velocity : 0, timeMs, source: 'midi' });
+        this.emitNote({ type: 'off', midi, velocity: kind === 0x80 ? velocity : 0, timeMs, source: 'midi', inputId });
       }
       return;
     }
@@ -450,7 +450,7 @@ export class MidiManager {
         const held = this.heldByInput.get(inputId);
         this.heldByInput.delete(inputId);
         if (held) for (const midi of [...held].sort((a, b) => a - b)) {
-          this.emitNote({ type: 'off', midi, velocity: 0, timeMs, source: 'midi' });
+          this.emitNote({ type: 'off', midi, velocity: 0, timeMs, source: 'midi', inputId });
         }
       }
     }

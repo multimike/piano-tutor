@@ -248,7 +248,10 @@ export interface MemoryState {
   /** Notes collected for the current item. */
   collected: Midi[];
   mistakes: number;
+  /** Level for the NEXT new round (moves up/down after a success/fail). */
   level: number;
+  /** Level the current round was generated at (its judging rules; a retry keeps it). */
+  roundLevel: number;
   score: number;
   /** Consecutive successes at this level. */
   streak: number;
@@ -298,13 +301,14 @@ export class MemoryGame {
       collected: [],
       mistakes: 0,
       level,
+      roundLevel: level,
       score: 0,
       streak: 0,
     };
   }
 
   getState(): MemoryState {
-    return { ...this.state, collected: [...this.state.collected] };
+    return { ...this.state, roundLevel: this.roundLevel, collected: [...this.state.collected] };
   }
 
   /** Call after the round has been played to the user. */

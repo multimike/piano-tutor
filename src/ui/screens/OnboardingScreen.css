@@ -1,0 +1,136 @@
+/* Onboarding — prefix .ob- */
+
+.ob { max-width: 640px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+
+.ob-top { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.ob-hello { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.ob-hello .small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-avatar {
+  flex: none; display: grid; place-items: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--accent-soft); font-size: 1.15rem; line-height: 1;
+}
+
+/* Progress */
+.ob-progress ol { list-style: none; margin: 0; padding: 0; display: flex; gap: 6px; }
+.ob-progress li {
+  flex: 1; display: flex; align-items: center; gap: 8px; min-width: 0;
+  padding-top: 8px; border-top: 3px solid var(--line);
+  color: var(--muted); font-weight: 600; font-size: 0.88rem;
+  transition: border-color 0.25s, color 0.25s;
+}
+.ob-progress li.is-done { border-top-color: var(--accent); color: var(--ink-2); }
+.ob-progress li.is-current { border-top-color: var(--accent); color: var(--ink); }
+.ob-dot {
+  flex: none; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%;
+  font-size: 0.76rem; font-weight: 700; background: var(--surface-2); color: var(--ink-2);
+}
+.ob-progress li.is-current .ob-dot { background: var(--accent); color: var(--key-black); }
+.ob-progress li.is-done .ob-dot { background: var(--accent-soft); color: var(--accent-ink); }
+.ob-dot-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ob-count { margin: 6px 0 0; }
+
+/* Step card */
+.ob-card { padding: 22px; }
+.ob-step { display: flex; flex-direction: column; gap: 14px; }
+.ob-title { margin: 0; }
+.ob-title:focus { outline: none; }
+.ob-title:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.ob-lead { margin: 0; color: var(--ink-2); font-size: 1.04rem; }
+.ob-chip { align-self: flex-start; }
+
+/* Live "press any key" detector */
+.ob-detector {
+  display: flex; align-items: center; gap: 12px;
+  padding: 14px 16px; border-radius: var(--radius);
+  background: var(--surface-2); border: 1px solid var(--line);
+  transition: background 0.25s, border-color 0.25s;
+}
+.ob-detector.is-heard { background: var(--good-soft); border-color: color-mix(in srgb, var(--good) 45%, transparent); }
+.ob-detector-sub { color: var(--ink-2); }
+.ob-detector-mark {
+  flex: none; display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: var(--good); color: var(--surface); font-weight: 800;
+}
+.ob-detector-pulse {
+  flex: none; width: 14px; height: 14px; margin: 0 8px; border-radius: 50%;
+  background: var(--lit-now); box-shadow: 0 0 0 0 var(--accent-soft);
+  animation: ob-pulse 1.6s ease-out infinite;
+}
+@keyframes ob-pulse {
+  0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--lit-now) 55%, transparent); }
+  100% { box-shadow: 0 0 0 14px color-mix(in srgb, var(--lit-now) 0%, transparent); }
+}
+
+.ob-note { margin: 0; padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--ink-2); }
+.ob-note-warn { background: var(--warn-soft); color: var(--ink); }
+
+/* MIDI inputs */
+.ob-inputs { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.ob-inputs legend { font-size: 0.86rem; color: var(--muted); font-weight: 600; padding: 0; margin-bottom: 6px; }
+.ob-input-opt {
+  display: flex; align-items: center; gap: 10px; padding: 9px 12px; cursor: pointer;
+  border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
+  overflow-wrap: anywhere;
+}
+.ob-input-opt:has(input:checked) { border-color: var(--accent); background: var(--accent-soft); }
+.ob-input-opt input { accent-color: var(--accent); margin: 0; flex: none; }
+
+/* Computer keyboard alternative */
+.ob-alt { display: flex; flex-direction: column; gap: 12px; align-items: flex-start; }
+.ob-alt-body { width: 100%; }
+.ob-keymap { margin: 0; display: flex; flex-direction: column; gap: 8px; }
+.ob-keymap kbd, .ob-keymap figcaption kbd {
+  font-family: var(--font-mono); font-size: 0.78rem; font-weight: 700;
+}
+.ob-keymap figcaption kbd {
+  padding: 1px 6px; border-radius: 5px; border: 1px solid var(--line); background: var(--surface-2);
+}
+.ob-keymap-keys {
+  --ob-km-bw: 9%;
+  position: relative; display: grid; grid-template-columns: repeat(8, 1fr);
+  width: 100%; max-width: 360px; height: 120px;
+}
+.ob-km-white {
+  display: flex; flex-direction: column; align-items: center; justify-content: flex-end; gap: 2px;
+  padding-bottom: 8px; margin-right: -1px;
+  background: var(--key-white); border: 1px solid var(--key-white-edge); border-radius: 0 0 7px 7px;
+  color: var(--key-black);
+}
+.ob-km-white kbd { color: var(--key-black); }
+.ob-km-note { font-size: 0.72rem; color: color-mix(in srgb, var(--key-black) 55%, var(--key-white)); }
+.ob-km-black {
+  position: absolute; top: 0; width: var(--ob-km-bw); height: 62%;
+  display: flex; align-items: flex-end; justify-content: center; padding-bottom: 6px;
+  background: var(--key-black); border-radius: 0 0 5px 5px; color: var(--key-white);
+}
+.ob-km-black kbd { color: var(--key-white); font-size: 0.68rem; }
+.ob-km-white.is-lit { background: var(--lit-now); border-color: var(--accent); }
+.ob-km-black.is-lit { background: var(--accent-strong); }
+
+/* Keyboard step */
+.ob-q { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.ob-q-title { font-size: 1.02rem; margin: 0; }
+.ob-q .cm-seg, .ob-q .seg { flex-wrap: wrap; }
+.ob-hint, .ob-q-answer p { margin: 0; }
+.ob-link {
+  background: none; border: 0; padding: 0; color: var(--teal); text-decoration: underline;
+  text-underline-offset: 2px; cursor: pointer; font-weight: 600;
+}
+
+/* Play step */
+.ob-play { display: flex; flex-direction: column; align-items: flex-start; gap: 8px; padding: 6px 0; }
+.ob-play p { margin: 0; }
+
+.ob-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; margin-top: 4px; }
+.ob-actions:empty { display: none; }
+
+@media (max-width: 480px) {
+  .ob-card { padding: 16px; }
+  .ob-dot-label { font-size: 0.8rem; }
+  .ob-play { align-items: stretch; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ob-detector-pulse { animation: none; }
+  .ob-progress li, .ob-detector { transition: none; }
+}

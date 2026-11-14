@@ -1,0 +1,487 @@
+/**
+ * The live practice session: engine + backing + recorder + guide lights, driven by note input and an
+ * animation-frame loop. All mutable session data lives in a ref; React only sees a compact `LiveView`
+ * that is re-published when something visible changed.
+ */
+import { useCallback, useEffect, useRef, useState } from 'react';
+import type { BackingHandle } from '../../../audio/audioEngine';
+import { describePlayed } from '../../../core/colour';
+import { playerNotes } from '../../../core/patterns';
+import { chartSymbols } from '../../../core/theory';
+import type {
+  Arrangement, GuideFrame, GuideLevel, HandsMode, Midi, PracticeMode, Profile, SessionSummary, SongProgress, Struggle,
+} from '../../../core/types';
+import { computeGuide } from '../../../lights/guide';
+import { SessionRecorder } from '../../../midi/recorder';
+import { assessStruggle, median, newSongProgress } from '../../../practice/coach';
+import { PracticeEngine, type EngineEvent } from '../../../practice/engine';
+import { newId } from '../../../profile/store';
+import { useApp } from '../../AppContext';
+import { useAnimationFrame, useNoteInput } from '../../hooks';
+import { changeTrend, EMPTY, frameKey } from './helpers';
+
+export interface SessionConfig {
+  arrangement: Arrangement;
+  mode: PracticeMode;
+  hands: HandsMode;
+  tempoFactor: number;
+  guideLevel: GuideLevel;
+  /** Style used for the groove ('reference' for imported parts). */
+  styleId: string;
+  /** Length of one chord loop in beats (struggle is assessed per loop). */
+  loopBeats: number;
+}
+
+export interface SessionResult {
+  summary: SessionSummary;
+  progressBefore: SongProgress;
+  progressAfter: SongProgress;
+  profileAfter: Profile;
+  recordingId?: string;
+}
+
+export type SessionStatus = 'idle' | 'listening' | 'countIn' | 'running' | 'saving';
+
+export interface ChangeFeedback {
+  key: string;
+  ms: number;
+  trend: string | null;
+  /** Increments with each change, so the same text is re-announced. */
+  seq: number;
+}
+
+export interface LiveView {
+  status: SessionStatus;
+  mode: PracticeMode;
+  countIn: number | null;
+  stepIndex: number;
+  frame: GuideFrame;
+  stepsHit: number;
+  stepsTotal: number;
+  accuracy: number;
+  loops: number;
+  latest: ChangeFeedback | null;
+  transitions: { key: string; gaps: number[] }[];
+  colour: string | null;
+  passAccuracies: number[];
+  struggle: Struggle;
+  elapsedSec: number;
+}
+
+const IDLE_VIEW: LiveView = {
+  status: 'idle', mode: 'wait', countIn: null, stepIndex: 0, frame: EMPTY, stepsHit: 0, stepsTotal: 0, accuracy: 0, loops: 0,
+  latest: null, transitions: [], colour: null, passAccuracies: [], struggle: 'fine', elapsedSec: 0,
+};
+
+const FLASH_MS = 250;
+
+interface Segment { key: number; lastIdx: number; hits: number; attempts: number; hes: number[] }
+
+interface Runtime {
+  cfg: SessionConfig;
+  profileId: string;
+  engine: PracticeEngine;
+  recorder: SessionRecorder;
+  backing: BackingHandle | null;
+  startedAt: string;
+  startPerf: number;
+  bpm: number;
+  timers: Set<ReturnType<typeof setTimeout>>;
+  skipTimers: ReturnType<typeof setTimeout>[];
+  flash: { notes: Midi[]; until: number };
+  wrongByStep: Map<number, number>;
+  lastPlayed: Midi[] | undefined;
+  gaps: Map<string, number[]>;
+  latest: ChangeFeedback | null;
+  colour: string | null;
+  seg: Segment | null;
+  passAcc: number[];
+  passHes: number[];
+  struggle: Struggle;
+  frame: GuideFrame;
+  frameKey: string;
+  countIn: number | null;
+  stopping: boolean;
+  viewSig: string;
+}
+
+interface ListenRun { token: number; notes: Arrangement['notes']; t0: number; msPerBeat: number; startBeat: number; frame: GuideFrame; frameKey: string }
+
+function perf(): number {
+  return typeof performance !== 'undefined' ? performance.now() : Date.now();
+}
+
+export interface PracticeSession {
+  view: LiveView;
+  result: SessionResult | null;
+  start(cfg: SessionConfig): void;
+  /** Stop and save. `silent` = don't open the summary (the caller moves on). Resolves null when nothing was played. */
+  stop(opts?: { silent?: boolean }): Promise<SessionResult | null>;
+  listen(cfg: SessionConfig): void;
+  stopListening(): void;
+  clearResult(): void;
+}
+
+export function usePracticeSession(songId: string): PracticeSession {
+  const { services, profile, unlockAudio } = useApp();
+  const [view, setView] = useState<LiveView>(IDLE_VIEW);
+  const [result, setResult] = useState<SessionResult | null>(null);
+  const rtRef = useRef<Runtime | null>(null);
+  const listenRef = useRef<ListenRun | null>(null);
+  const mounted = useRef(true);
+  const profileRef = useRef(profile);
+  profileRef.current = profile;
+
+  // ── Publishing the view ──────────────────────────────────────────────────
+
+  const publish = useCallback((rt: Runtime, now: number) => {
+    const st = rt.engine.getState();
+    const { arrangement, hands, guideLevel } = rt.cfg;
+    const hes = st.stats.timingErrorsMs;
+    const typical = rt.cfg.mode === 'wait' && hes.length >= 3 ? median(hes) : undefined;
+    let frame = st.status === 'running'
+      ? computeGuide({
+        arrangement, hands, stepIndex: st.stepIndex, held: st.held, msSinceStepActive: st.msSinceStepActive,
+        typicalHesitationMs: typical, level: guideLevel, loop: true,
+      })
+      : EMPTY;
+    if (rt.flash.until > now && rt.flash.notes.length) frame = { ...frame, flash: rt.flash.notes };
+    const fk = frameKey(frame);
+    if (fk !== rt.frameKey) {
+      rt.frameKey = fk;
+      rt.frame = frame;
+      services.lights?.render(frame);
+    }
+    const elapsedSec = Math.floor(Math.max(0, now - rt.startPerf) / 1000);
+    const status: SessionStatus = rt.countIn !== null ? 'countIn' : 'running';
+    const sig = [
+      status, rt.countIn, st.stepIndex, fk, st.stats.stepsHit, st.stats.stepsTotal, st.loops, rt.latest?.seq ?? 0,
+      rt.colour, rt.passAcc.length, rt.struggle, elapsedSec,
+    ].join('~');
+    if (sig === rt.viewSig || !mounted.current) return;
+    rt.viewSig = sig;
+    setView({
+      status,
+      mode: rt.cfg.mode,
+      countIn: rt.countIn,
+      stepIndex: st.stepIndex,
+      frame: rt.frame,
+      stepsHit: st.stats.stepsHit,
+      stepsTotal: st.stats.stepsTotal,
+      accuracy: st.stats.accuracy,
+      loops: st.loops,
+      latest: rt.latest,
+      transitions: [...rt.gaps].map(([key, gaps]) => ({ key, gaps: [...gaps] })),
+      colour: rt.colour,
+      passAccuracies: [...rt.passAcc],
+      struggle: rt.struggle,
+      elapsedSec,
+    });
+  }, [services]);
+
+  // ── Teardown & saving ───────────────────────────────────────────────────
+
+  const teardown = useCallback((rt: Runtime) => {
+    rt.backing?.stop();
+    rt.backing = null;
+    for (const t of rt.timers) clearTimeout(t);
+    rt.timers.clear();
+    for (const t of rt.skipTimers) clearTimeout(t);
+    rt.skipTimers = [];
+    services.lights?.clear();
+  }, [services]);
+
+  const finalize = useCallback(async (silent: boolean): Promise<SessionResult | null> => {
+    const rt = rtRef.current;
+    if (!rt || rt.stopping) return null;
+    rt.stopping = true;
+    rtRef.current = null;
+    const now = perf();
+    teardown(rt);
+    const stats = rt.engine.stop(now);
+    const rec = rt.recorder.stop(now);
+    if (mounted.current) setView({ ...IDLE_VIEW, status: 'saving', mode: rt.cfg.mode });
+    const done = (r: SessionResult | null) => {
+      if (mounted.current) {
+        setView({ ...IDLE_VIEW, mode: rt.cfg.mode });
+        if (r && !silent) setResult(r);
+      }
+      return r;
+    };
+    if (stats.stepsTotal === 0 && !rec) return done(null);
+
+    let recordingId: string | undefined;
+    if (rec) {
+      try {
+        await services.recordings.save(rec);
+        recordingId = rec.id;
+      } catch {
+        recordingId = undefined; // the session still counts without its recording
+      }
+    }
+    const p = services.profiles.get(rt.profileId);
+    if (!p) return done(null);
+    const progressBefore = p.songProgress[songId] ?? newSongProgress(songId, p.settings.defaultGuideLevel);
+    const summary: SessionSummary = {
+      id: newId('session'),
+      songId,
+      styleId: rt.cfg.arrangement.styleId,
+      mode: rt.cfg.mode,
+      handsMode: rt.cfg.hands,
+      tempoFactor: rt.cfg.tempoFactor,
+      guideLevel: rt.cfg.guideLevel,
+      startedAt: rt.startedAt,
+      stats,
+      recordingId,
+    };
+    const symbols = [...new Set(chartSymbols(rt.cfg.arrangement.chart))];
+    let profileAfter: Profile;
+    try {
+      profileAfter = services.profiles.recordSession(rt.profileId, summary, symbols);
+    } catch {
+      return done(null);
+    }
+    const progressAfter = profileAfter.songProgress[songId] ?? progressBefore;
+    return done({ summary, progressBefore, progressAfter, profileAfter, recordingId });
+  }, [services, songId, teardown]);
+
+  // ── Engine events ───────────────────────────────────────────────────────
+
+  const closeSegment = (rt: Runtime) => {
+    const s = rt.seg;
+    rt.seg = null;
+    if (!s || s.attempts < 2) return;
+    rt.passAcc.push(s.hits / s.attempts);
+    if (s.hes.length) rt.passHes.push(median(s.hes));
+    rt.struggle = assessStruggle(rt.passAcc.slice(-6), rt.cfg.mode === 'wait' ? rt.passHes.slice(-6) : undefined);
+  };
+
+  const track = (rt: Runtime, stepIdx: number, hit: boolean, hesMs?: number) => {
+    const step = rt.cfg.arrangement.steps[stepIdx];
+    if (!step) return;
+    const key = Math.floor(step.startBeat / rt.cfg.loopBeats + 1e-6);
+    if (rt.seg && (key !== rt.seg.key || stepIdx < rt.seg.lastIdx)) closeSegment(rt);
+    if (!rt.seg) rt.seg = { key, lastIdx: stepIdx, hits: 0, attempts: 0, hes: [] };
+    rt.seg.attempts++;
+    if (hit) rt.seg.hits++;
+    if (hesMs !== undefined) rt.seg.hes.push(hesMs);
+    rt.seg.lastIdx = stepIdx;
+  };
+
+  /** Wait mode: play the app's part of steps the engine skipped (no player notes), spread by their beats. */
+  const scheduleSkipped = (rt: Runtime, fromIdx: number, toIdx: number, includeFrom: boolean) => {
+    const { arrangement, hands, styleId } = rt.cfg;
+    const steps = arrangement.steps;
+    const n = steps.length;
+    if (n === 0) return;
+    for (const t of rt.skipTimers) clearTimeout(t);
+    rt.skipTimers = [];
+    const msPerBeat = 60000 / rt.bpm;
+    const loopLen = rt.engine.loopLengthBeats();
+    const base = steps[fromIdx].startBeat;
+    let k = includeFrom ? fromIdx : (fromIdx + 1) % n;
+    for (let guard = 0; guard < n && k !== toIdx; guard++) {
+      const step = steps[k];
+      let beats = step.startBeat - base;
+      if (beats < 0 || (beats === 0 && k !== fromIdx)) beats += loopLen;
+      const t = setTimeout(() => services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId), beats * msPerBeat);
+      rt.skipTimers.push(t);
+      k = (k + 1) % n;
+    }
+  };
+
+  const handle = (rt: Runtime, events: EngineEvent[], now: number) => {
+    const { arrangement, mode, hands, styleId } = rt.cfg;
+    const chart = arrangement.chart;
+    let completed: number | null = null;
+    let wrong: number | null = null;
+    let finished = false;
+    for (const ev of events) {
+      switch (ev.type) {
+        case 'wrongNote':
+          rt.wrongByStep.set(ev.stepIndex, (rt.wrongByStep.get(ev.stepIndex) ?? 0) + 1);
+          wrong = ev.stepIndex;
+          break;
+        case 'stepComplete': {
+          const step = arrangement.steps[ev.stepIndex];
+          const hit = mode === 'playalong' || (rt.wrongByStep.get(ev.stepIndex) ?? 0) <= 1;
+          rt.wrongByStep.delete(ev.stepIndex);
+          track(rt, ev.stepIndex, hit, mode === 'wait' ? ev.ms : undefined);
+          if (mode === 'wait' && step) {
+            services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId);
+            completed = ev.stepIndex;
+          }
+          if (step?.isChordChange && ev.played && ev.played.length) {
+            const expected = chart.events[step.chordIndex]?.chord;
+            const fb = expected ? describePlayed(expected, ev.played, chart.key, rt.lastPlayed) : null;
+            if (fb) rt.colour = fb.message;
+          }
+          if (ev.played && ev.played.length) rt.lastPlayed = ev.played;
+          break;
+        }
+        case 'stepMissed':
+          rt.wrongByStep.delete(ev.stepIndex);
+          track(rt, ev.stepIndex, false);
+          break;
+        case 'chordChange': {
+          if (!ev.transition || ev.ms === undefined) break;
+          const list = rt.gaps.get(ev.transition) ?? [];
+          const prev = list.length ? list[list.length - 1] : undefined;
+          list.push(ev.ms);
+          rt.gaps.set(ev.transition, list.slice(-12));
+          rt.latest = { key: ev.transition, ms: ev.ms, trend: changeTrend(ev.transition, ev.ms, prev, mode), seq: (rt.latest?.seq ?? 0) + 1 };
+          break;
+        }
+        case 'finished':
+          finished = true;
+          break;
+        case 'loop':
+          break;
+      }
+    }
+    const st = rt.engine.getState();
+    if (wrong !== null) {
+      const ws = arrangement.steps[wrong];
+      const notes = st.expected.length ? st.expected : ws ? [...new Set(playerNotes(ws, hands).map(n => n.midi))] : [];
+      rt.flash = { notes, until: now + FLASH_MS };
+      // Repaint once the flash is over even if nothing else happens (wait mode can sit still).
+      const t = setTimeout(() => { rt.timers.delete(t); if (rtRef.current === rt) publish(rt, perf()); }, FLASH_MS + 20);
+      rt.timers.add(t);
+    }
+    if (completed !== null && st.status === 'running') scheduleSkipped(rt, completed, st.stepIndex, false);
+    if (finished) void finalize(false);
+  };
+
+  // ── Note input ──────────────────────────────────────────────────────────
+
+  useNoteInput(e => {
+    const rt = rtRef.current;
+    if (!rt || rt.stopping) return;
+    rt.recorder.record(e);
+    const events = rt.engine.input(e);
+    handle(rt, events, perf());
+    if (rtRef.current === rt) publish(rt, perf());
+  });
+
+  // ── Animation loop ──────────────────────────────────────────────────────
+
+  const active = view.status === 'countIn' || view.status === 'running' || view.status === 'listening';
+  useAnimationFrame(active, now => {
+    const l = listenRef.current;
+    if (l) {
+      const beat = l.startBeat + (perf() - l.t0) / l.msPerBeat;
+      const sounding = [...new Set(l.notes.filter(n => n.startBeat <= beat && beat < n.startBeat + n.beats).map(n => n.midi))].sort((a, b) => a - b);
+      const frame: GuideFrame = { ...EMPTY, now: sounding };
+      const fk = frameKey(frame);
+      if (fk !== l.frameKey) {
+        l.frameKey = fk;
+        l.frame = frame;
+        services.lights?.render(frame);
+        if (mounted.current) setView(v => ({ ...v, frame }));
+      }
+      return;
+    }
+    const rt = rtRef.current;
+    if (!rt || rt.stopping) return;
+    const t = Math.max(now, perf());
+    handle(rt, rt.engine.tick(t), t);
+    if (rtRef.current === rt) publish(rt, t);
+  });
+
+  // ── Public API ──────────────────────────────────────────────────────────
+
+  const start = useCallback((cfg: SessionConfig) => {
+    const p = profileRef.current;
+    if (!p || rtRef.current || listenRef.current) return;
+    void unlockAudio();
+    setResult(null);
+    const now = perf();
+    const engine = new PracticeEngine({ arrangement: cfg.arrangement, mode: cfg.mode, hands: cfg.hands, tempoFactor: cfg.tempoFactor, loop: true });
+    const bpm = engine.bpm();
+    const recorder = new SessionRecorder(p.id, songId, bpm);
+    recorder.start(now);
+    const rt: Runtime = {
+      cfg, profileId: p.id, engine, recorder, backing: null, startedAt: new Date().toISOString(), startPerf: now, bpm,
+      timers: new Set(), skipTimers: [], flash: { notes: [], until: 0 }, wrongByStep: new Map(), lastPlayed: undefined,
+      gaps: new Map(), latest: null, colour: null, seg: null, passAcc: [], passHes: [], struggle: 'fine',
+      frame: EMPTY, frameKey: '', countIn: null, stopping: false, viewSig: '',
+    };
+    rtRef.current = rt;
+    if (cfg.mode === 'wait') {
+      engine.start(now);
+      // Steps before the first one with player notes (e.g. the other hand only) are the app's to play.
+      const first = engine.getState().stepIndex;
+      if (first !== 0) scheduleSkipped(rt, 0, first, true);
+    } else {
+      rt.countIn = cfg.arrangement.chart.beatsPerBar || 4;
+      const backing = services.audio.startBacking({
+        arrangement: cfg.arrangement,
+        bpm,
+        hands: cfg.hands,
+        parts: { drums: true, bass: true, accompaniment: cfg.hands !== 'both', guide: cfg.guideLevel <= 1, click: false },
+        styleId: cfg.styleId,
+        loop: true,
+        countIn: true,
+        onBeat: beat => {
+          if (rtRef.current !== rt) return;
+          rt.countIn = beat < 0 ? Math.round(-beat) : null;
+          publish(rt, perf());
+        },
+      });
+      rt.backing = backing;
+      engine.start(backing.beatToPerfMs(0));
+    }
+    publish(rt, now);
+  }, [publish, services, songId, unlockAudio]);
+
+  const stop = useCallback((opts?: { silent?: boolean }) => finalize(opts?.silent ?? false), [finalize]);
+  const finalizeRef = useRef(finalize);
+  finalizeRef.current = finalize;
+
+  const listen = useCallback((cfg: SessionConfig) => {
+    if (rtRef.current || listenRef.current) return;
+    void unlockAudio();
+    const arr = cfg.arrangement;
+    let notes = arr.notes.filter(n => n.startBeat < cfg.loopBeats - 1e-6);
+    if (!notes.length) notes = arr.notes;
+    if (!notes.length) return;
+    const bpm = arr.chart.bpm * cfg.tempoFactor;
+    const token = Date.now() + Math.random();
+    const startBeat = Math.min(...notes.map(n => n.startBeat));
+    listenRef.current = { token, notes, t0: perf() + 50, msPerBeat: 60000 / bpm, startBeat, frame: EMPTY, frameKey: '' };
+    setView({ ...IDLE_VIEW, status: 'listening', mode: cfg.mode });
+    void services.audio.playNotes(notes, bpm).then(() => {
+      if (listenRef.current?.token !== token) return;
+      listenRef.current = null;
+      services.lights?.clear();
+      if (mounted.current) setView(v => ({ ...v, status: 'idle', frame: EMPTY }));
+    });
+  }, [services, unlockAudio]);
+
+  const stopListening = useCallback(() => {
+    if (!listenRef.current) return;
+    listenRef.current = null;
+    services.audio.stopAll();
+    services.lights?.clear();
+    setView(v => ({ ...v, status: 'idle', frame: EMPTY }));
+  }, [services]);
+
+  const clearResult = useCallback(() => setResult(null), []);
+
+  // ── Unmount: stop everything, keep what was played ──────────────────────
+
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+      if (listenRef.current) {
+        listenRef.current = null;
+        services.audio.stopAll();
+      }
+      if (rtRef.current) void finalizeRef.current(true);
+      services.lights?.clear();
+    };
+  }, [services]);
+
+  return { view, result, start, stop, listen, stopListening, clearResult };
+}

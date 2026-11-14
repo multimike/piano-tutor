@@ -13,6 +13,8 @@ export interface Toast {
   kind: 'info' | 'success' | 'warn';
 }
 
+export interface MidiStatus { supported: boolean; ok: boolean; error?: string; inputs: MidiPortInfo[]; outputs: MidiPortInfo[] }
+
 export interface AppState {
   services: Services;
   profile: Profile | null;
@@ -22,7 +24,9 @@ export interface AppState {
   selectProfile(id: string | null): void;
   /** Immutable profile update helper for the current profile. */
   updateProfile(fn: (p: Profile) => Profile): void;
-  midiStatus: { supported: boolean; ok: boolean; error?: string; inputs: MidiPortInfo[]; outputs: MidiPortInfo[] };
+  midiStatus: MidiStatus;
+  /** Re-request MIDI access (retries after a denial) and re-scan ports; updates `midiStatus`. */
+  refreshMidi(): Promise<MidiStatus>;
   /** Ensure audio is unlocked (call from a click handler). */
   unlockAudio(): Promise<void>;
   toasts: Toast[];
@@ -52,7 +56,7 @@ export function AppProvider({ services, children }: { services: Services; childr
     return last && profiles.get(last) ? last : null;
   });
   const [history, setHistory] = useState<Screen[]>(() => [profileId ? { name: 'home' } : { name: 'profiles' }]);
-  const [midiStatus, setMidiStatus] = useState<AppState['midiStatus']>({
+  const [midiStatus, setMidiStatus] = useState<MidiStatus>({
     supported: false, ok: false, inputs: [], outputs: [],
   });
   const [toasts, setToasts] = useState<Toast[]>([]);
@@ -72,13 +76,23 @@ export function AppProvider({ services, children }: { services: Services; childr
     window.setTimeout(() => setToasts(t => t.filter(x => x.id !== id)), 4500);
   }, []);
 
+  const readMidiStatus = useCallback(async (): Promise<MidiStatus> => {
+    const res = await midi.init();
+    return { supported: res.ok || MidiManager.isSupported(), ok: res.ok, error: res.error, inputs: midi.inputs(), outputs: midi.outputs() };
+  }, [midi]);
+
+  const refreshMidi = useCallback(async (): Promise<MidiStatus> => {
+    const next = await readMidiStatus();
+    setMidiStatus(next);
+    return next;
+  }, [readMidiStatus]);
+
   // MIDI init + hot-plug "wake up".
   useEffect(() => {
     let cancelled = false;
     const refresh = () => setMidiStatus(s => ({ ...s, inputs: midi.inputs(), outputs: midi.outputs() }));
-    midi.init().then(res => {
-      if (cancelled) return;
-      setMidiStatus({ supported: res.ok || MidiManagerSupported(services), ok: res.ok, error: res.error, inputs: midi.inputs(), outputs: midi.outputs() });
+    void readMidiStatus().then(next => {
+      if (!cancelled) setMidiStatus(next);
     });
     const off = midi.onDevicesChanged(connected => {
       refresh();
@@ -86,7 +100,7 @@ export function AppProvider({ services, children }: { services: Services; childr
     });
     const detachKeys = midi.attachComputerKeyboard(window);
     return () => { cancelled = true; off(); detachKeys(); };
-  }, [midi, services, toast]);
+  }, [midi, readMidiStatus, toast]);
 
   // Apply MIDI device selection from the profile.
   useEffect(() => {
@@ -105,9 +119,9 @@ export function AppProvider({ services, children }: { services: Services; childr
     return () => { driver.clear(); driver.dispose(); if (services.lights === driver) services.lights = null; };
   }, [lightsKey]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Audio volume from settings.
+  // Backing level from settings (the master gain — notes the app plays back to you — stays put).
   useEffect(() => {
-    if (profile) services.audio.setMasterVolume(profile.settings.backingVolume);
+    if (profile) services.audio.setBackingVolume(profile.settings.backingVolume);
   }, [services.audio, profile?.settings.backingVolume]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Monitor virtual input (and optionally MIDI) through the synth when enabled.
@@ -137,11 +151,7 @@ export function AppProvider({ services, children }: { services: Services; childr
 
   const value: AppState = {
     services, profile, screen: history[history.length - 1], navigate, back, selectProfile, updateProfile,
-    midiStatus, unlockAudio, toasts, toast,
+    midiStatus, refreshMidi, unlockAudio, toasts, toast,
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
-}
-
-function MidiManagerSupported(_services: Services): boolean {
-  return MidiManager.isSupported();
 }

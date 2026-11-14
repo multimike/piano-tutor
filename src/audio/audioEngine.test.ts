@@ -454,6 +454,23 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     expect(e.activeVoices()).toBe(0);
   });
 
+  it('stopPhrases silences playNotes/playRecording only, keeping live notes', async () => {
+    const e = new AudioEngine();
+    e.noteOn(60, 90);
+    const live = e.activeVoices();
+    const p = e.playNotes(phrase, 30);
+    const r = e.playRecording(recording);
+    const before = e.activeVoices();
+    expect(before).toBe(live + phrase.length + recording.notes.length);
+    e.stopPhrases();
+    await expect(p).resolves.toBeUndefined();
+    await expect(r).resolves.toBeUndefined();
+    expect(e.activeVoices()).toBe(live);
+    expect(live).toBeGreaterThan(0);
+    e.stopAll();
+    expect(e.activeVoices()).toBe(0);
+  });
+
   it('playPad voices pitch classes in C3–B3 with the root doubled below, on the pad', () => {
     const e = new AudioEngine();
     e.playPad([9, 0, 4, 16], 2); // Am (16 ≡ 4 is deduplicated)

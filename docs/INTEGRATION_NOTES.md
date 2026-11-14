@@ -18,10 +18,14 @@ Read the module source/JSDoc for details; these are the gotchas.
 - Events from start()/setTempoFactor are delivered on the next input()/tick().
 
 ## Coach / memory game
+- Struggle (`assessStruggle`) is fed one accuracy per **chord loop** (one pass of the chord cycle, e.g. 4 bars), not per pass of a whole arrangement, so the coach can react within a few minutes. Keep the last ~6 loops. Other screens assessing struggle should use the same unit.
+- MemoryState has `level` (next new round) and `roundLevel` (the round on screen — a retry after a level-down keeps the old level). `audio.stopPhrases()` stops only playNotes/playRecording phrases (live monitored notes and backings keep sounding); `stopAll()` stops everything.
 - `applySession(progress, summary, previousAccuracies?)` — pass previous accuracies of this song for good guide fading (store.recordSession does this).
 - MemoryGame: call `game.tick(performance.now())` every ~100 ms during 'yourTurn'. Round notes are in beats at `round.bpm` — play with `audio.playNotes(round.notes, round.bpm)`.
 
 ## MIDI / lights
+- `NoteInput.inputId` is set for source 'midi' (the MIDI input port id) — match against `midiStatus.inputs` to name the device heard.
+- `refreshMidi()` in AppContext re-requests access, re-scans ports and updates `midiStatus` (the header pill follows).
 - MidiManager(nav?) — real navigator by default. Computer keyboard uses physical key positions (e.code): A W S E D F T G Y H U J K O L P ; and Z/X = octave down/up. Text inputs block it.
 - `importSongFromMidi` throws `Error('No notes found in the selected MIDI tracks')` — catch & show. `parseMidiFile(...).tracks` are per-channel entries; pass indexes as `tracks`.
 - Light driver ignores render while disabled. Drivers: MidiChannelLightDriver; `probeChannel(midi, outputId, channel)` for the setup wizard.
@@ -29,6 +33,7 @@ Read the module source/JSDoc for details; these are the gotchas.
 - `fitFrameToRange(frame, lo, hi)` exists in lights/guide for small keyboards.
 
 ## Audio
+- `settings.backingVolume` drives `audio.setBackingVolume()` (AppContext applies it); the master gain stays at its default so the notes the app plays back to you don't follow the backing slider.
 - `audio.resume()` must be called from a user gesture (AppContext.unlockAudio()).
 - Extra: `playPad(pitchClasses, durSec)`, `setBackingVolume(v)`. Without AudioContext everything is silent but timing callbacks still work.
 - setBpm applies at the scheduling horizon (~0.12 s).

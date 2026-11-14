@@ -203,6 +203,8 @@ export interface NoteInput {
   /** performance.now() milliseconds. */
   timeMs: number;
   source: InputSource;
+  /** For source 'midi': id of the MIDI input port it came from (match against MidiPortInfo.id). */
+  inputId?: string;
 }
 
 export interface MidiPortInfo {

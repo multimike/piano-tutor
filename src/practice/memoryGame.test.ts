@@ -365,7 +365,9 @@ describe('MemoryGame', () => {
     g.nextRound();
     g.beginAnswer();
     failRound(g);
-    expect(g.getState().level).toBe(2);
+    expect(g.getState()).toMatchObject({ level: 2, roundLevel: 3 });
+    expect(g.retry()).toMatchObject({ level: 2, roundLevel: 3 });
+    expect(g.nextRound()).toMatchObject({ level: 2, roundLevel: 2 });
 
     const low = new MemoryGame(popC, 1, 4);
     for (let i = 0; i < 4; i++) {

@@ -1,0 +1,148 @@
+/* Library screen (prefix .lib-). Uses design tokens only, so light and dark themes both work. */
+
+.lib { display: flex; flex-direction: column; gap: 20px; min-width: 0; }
+
+.lib-head {
+  display: flex; align-items: flex-end; justify-content: space-between; gap: 14px 20px; flex-wrap: wrap;
+}
+.lib-head h1 { margin-bottom: 2px; }
+.lib-sub { margin: 0; }
+.lib-head .seg { max-width: 100%; flex-wrap: wrap; }
+.lib-count {
+  display: inline-block; min-width: 1.5em; margin-left: 4px; padding: 0 6px; border-radius: 999px;
+  background: var(--accent-soft); color: var(--accent-ink); font-size: 0.78rem; line-height: 1.5;
+}
+
+.lib-panel { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.lib-panel-title { margin: 0; }
+.lib-panel-intro { margin: 0 0 4px; max-width: 64ch; }
+
+.lib-grid {
+  display: grid; gap: 14px;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 300px), 1fr));
+  align-items: start;
+}
+
+/* ─── Song card ─────────────────────────────────────────────────────────── */
+
+.lib-card {
+  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  position: relative; overflow: hidden;
+}
+/* A thin wood-grain rail on top, warming to amber when the song is active. */
+.lib-card::before {
+  content: ''; position: absolute; inset: 0 0 auto; height: 4px;
+  background: linear-gradient(90deg, var(--surface-2), var(--line));
+}
+.lib-card-active { border-color: var(--accent); }
+.lib-card-active::before { background: linear-gradient(90deg, var(--accent), var(--lit-next)); }
+
+.lib-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 8px; flex-wrap: wrap; }
+.lib-card-titles { flex: 1 1 160px; }
+.lib-card-titles { min-width: 0; }
+.lib-card-title { margin: 0; overflow-wrap: anywhere; }
+.lib-card-artist { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
+.lib-card-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+
+.lib-meta, .lib-preview-meta {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px;
+  margin: 0; color: var(--ink-2); font-size: 0.9rem;
+}
+.lib-dot { color: var(--muted); }
+
+.lib-numerals { margin: 0; font-weight: 650; color: var(--ink); letter-spacing: 0.02em; }
+.lib-feel { margin: 0; color: var(--teal); font-style: italic; font-size: 0.92rem; }
+.lib-desc { margin: 0; color: var(--ink-2); }
+
+/* Chord tiles look like little key caps under a warm light. */
+.lib-chords { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 0; padding: 0; list-style: none; }
+.lib-chord {
+  min-width: 2.6em; padding: 4px 8px; text-align: center;
+  font-family: var(--font-display); font-weight: 700; font-size: 0.95rem;
+  background: var(--key-white); color: var(--key-black);
+  border: 1px solid var(--key-white-edge); border-bottom: 3px solid var(--key-white-edge);
+  border-radius: 6px;
+}
+.lib-chord:first-child { border-bottom-color: var(--accent); }
+.lib-chord-more { background: transparent; border-color: transparent; color: var(--muted); font-weight: 600; min-width: 0; }
+
+.lib-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
+.lib-actions-minor { gap: 2px; margin-top: -4px; margin-left: -8px; }
+.lib-actions-minor .lib-remove { margin-left: auto; }
+.lib-active { display: inline-flex; align-items: center; gap: 4px; }
+
+.lib-tip { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; border: 1.5px dashed var(--line); }
+.lib-tip-title { margin: 0; }
+.lib-tip p { margin: 0; color: var(--ink-2); }
+
+/* ─── Imports ───────────────────────────────────────────────────────────── */
+
+.lib-import-hero { display: flex; align-items: center; justify-content: space-between; gap: 14px 24px; flex-wrap: wrap; }
+.lib-import-hero-text { flex: 1 1 260px; min-width: 0; }
+.lib-import-hero-text h3 { margin-bottom: 4px; }
+.lib-import-hero-text p { margin: 0; color: var(--ink-2); max-width: 56ch; }
+
+.lib-picker { position: relative; display: inline-flex; max-width: 100%; }
+.lib-file-input {
+  position: absolute; width: 1px; height: 1px; opacity: 0; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap;
+}
+.lib-file-input:focus-visible + .lib-file-label { outline: 2px solid var(--accent); outline-offset: 2px; }
+.lib-file-label { cursor: pointer; white-space: normal; text-align: center; }
+
+/* ─── Import modal (rendered in a portal) ───────────────────────────────── */
+
+.lib-import { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.lib-import-file { margin: -6px 0 0; overflow-wrap: anywhere; }
+.lib-import-fields { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); }
+.lib-import-fields .input { width: 100%; min-width: 0; }
+
+.lib-fieldset { border: 1px solid var(--line); border-radius: var(--radius-sm); padding: 8px 12px 10px; margin: 0; min-width: 0; }
+.lib-fieldset legend { padding: 0 4px; font-size: 0.86rem; font-weight: 600; color: var(--muted); }
+.lib-tracks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.lib-track { display: flex; align-items: center; gap: 10px; padding: 4px 0; }
+.lib-track input { accent-color: var(--accent); width: 18px; height: 18px; flex-shrink: 0; }
+.lib-track label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; cursor: pointer; min-width: 0; }
+.lib-track-name { font-weight: 600; overflow-wrap: anywhere; }
+
+.lib-preview { background: var(--surface-2); border-radius: var(--radius-sm); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.lib-preview p { margin: 0; }
+.lib-preview-title { margin: 0; font-size: 1rem; }
+.lib-chords-preview { max-height: 150px; overflow-y: auto; }
+
+.lib-listen { display: flex; flex-direction: column; gap: 6px; }
+.lib-listen p { margin: 0; }
+.lib-levels { display: grid; gap: 8px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 150px), 1fr)); }
+.lib-level { justify-content: flex-start; gap: 8px; white-space: normal; text-align: left; }
+.lib-level-no {
+  display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 999px; flex-shrink: 0;
+  background: var(--surface-2); color: var(--ink-2); font-size: 0.8rem; font-weight: 700;
+}
+.lib-level-label { color: var(--muted); font-weight: 550; }
+.lib-level-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.lib-level-on .lib-level-no { background: var(--accent); color: var(--key-black); animation: lib-glow 1.2s ease-in-out infinite; }
+.lib-level-on .lib-level-label { color: var(--accent-ink); }
+
+.lib-check { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.lib-check input { accent-color: var(--accent); width: 18px; height: 18px; margin-top: 2px; flex-shrink: 0; }
+
+.lib-error {
+  margin: 0; padding: 10px 12px; border-radius: var(--radius-sm);
+  background: var(--warn-soft); color: var(--ink);
+  border-left: 4px solid var(--warn);
+}
+.lib-note { margin: 0; color: var(--muted); border-top: 1px solid var(--line); padding-top: 10px; }
+.lib-modal-footer { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: 8px; width: 100%; }
+
+@keyframes lib-glow {
+  0%, 100% { box-shadow: 0 0 0 0 var(--lit-next); }
+  50% { box-shadow: 0 0 0 4px var(--lit-next); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .lib-level-on .lib-level-no { animation: none; }
+}
+
+@media (max-width: 640px) {
+  .lib-head { align-items: stretch; }
+  .lib-head .seg { align-self: flex-start; }
+  .lib-import-hero .lib-picker, .lib-import-hero .lib-file-label { width: 100%; }
+}
