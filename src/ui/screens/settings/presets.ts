@@ -66,3 +66,47 @@ export function exportFileName(name: string, date: Date = new Date()): string {
   const d = String(date.getDate()).padStart(2, '0');
   return `piano-tutor-${slug}-${y}-${mo}-${d}.json`;
 }
+
+/** Known lit-key keyboards. Choosing one fills in the channel, mute and range. */
+export interface LightDevicePreset {
+  id: string;
+  label: string;
+  /** Matches the MIDI output name this keyboard shows up as. */
+  outputPattern: RegExp;
+  channel: number;
+  muteChannel: boolean;
+  lowest: Midi;
+  highest: Midi;
+  /** Short setup note shown under the picker. */
+  help: string;
+}
+
+/**
+ * Casio LK series (LK-280, LK-S250, …): keys light for notes received on the "navigate" channels.
+ * The right-hand navigate channel defaults to 4 (left = 3) and goes back to the default every time
+ * the keyboard is switched off (FUNCTION → MIDI → "Navi. Ch"). LK-280: 61 keys, C2–C7. It shows up
+ * as "CASIO USB-MIDI".
+ */
+export const LIGHT_DEVICE_PRESETS: LightDevicePreset[] = [
+  {
+    id: 'casio-lk',
+    label: 'Casio LK-280 / LK series',
+    outputPattern: /casio/i,
+    channel: 4,
+    muteChannel: true,
+    lowest: 36,
+    highest: 96,
+    help: 'Lights use the keyboard\'s "Navigate" channel (FUNCTION → MIDI → Navi. Ch), which is 04 after every power-on. ' +
+      'If the lit notes still sound, press PART SELECT until both navigate channels are silent.',
+  },
+];
+
+/** The preset whose settings match the current light config, if any. */
+export function matchLightDevice(cfg: { channel: number; lowest: Midi; highest: Midi }): LightDevicePreset | undefined {
+  return LIGHT_DEVICE_PRESETS.find(p => p.channel === cfg.channel && p.lowest === cfg.lowest && p.highest === cfg.highest);
+}
+
+/** A preset that fits one of the connected outputs (e.g. "CASIO USB-MIDI" → Casio LK). */
+export function suggestLightDevice(outputNames: string[]): LightDevicePreset | undefined {
+  return LIGHT_DEVICE_PRESETS.find(p => outputNames.some(n => p.outputPattern.test(n)));
+}

@@ -15,8 +15,8 @@ import { Section, SettingRow, SwitchRow } from './settings/controls';
 import { KeyMap } from './settings/KeyMap';
 import { downloadTextFile } from './profiles/profileFiles';
 import {
-  BLINK_SPEEDS, CHANNELS, describeRange, exportFileName, KEYBOARD_PRESETS, matchPreset, MIN_SPAN, noteOptions,
-  RANGE_MAX, RANGE_MIN, SESSION_LENGTHS, TEST_CHORD, TEST_LIGHTS_MS,
+  BLINK_SPEEDS, CHANNELS, describeRange, exportFileName, KEYBOARD_PRESETS, LIGHT_DEVICE_PRESETS, matchLightDevice,
+  matchPreset, MIN_SPAN, noteOptions, RANGE_MAX, RANGE_MIN, SESSION_LENGTHS, suggestLightDevice, TEST_CHORD, TEST_LIGHTS_MS,
 } from './settings/presets';
 import './settings/SettingsScreen.css';
 
@@ -31,7 +31,7 @@ export function SettingsScreen(): JSX.Element {
   const s = profile.settings;
   const lights = s.lights;
   const ids = {
-    input: useId(), output: useId(), lo: useId(), hi: useId(), vol: useId(), lightOut: useId(), channel: useId(),
+    input: useId(), output: useId(), lo: useId(), hi: useId(), vol: useId(), lightOut: useId(), channel: useId(), device: useId(),
     sizeLabel: useId(), litRangeLabel: useId(), blinkLabel: useId(), lengthLabel: useId(),
   };
 
@@ -150,6 +150,17 @@ export function SettingsScreen(): JSX.Element {
     setLights({ channel, enabled: true, outputId: lightsOutput });
     setLightNote(`Found it — channel ${channel}. Lit keys are on.`);
     toast(`💡 Lit keys found on channel ${channel}`, 'success');
+  };
+
+  // ─── known lit-key keyboards (e.g. Casio LK-280) ───────────────────────────
+  const device = matchLightDevice(lights);
+  const suggested = device ? undefined : suggestLightDevice(ports.outputs.map(o => o.name));
+  const applyDevice = (id: string) => {
+    const d = LIGHT_DEVICE_PRESETS.find(x => x.id === id);
+    if (!d) return;
+    const out = lightsOutput ?? ports.outputs.find(o => d.outputPattern.test(o.name))?.id;
+    setLights({ channel: d.channel, muteChannel: d.muteChannel, lowest: d.lowest, highest: d.highest, outputId: out, enabled: !!out });
+    setLightNote(out ? `Set up for ${d.label} — press "Test lights" to check.` : `Set up for ${d.label}. Plug it in and choose it as the output.`);
   };
 
   const litPreset = matchPreset(lights.lowest, lights.highest);
@@ -321,6 +332,23 @@ export function SettingsScreen(): JSX.Element {
         title="Lit keys"
         intro={<>Some keyboards can light their own keys to show you what to play. Models differ — many light up when they receive notes on one MIDI channel, others use their own (proprietary) messages the app can't drive yet. The on-screen guide always works.</>}
       >
+        {suggested && (
+          <div className="card-flat row-between st-device-suggest">
+            <span>Looks like a <strong>{suggested.label}</strong> is connected.</span>
+            <button type="button" className="btn btn-primary btn-sm" onClick={() => applyDevice(suggested.id)}>Set it up</button>
+          </div>
+        )}
+        <SettingRow label="Keyboard model" htmlFor={ids.device} hint={device?.help ?? 'Pick yours if it is listed — otherwise choose the channel below.'}>
+          <select
+            id={ids.device}
+            className="input st-select"
+            value={device?.id ?? ''}
+            onChange={e => applyDevice(e.target.value)}
+          >
+            <option value="">Other / not listed</option>
+            {LIGHT_DEVICE_PRESETS.map(d => <option key={d.id} value={d.id}>{d.label}</option>)}
+          </select>
+        </SettingRow>
         <SwitchRow
           label="Use lit keys"
           checked={lights.enabled}

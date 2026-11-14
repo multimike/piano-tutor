@@ -252,3 +252,5 @@
   .st-row-inline .st-row-text { flex: 1 1 auto; }
   .st-row-inline .st-row-control { flex: none; padding-top: 2px; }
 }
+
+.st-device-suggest { margin-bottom: 4px; gap: 10px; }
