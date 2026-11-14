@@ -37,6 +37,9 @@ import { safeBpm } from './tempoMap';
 import { drumVoice, instrumentVoice, makeNoiseBuffer, type NoteParams, type SynthKit, type Voice } from './voices';
 
 export type Instrument = 'piano' | 'bass' | 'pad';
+
+/** How quickly a held pad fades when the chord changes (seconds). */
+export const PAD_CHANGE_FADE_SEC = 0.12;
 export type DrumKind = 'kick' | 'snare' | 'hat' | 'rim' | 'click' | 'clickAccent';
 
 export interface BackingOptions {
@@ -149,6 +152,8 @@ export class AudioEngine {
   private readonly live = new Map<number, Voice>();
   private readonly backings = new Set<BackingRun>();
   private readonly pending = new Set<Pending>();
+  /** Held chord sounds — playPad and wait-mode accompaniment — so releasePad can fade them on a chord change. */
+  private readonly padVoices = new Set<Voice>();
   /** Voices started by playNotes/playRecording (so stopPhrases can silence only those). */
   private readonly phraseVoices = new Set<Voice>();
   /** Running phrase schedulers (playNotes/playRecording). */
@@ -273,7 +278,12 @@ export class AudioEngine {
     const t = g.ctx.currentTime + 0.005;
     for (const n of accompanimentNotes(step, hands)) {
       // Wait mode can pause for a long time on the next step: cap the ring so it doesn't drone.
-      this.sound(g, g.backingBus, 'piano', { midi: n.midi, velocity: n.velocity, when: t, durSec: Math.min(Math.max(0.1, n.beats * spb), 4) });
+      const v = this.sound(g, g.backingBus, 'piano', { midi: n.midi, velocity: n.velocity, when: t, durSec: Math.min(Math.max(0.1, n.beats * spb), 4) });
+      // Held like the pad: faded by releasePad() when the learner moves to the next chord.
+      if (v) {
+        this.padVoices.add(v);
+        v.onEnded(() => this.padVoices.delete(v));
+      }
     }
     const drumStyle = resolveDrumStyleId(styleId);
     const bpb = beatsPerBar !== undefined && Number.isFinite(beatsPerBar) && beatsPerBar > 0 ? beatsPerBar : getStyle(drumStyle).beatsPerBar;
@@ -297,7 +307,26 @@ export class AudioEngine {
     const dur = Number.isFinite(durSec) ? Math.max(0.2, durSec) : 2;
     const vel = opts?.velocity ?? 70;
     const midis = [36 + pcs[0], ...pcs.map((p) => 48 + p)];
-    for (const m of midis) this.sound(g, g.backingBus, 'pad', { midi: m, velocity: vel, when, durSec: dur });
+    for (const m of midis) {
+      const v = this.sound(g, g.backingBus, 'pad', { midi: m, velocity: vel, when, durSec: dur });
+      if (v) {
+        this.padVoices.add(v);
+        v.onEnded(() => this.padVoices.delete(v));
+      }
+    }
+  }
+
+  /**
+   * Fade out every pad that is still sounding (≈ `fadeSec`), e.g. when the learner moves to the next
+   * chord in wait mode — otherwise the old chord's pad rings on under the new one and they clash.
+   */
+  releasePad(fadeSec = PAD_CHANGE_FADE_SEC): void {
+    const g = this.graph;
+    if (!g || this.padVoices.size === 0) { this.padVoices.clear(); return; }
+    const now = g.ctx.currentTime;
+    const tau = Math.max(0.005, fadeSec / 3); // setTargetAtTime: ~95 % gone after 3 τ
+    for (const v of this.padVoices) v.release(now, tau);
+    this.padVoices.clear();
   }
 
   /** Start a backing track (drums, bass, accompaniment, guide, click) — see backingTimeline.ts. */
@@ -378,6 +407,7 @@ export class AudioEngine {
     this.voices = [];
     this.live.clear();
     this.phraseVoices.clear();
+    this.padVoices.clear();
     this.resolvePending();
   }
 

@@ -201,6 +201,7 @@ export function usePracticeSession(songId: string): PracticeSession {
   const teardown = useCallback((rt: Runtime) => {
     if (rt.pad.timer !== null) clearInterval(rt.pad.timer);
     rt.pad.timer = null;
+    services.audio.releasePad(0.3);
     rt.backing?.stop();
     rt.backing = null;
     for (const t of rt.timers) clearTimeout(t);
@@ -283,6 +284,8 @@ export function usePracticeSession(songId: string): PracticeSession {
     if (pad.chordIndex === chordIndex && pad.timer !== null) return;
     if (pad.timer !== null) clearInterval(pad.timer);
     pad.timer = null;
+    // New chord: fade the old chord's pad out quickly, so the two never sound on top of each other.
+    if (pad.chordIndex !== null && pad.chordIndex !== chordIndex) services.audio.releasePad();
     pad.chordIndex = chordIndex;
     const ev = rt.cfg.arrangement.chart.events[chordIndex];
     if (!ev) return;
@@ -357,8 +360,9 @@ export function usePracticeSession(songId: string): PracticeSession {
           rt.wrongByStep.delete(ev.stepIndex);
           track(rt, ev.stepIndex, ev.loop ?? rt.engine.getState().loops, hit, mode === 'wait' ? ev.ms : undefined);
           if (mode === 'wait' && step) {
-            services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId, arrangement.chart.beatsPerBar);
+            // Pad first: on a new chord it fades the old chord's sounds, then the new step's part starts clean.
             playPadLoop(rt, step.chordIndex, now);
+            services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId, arrangement.chart.beatsPerBar);
             completed = ev.stepIndex;
           }
           // Name colour only when the learner played something other than the notes they were asked for —

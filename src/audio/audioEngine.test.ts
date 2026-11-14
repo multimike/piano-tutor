@@ -367,6 +367,21 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     expect(e.activeVoices()).toBe(9);
   });
 
+  it('releasePad fades the held chord quickly so it does not clash with the next one', () => {
+    const e = new AudioEngine();
+    e.playPad([0, 4, 7], 3); // C major pad, would ring for 3 s + release tail
+    const before = ctxOf().sources().map((s) => s.stoppedAt ?? Infinity);
+    expect(Math.min(...before)).toBeGreaterThan(3);
+    e.releasePad(); // learner moved on to G
+    const after = ctxOf().sources().map((s) => s.stoppedAt ?? Infinity);
+    expect(Math.max(...after)).toBeLessThanOrEqual(0.3);
+    // A pad struck after the release is not affected by the earlier release.
+    e.playPad([7, 11, 2], 3);
+    const g = ctxOf().sources().slice(before.length).map((s) => s.stoppedAt ?? Infinity);
+    expect(Math.min(...g)).toBeGreaterThan(3);
+    expect(() => e.releasePad()).not.toThrow();
+  });
+
   it('kick sweeps 120 → 45 Hz', () => {
     const e = new AudioEngine();
     e.playDrum('kick', 0);

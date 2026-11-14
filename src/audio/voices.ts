@@ -12,8 +12,11 @@ export interface Voice {
   readonly start: number;
   /** AudioContext time after which every source has stopped (may move earlier on release/kill). */
   readonly end: number;
-  /** Start the natural release phase at `when` (used by live noteOff). */
-  release(when: number): void;
+  /**
+   * Start the release phase at `when` (used by live noteOff). `tau` (seconds) overrides the voice's own
+   * release time constant — e.g. a short fade when a held chord gives way to the next one.
+   */
+  release(when: number, tau?: number): void;
   /** Fade out very quickly (a few ms) from `when` (default: now) and stop. */
   kill(when?: number): void;
   /** Called once, when the voice has finished and its nodes were disconnected. */
@@ -76,12 +79,13 @@ class NodeVoice implements Voice {
     return this.stopAt;
   }
 
-  release(when: number): void {
+  release(when: number, tau?: number): void {
     if (this.done) return;
     const t = Math.max(when, this.ctx.currentTime);
+    const k = tau !== undefined && Number.isFinite(tau) && tau > 0 ? tau : this.releaseTau;
     holdParam(this.out.gain, t);
-    this.out.gain.setTargetAtTime(0, t, this.releaseTau);
-    this.stopSources(t + this.releaseTau * 6);
+    this.out.gain.setTargetAtTime(0, t, k);
+    this.stopSources(t + k * 6);
   }
 
   kill(when?: number): void {
