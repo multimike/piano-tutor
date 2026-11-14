@@ -167,15 +167,16 @@ describe('PracticeScreen', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
   });
 
-  it('flashes the expected keys after a wrong note', async () => {
+  it('lights only the keys to press — steady, no blinking "next" keys, no flash after a wrong note', async () => {
     const { services, container } = renderWithApp(<PracticeScreen songId={SONG} />);
     await settle();
     fireEvent.click(screen.getByRole('button', { name: 'Start' }));
     const expected = stepMidis(0);
     const wrong = [61, 63, 66].find(m => !expected.includes(m))!;
     playChord(services, [wrong]);
-    const flashed = container.querySelectorAll('.pk-flash');
-    expect(flashed.length).toBeGreaterThan(0);
+    expect(container.querySelectorAll('.pk-flash')).toHaveLength(0);
+    expect(container.querySelectorAll('.pk-next')).toHaveLength(0);
+    expect(container.querySelectorAll('.pk-now').length).toBe(new Set(expected).size);
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
   });
 

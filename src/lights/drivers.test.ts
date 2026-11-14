@@ -2,7 +2,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GuideFrame, LightConfig } from '../core/types';
 import {
   DEFAULT_LIGHT_CONFIG,
-  FLASH_MS,
   MidiChannelLightDriver,
   probeChannel,
 } from './drivers';
@@ -99,92 +98,32 @@ describe('MidiChannelLightDriver', () => {
     expect(m.take()).toEqual([[0x81, 67, 0], [0x91, 57, 100]]);
   });
 
-  it('`next` blinks with blinkMs period (toggle every blinkMs/2) and stops when gone', () => {
+  it('lights only the keys to press: `next`, flash, colour and safe layers are ignored', () => {
     const m = fakeMidi();
-    const d = new MidiChannelLightDriver(m, cfg({ blinkMs: 400 }));
-    d.render(frame({ now: [60, 64, 67], next: [65, 69] }));
-    expect(m.take()).toEqual([[0x90, 60, 100], [0x90, 64, 100], [0x90, 65, 100], [0x90, 67, 100], [0x90, 69, 100]]);
-    vi.advanceTimersByTime(199);
-    expect(m.take()).toEqual([]);
-    vi.advanceTimersByTime(1);
-    expect(m.take()).toEqual([[0x80, 65, 0], [0x80, 69, 0]]);
-    vi.advanceTimersByTime(200);
-    expect(m.take()).toEqual([[0x90, 65, 100], [0x90, 69, 100]]);
-    // Re-rendering the same frame does not restart or disturb the blink
-    d.render(frame({ now: [60, 64, 67], next: [65, 69] }));
-    expect(m.take()).toEqual([]);
-    vi.advanceTimersByTime(200);
-    expect(m.take()).toEqual([[0x80, 65, 0], [0x80, 69, 0]]);
-    // next gone → lights for next stay off, timer stops
-    d.render(frame({ now: [60, 64, 67] }));
-    expect(m.take()).toEqual([]);
-    vi.advanceTimersByTime(2000);
-    expect(m.take()).toEqual([]);
+    const d = new MidiChannelLightDriver(m, cfg({ velocity: 100, blinkMs: 400 }));
+    d.render(frame({ now: [60, 64, 67], next: [65, 69], flash: [62], colour: [71], safe: [62, 69] }));
+    expect(m.take()).toEqual([[0x90, 60, 100], [0x90, 64, 100], [0x90, 67, 100]]);
+    vi.advanceTimersByTime(5000);
+    expect(m.take()).toEqual([]); // nothing blinks or flashes
   });
 
-  it('a next key that becomes a now key stays lit steadily', () => {
+  it('a frame with only `next` keys leaves the keyboard dark', () => {
     const m = fakeMidi();
     const d = new MidiChannelLightDriver(m, cfg());
-    d.render(frame({ now: [60], next: [65] }));
-    vi.advanceTimersByTime(200); // 65 off
-    m.take();
-    d.render(frame({ now: [65] }));
-    expect(m.take()).toEqual([[0x80, 60, 0], [0x90, 65, 100]]);
+    d.render(frame({ next: [65] }));
     vi.advanceTimersByTime(1000);
     expect(m.take()).toEqual([]);
   });
 
-  it('flash lights for 250ms, then turns off (edge-triggered)', () => {
+  it('when the next chord becomes the chord to press, it lights steadily', () => {
     const m = fakeMidi();
     const d = new MidiChannelLightDriver(m, cfg());
-    d.render(frame({ flash: [62] }));
-    expect(m.take()).toEqual([[0x90, 62, 100]]);
-    vi.advanceTimersByTime(100);
-    d.render(frame({ flash: [62] })); // same flash re-rendered: does not extend
-    vi.advanceTimersByTime(FLASH_MS - 100 - 1);
+    d.render(frame({ now: [60, 64, 67], next: [55, 59, 62] }));
+    m.take();
+    d.render(frame({ now: [55, 59, 62] }));
+    expect(m.take()).toEqual([[0x80, 60, 0], [0x80, 64, 0], [0x80, 67, 0], [0x90, 55, 100], [0x90, 59, 100], [0x90, 62, 100]]);
+    vi.advanceTimersByTime(1000);
     expect(m.take()).toEqual([]);
-    vi.advanceTimersByTime(1);
-    expect(m.take()).toEqual([[0x80, 62, 0]]);
-    d.render(frame({ flash: [62] })); // still present → no new flash
-    expect(m.take()).toEqual([]);
-    d.render(frame());
-    d.render(frame({ flash: [62] })); // newly appears again → flashes again
-    expect(m.take()).toEqual([[0x90, 62, 100]]);
-  });
-
-  it('flash on a key that is also `now` leaves it lit afterwards', () => {
-    const m = fakeMidi();
-    const d = new MidiChannelLightDriver(m, cfg());
-    d.render(frame({ now: [60], flash: [60] }));
-    vi.advanceTimersByTime(FLASH_MS);
-    expect(m.take()).toEqual([[0x90, 60, 100]]);
-  });
-
-  it('colour and safe are steady at lower velocity; higher layer wins', () => {
-    const m = fakeMidi();
-    const d = new MidiChannelLightDriver(m, cfg({ velocity: 100 }));
-    d.render(frame({ now: [60], colour: [71, 74], safe: [60, 62, 64, 67, 69, 74] }));
-    expect(m.take()).toEqual([
-      [0x90, 60, 100], // now beats safe
-      [0x90, 62, 25],
-      [0x90, 64, 25],
-      [0x90, 67, 25],
-      [0x90, 69, 25],
-      [0x90, 71, 50],
-      [0x90, 74, 50], // colour beats safe
-    ]);
-    // promoting a colour key to `now` re-sends note-on with the new velocity (no off)
-    d.render(frame({ now: [60, 71], colour: [74], safe: [60, 62, 64, 67, 69, 74] }));
-    expect(m.take()).toEqual([[0x90, 71, 100]]);
-  });
-
-  it('during the blink off-phase a next key that is also a colour key falls back to colour velocity', () => {
-    const m = fakeMidi();
-    const d = new MidiChannelLightDriver(m, cfg({ velocity: 100, blinkMs: 400 }));
-    d.render(frame({ next: [62], colour: [62] }));
-    expect(m.take()).toEqual([[0x90, 62, 100]]);
-    vi.advanceTimersByTime(200);
-    expect(m.take()).toEqual([[0x90, 62, 50]]);
   });
 
   it('octave-shifts out-of-range notes into the keyboard range', () => {
@@ -212,10 +151,10 @@ describe('MidiChannelLightDriver', () => {
   it('clear() sends note-offs for everything lit plus CC123 and stops timers', () => {
     const m = fakeMidi();
     const d = new MidiChannelLightDriver(m, cfg({ channel: 3 }));
-    d.render(frame({ now: [60, 64], next: [67], flash: [72] }));
+    d.render(frame({ now: [60, 64, 67] }));
     m.take();
     d.clear();
-    expect(m.take()).toEqual([[0x82, 60, 0], [0x82, 64, 0], [0x82, 67, 0], [0x82, 72, 0], [0xb2, 123, 0]]);
+    expect(m.take()).toEqual([[0x82, 60, 0], [0x82, 64, 0], [0x82, 67, 0], [0xb2, 123, 0]]);
     vi.advanceTimersByTime(5000);
     expect(m.take()).toEqual([]);
     // After clear, the same frame lights again (diff state was reset)
@@ -297,7 +236,7 @@ describe('MidiChannelLightDriver', () => {
   it('updateConfig to disabled turns everything off and ignores renders', () => {
     const m = fakeMidi();
     const d = new MidiChannelLightDriver(m, cfg());
-    d.render(frame({ now: [60], next: [62] }));
+    d.render(frame({ now: [60, 62] }));
     m.take();
     d.updateConfig(cfg({ enabled: false }));
     expect(m.take()).toEqual([[0x80, 60, 0], [0x80, 62, 0], [0xb0, 123, 0]]);
@@ -317,7 +256,7 @@ describe('MidiChannelLightDriver', () => {
   it('dispose() clears, restores muted volume, and becomes inert', () => {
     const m = fakeMidi();
     const d = new MidiChannelLightDriver(m, cfg({ muteChannel: true }));
-    d.render(frame({ now: [60], next: [62] }));
+    d.render(frame({ now: [60, 62] }));
     m.take();
     d.dispose();
     expect(m.take()).toEqual([[0x80, 60, 0], [0x80, 62, 0], [0xb0, 123, 0], [0xb0, 7, 100]]);
@@ -338,12 +277,12 @@ describe('MidiChannelLightDriver', () => {
       }) as unknown as typeof setTimeout,
       clearTimeout: (() => undefined) as typeof clearTimeout,
     };
-    const d = new MidiChannelLightDriver(m, cfg({ blinkMs: 600 }), timers);
-    d.render(frame({ next: [60] }));
-    expect(pending.map((p) => p.ms)).toEqual([300]);
+    const d = new MidiChannelLightDriver(m, cfg({ lowest: 60, highest: 61 }), timers);
+    d.celebrate();
+    expect(pending.length).toBeGreaterThan(0); // the sweep runs on the injected timers
     m.take();
-    pending[0].fn();
-    expect(m.take()).toEqual([[0x80, 60, 0]]);
+    while (pending.length) pending.shift()!.fn();
+    expect(m.take().some((b) => b[0] === 0x80)).toBe(true);
   });
 });
 

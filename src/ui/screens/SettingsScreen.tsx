@@ -15,7 +15,7 @@ import { Section, SettingRow, SwitchRow } from './settings/controls';
 import { KeyMap } from './settings/KeyMap';
 import { downloadTextFile } from './profiles/profileFiles';
 import {
-  BLINK_SPEEDS, CHANNELS, describeRange, exportFileName, KEYBOARD_PRESETS, LIGHT_DEVICE_PRESETS, matchLightDevice,
+  CHANNELS, describeRange, exportFileName, KEYBOARD_PRESETS, LIGHT_DEVICE_PRESETS, matchLightDevice,
   matchPreset, MIN_SPAN, noteOptions, RANGE_MAX, RANGE_MIN, SESSION_LENGTHS, suggestLightDevice, TEST_CHORD, TEST_LIGHTS_MS,
 } from './settings/presets';
 import './settings/SettingsScreen.css';
@@ -32,7 +32,7 @@ export function SettingsScreen(): JSX.Element {
   const lights = s.lights;
   const ids = {
     input: useId(), output: useId(), lo: useId(), hi: useId(), vol: useId(), lightOut: useId(), channel: useId(), device: useId(),
-    sizeLabel: useId(), litRangeLabel: useId(), blinkLabel: useId(), lengthLabel: useId(),
+    sizeLabel: useId(), litRangeLabel: useId(), lengthLabel: useId(),
   };
 
   // ─── saving ────────────────────────────────────────────────────────────────
@@ -393,14 +393,6 @@ export function SettingsScreen(): JSX.Element {
               const p = KEYBOARD_PRESETS.find(x => x.id === id);
               if (p) setLights({ lowest: p.lowest, highest: p.highest });
             }}
-          />
-        </SettingRow>
-        <SettingRow label="Blink speed" labelId={ids.blinkLabel} hint="How fast the next chord's keys blink before it arrives.">
-          <Segmented<number>
-            ariaLabel="Blink speed"
-            value={lights.blinkMs}
-            options={BLINK_SPEEDS.map(b => ({ value: b.value, label: b.label }))}
-            onChange={ms => setLights({ blinkMs: ms })}
           />
         </SettingRow>
         <div className="st-lights-test">

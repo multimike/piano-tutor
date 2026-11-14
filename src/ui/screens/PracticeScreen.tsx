@@ -158,7 +158,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
 
   const previewFrame = useMemo<GuideFrame>(() => {
     const first = arrangement.steps.find(s => playerNotes(s, hands).length > 0);
-    return first ? { ...EMPTY, next: [...new Set(playerNotes(first, hands).map(n => n.midi))].sort((a, b) => a - b) } : EMPTY;
+    return first ? { ...EMPTY, now: [...new Set(playerNotes(first, hands).map(n => n.midi))].sort((a, b) => a - b) } : EMPTY;
   }, [arrangement, hands]);
 
   const stageUp = result !== null && result.progressAfter.stage !== result.progressBefore.stage;

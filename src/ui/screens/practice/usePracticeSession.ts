@@ -12,6 +12,7 @@ import { chartSymbols, chordPitchClasses } from '../../../core/theory';
 import type {
   Arrangement, GuideFrame, GuideLevel, HandsMode, Midi, PracticeMode, Profile, SessionSummary, SongProgress, Struggle,
 } from '../../../core/types';
+import { keysToPressOnly } from '../../../lights/drivers';
 import { computeGuide } from '../../../lights/guide';
 import { SessionRecorder } from '../../../midi/recorder';
 import { assessStruggle, median, newSongProgress } from '../../../practice/coach';
@@ -80,7 +81,6 @@ const IDLE_VIEW: LiveView = {
   latest: null, transitions: [], colour: null, passAccuracies: [], struggle: 'fine', elapsedSec: 0,
 };
 
-const FLASH_MS = 250;
 /** Wait-mode band: a soft pad on the chord the learner last played. */
 const PAD_VELOCITY = 44;
 /** Longest single pad note; longer bars re-strike the pad within the bar (and Stop never rings on long). */
@@ -104,7 +104,6 @@ interface Runtime {
   bpm: number;
   timers: Set<ReturnType<typeof setTimeout>>;
   skipTimers: ReturnType<typeof setTimeout>[];
-  flash: { notes: Midi[]; until: number };
   wrongByStep: Map<number, number>;
   lastPlayed: Midi[] | undefined;
   gaps: Map<string, number[]>;
@@ -168,7 +167,9 @@ export function usePracticeSession(songId: string): PracticeSession {
         typicalHesitationMs: typical, level: guideLevel, loop: true,
       })
       : EMPTY;
-    if (rt.flash.until > now && rt.flash.notes.length) frame = { ...frame, flash: rt.flash.notes };
+    // Only the keys to press right now are lit — steady, on screen and on lit keyboards alike.
+    // (No blinking "next" chord and no correction flash: learners found them confusing.)
+    frame = keysToPressOnly(frame);
     const fk = frameKey(frame);
     if (fk !== rt.frameKey) {
       rt.frameKey = fk;
@@ -359,13 +360,11 @@ export function usePracticeSession(songId: string): PracticeSession {
     const { arrangement, mode, hands, styleId } = rt.cfg;
     const chart = arrangement.chart;
     let completed: number | null = null;
-    let wrong: number | null = null;
     let finished = false;
     for (const ev of events) {
       switch (ev.type) {
         case 'wrongNote':
           rt.wrongByStep.set(ev.stepIndex, (rt.wrongByStep.get(ev.stepIndex) ?? 0) + 1);
-          wrong = ev.stepIndex;
           break;
         case 'stepComplete': {
           const step = arrangement.steps[ev.stepIndex];
@@ -409,14 +408,6 @@ export function usePracticeSession(songId: string): PracticeSession {
       }
     }
     const st = rt.engine.getState();
-    if (wrong !== null) {
-      const ws = arrangement.steps[wrong];
-      const notes = st.expected.length ? st.expected : ws ? [...new Set(playerNotes(ws, hands).map(n => n.midi))] : [];
-      rt.flash = { notes, until: now + FLASH_MS };
-      // Repaint once the flash is over even if nothing else happens (wait mode can sit still).
-      const t = setTimeout(() => { rt.timers.delete(t); if (rtRef.current === rt) publish(rt, perf()); }, FLASH_MS + 20);
-      rt.timers.add(t);
-    }
     if (completed !== null && st.status === 'running') scheduleSkipped(rt, completed, st.stepIndex, false);
     if (finished) void finalize(false);
   };
@@ -488,7 +479,7 @@ export function usePracticeSession(songId: string): PracticeSession {
     recorder.start(now);
     const rt: Runtime = {
       cfg, profileId: p.id, engine, recorder, backing: null, startedAt: new Date().toISOString(), startPerf: now, bpm,
-      timers: new Set(), skipTimers: [], flash: { notes: [], until: 0 }, wrongByStep: new Map(), lastPlayed: undefined,
+      timers: new Set(), skipTimers: [], wrongByStep: new Map(), lastPlayed: undefined,
       gaps: new Map(), latest: null, colour: null,
       loopsTracker: new LoopTracker(cfg.arrangement, cfg.loopBeats, engine.loopLengthBeats()),
       guide: guideView(cfg.arrangement, cfg.hands), changes: playerChordChanges(cfg.arrangement, cfg.hands),

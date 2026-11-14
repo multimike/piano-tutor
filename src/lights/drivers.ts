@@ -48,6 +48,11 @@ type TimerHandle = ReturnType<typeof setTimeout>;
 
 const EMPTY: GuideFrame = { now: [], next: [], colour: [], safe: [], flash: [] };
 
+/** Keep only the keys to press now (and the one-off end-of-session celebration). */
+export function keysToPressOnly(frame: GuideFrame): GuideFrame {
+  return frame.celebrate ? { ...EMPTY, now: frame.now, celebrate: true } : { ...EMPTY, now: frame.now };
+}
+
 function clampInt(n: number, lo: number, hi: number, fallback: number): number {
   if (!Number.isFinite(n)) return fallback;
   return Math.max(lo, Math.min(hi, Math.round(n)));
@@ -157,8 +162,12 @@ export class MidiChannelLightDriver implements LightDriver {
     this.apply();
   }
 
-  render(frame: GuideFrame): void {
+  render(input: GuideFrame): void {
     if (this.disposed || !this.config.enabled) return;
+    // The physical keys show ONLY what to press right now — steady lights, nothing else. No blinking
+    // "next" keys, no correction flashes, no colour/safe layers: learners found anything more confusing,
+    // and single-colour key LEDs can't tell the layers apart anyway.
+    const frame = keysToPressOnly(input);
     const { lowest, highest } = this.config;
     const fitted = fitFrameToRange(frame, lowest, highest);
 
