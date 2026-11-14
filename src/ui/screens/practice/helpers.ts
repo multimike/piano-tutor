@@ -1,8 +1,11 @@
 /** Pure helpers for the practice screen (no React, no browser APIs). */
+import type { BackingTrackPart } from '../../../audio/audioEngine';
 import { playerNotes } from '../../../core/patterns';
 import { chordAtBeat } from '../../../core/theory';
-import type { Arrangement, ChordChart, GuideFrame, HandsMode, Midi, PracticeMode, Song, SongStage } from '../../../core/types';
-import { median } from '../../../practice/coach';
+import type {
+  Arrangement, BackingTrack, ChordChart, GuideFrame, HandsMode, Midi, PracticeMode, Song, SongProgress, SongStage,
+} from '../../../core/types';
+import { median, STAGE_INFO } from '../../../practice/coach';
 import { playerChordChanges } from '../../../practice/engine';
 
 /** Reduction levels of an imported reference part. */
@@ -219,4 +222,67 @@ export function soundingChordAt(chart: ChordChart, beat: number, passBeats: numb
   if (!Number.isFinite(beat) || beat < 0 || !(passBeats > 0)) return null;
   const b = beat % passBeats;
   return chordAtBeat(chart, b + 1e-6)?.index ?? null;
+}
+
+// ─── Imported band & singer ─────────────────────────────────────────────────
+
+/** Default band level (0–1) for a song that has backing tracks: clearly there, but under your part. */
+export const DEFAULT_BAND_MIX = 0.7;
+/** Default singer level (0–1) once the song is at the singer stage (or done). */
+export const DEFAULT_SINGER_MIX = 0.8;
+
+/** The resolved band / singer levels, 0–1 each (0 = off). */
+export interface ResolvedMix {
+  backing: number;
+  singer: number;
+}
+
+/** True when the song brings at least one track with notes in this role. */
+export function hasTrackRole(song: Song, role: BackingTrack['role']): boolean {
+  return (song.backingTracks ?? []).some(t => t.role === role && t.notes.length > 0);
+}
+
+/** A stored level as a usable 0–1 number, or undefined when it is missing or not a number. */
+function level(v: number | undefined): number | undefined {
+  return typeof v === 'number' && Number.isFinite(v) ? Math.min(1, Math.max(0, v)) : undefined;
+}
+
+/**
+ * The band and singer levels for a song. Defaults: the band plays (0.7) whenever the song has one;
+ * the recorded singer stays quiet until the song reaches the singer stage (0.8 from 'singer' on),
+ * because before that the learner is still finding the part and a voice on top is one thing too
+ * many. A role the song doesn't have is 0. The learner's own choice (progress.mix) wins for each
+ * role it sets.
+ */
+export function trackMix(song: Song, progress: Pick<SongProgress, 'stage' | 'mix'> | undefined): ResolvedMix {
+  const stage = progress?.stage ?? 'chords';
+  const band = hasTrackRole(song, 'backing');
+  const singer = hasTrackRole(song, 'singer');
+  const mix = progress?.mix;
+  return {
+    backing: band ? level(mix?.backing) ?? DEFAULT_BAND_MIX : 0,
+    singer: singer ? level(mix?.singer) ?? (stage === 'singer' || stage === 'done' ? DEFAULT_SINGER_MIX : 0) : 0,
+  };
+}
+
+/**
+ * The song's band and singer tracks for startBacking at the given levels. Tracks that would be
+ * silent (level 0, or no notes) are left out. The notes go through untouched: they are already on
+ * the song's beat grid (with the same pickup shift as the reference), and they only ever reach
+ * the audio — never the steps, the scoring or the lights.
+ */
+export function backingTracksFor(song: Song, mix: ResolvedMix): BackingTrackPart[] {
+  const parts: BackingTrackPart[] = [];
+  for (const t of song.backingTracks ?? []) {
+    const gain = t.role === 'singer' ? mix.singer : mix.backing;
+    if (!(gain > 0) || t.notes.length === 0) continue;
+    parts.push({ part: t.role === 'singer' ? 'singer' : 'band', sound: t.sound, gain, notes: t.notes });
+  }
+  return parts;
+}
+
+/** The stage goal, mentioning the recorded singer at the singer stage when the song has one. */
+export function stageGoal(stage: SongStage, song: Song): string {
+  const goal = STAGE_INFO[stage].goal;
+  return stage === 'singer' && hasTrackRole(song, 'singer') ? `${goal}, or play along with the recorded singer` : goal;
 }

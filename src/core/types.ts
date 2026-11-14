@@ -149,6 +149,32 @@ export interface Song {
   tags: string[];
   /** Free text shown on the song page. */
   notes?: string;
+  /**
+   * Imported songs: the file's other tracks, heard as the band (role 'backing') or as the singer
+   * (role 'singer') in play-along. Never lit, never scored, never used for key/chord detection.
+   */
+  backingTracks?: BackingTrack[];
+}
+
+/** What an imported MIDI track is used for. */
+export type TrackRole = 'learn' | 'backing' | 'singer' | 'skip';
+
+/** How the app sounds a backing or singer track (synthesised, no samples). */
+export type TrackSound = 'piano' | 'bass' | 'pad' | 'voice';
+
+export interface BackingTrack {
+  /** Track name from the file (or "Track n"). */
+  name: string;
+  role: 'backing' | 'singer';
+  sound: TrackSound;
+  /** In song beats, on the same grid and pickup shift as Song.reference. */
+  notes: NoteEvent[];
+}
+
+/** Per-song volume of the imported band and singer, 0–1 (0 = off). Absent = the default. */
+export interface TrackMix {
+  backing?: number;
+  singer?: number;
 }
 
 export interface PathStep {
@@ -310,6 +336,8 @@ export interface SongProgress {
   lastPracticed?: string;
   /** Style chosen by the learner (defaults to song.defaultStyleId). */
   styleId?: string;
+  /** Imported band / singer volumes chosen by the learner (absent = defaults by stage). */
+  mix?: TrackMix;
 }
 
 // ─── Recordings ──────────────────────────────────────────────────────────────

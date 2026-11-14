@@ -57,6 +57,8 @@ describe('AudioEngine without AudioContext (node): silent no-op', () => {
       e.playNote(60, 100, 1);
       e.playNote(60, 100, 1, { when: 2, instrument: 'bass' });
       e.playNote(48, 100, 1, { instrument: 'pad' });
+      e.playNote(67, 100, 1, { instrument: 'voice' });
+      e.startBacking(backingOpts({ tracks: [{ part: 'singer', sound: 'voice', gain: 0.5, notes: phrase }] })).stop();
       e.noteOn(60, 90);
       e.noteOn(60, 0);
       e.noteOff(60);
@@ -178,6 +180,8 @@ describe('AudioEngine without AudioContext (node): silent no-op', () => {
 class FakeParam {
   value: number;
   events: string[] = [];
+  /** Target values of linear ramps (e.g. an envelope's attack peak). */
+  ramps: number[] = [];
   constructor(v = 0) {
     this.value = v;
   }
@@ -193,6 +197,7 @@ class FakeParam {
   linearRampToValueAtTime(v: number, t: number): this {
     this.check(t, v);
     this.events.push('lin');
+    this.ramps.push(v);
     return this;
   }
   exponentialRampToValueAtTime(v: number, t: number): this {
@@ -365,6 +370,85 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     e.playNote(60, 0, 1);
     e.playNote(Number.NaN, 100, 1);
     expect(e.activeVoices()).toBe(9);
+  });
+
+  it("'voice' (singing lead) is one voice: triangle + sine an octave up + a 5 Hz vibrato LFO on their detune", () => {
+    const e = new AudioEngine();
+    e.playNote(69, 90, 2, { instrument: 'voice', when: 0.5 });
+    expect(e.activeVoices()).toBe(1);
+    const oscs = ctxOf().sources().filter((s): s is FakeOsc => s instanceof FakeOsc);
+    expect(oscs.map((o) => [o.type, Math.round(o.frequency.value)])).toEqual([['triangle', 440], ['sine', 880], ['sine', 5]]);
+    // Sustains for the note (2 s), then a short smooth release; all sources share the voice's span.
+    expect(oscs.every((o) => o.startedAt === 0.5 && o.stoppedAt! > 2.5 && o.stoppedAt! < 3.5)).toBe(true);
+    // The LFO drives a depth gain wired into both pitched oscillators' detune; depth fades in from 0.
+    const lfo = oscs[2];
+    const depth = lfo.connections[0] as FakeGain;
+    expect(depth.connections).toEqual([oscs[0].detune, oscs[1].detune]);
+    expect(depth.gain.value).toBe(0);
+    expect(depth.gain.events).toEqual(['set', 'set', 'lin']);
+    // Its attack peak sits well under the piano's at the same velocity (it must not cover the learner).
+    const peakOf = (ctx: FakeContext): number => {
+      const lp = ctx.nodes.find((n): n is FakeFilter => n instanceof FakeFilter)!;
+      return Math.max(...(lp.connections[0] as FakeGain).gain.ramps);
+    };
+    const voicePeak = peakOf(ctxOf());
+    const piano = new AudioEngine();
+    piano.playNote(69, 90, 2);
+    const pianoPeak = peakOf(FakeContext.instances[1]);
+    expect(voicePeak).toBeGreaterThan(0);
+    expect(voicePeak).toBeLessThan(pianoPeak * 0.6);
+    // Ends and is removed like any other voice.
+    oscs[0].end();
+    expect(e.activeVoices()).toBe(0);
+  });
+
+  it("startBacking sounds imported tracks: the singer on 'voice', a band track on its own instrument", () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    const h = e.startBacking(
+      backingOpts({
+        parts: { drums: false, bass: false, accompaniment: false, guide: false, click: false },
+        countIn: false,
+        tracks: [
+          { part: 'singer', sound: 'voice', gain: 1, notes: [{ midi: 69, startBeat: 0, beats: 1, hand: 'R', velocity: 90 }] },
+          { part: 'band', sound: 'bass', gain: 1, notes: [{ midi: 33, startBeat: 0, beats: 1, hand: 'L', velocity: 90 }] },
+          { part: 'band', sound: 'pad', gain: 0, notes: [{ midi: 48, startBeat: 0, beats: 1, hand: 'L', velocity: 90 }] },
+        ],
+      }),
+    );
+    // Beat 0 is 0.1 s ahead, inside the first lookahead window.
+    expect(e.activeVoices()).toBe(2);
+    const oscs = ctxOf().sources().filter((s): s is FakeOsc => s instanceof FakeOsc);
+    expect(oscs.some((o) => o.frequency.value === 5)).toBe(true); // the singer's vibrato
+    expect(oscs.some((o) => Math.round(o.frequency.value) === 55)).toBe(true); // A1 bass
+    expect(oscs.some((o) => Math.round(o.frequency.value) === 131)).toBe(false); // muted pad never built
+    h.stop();
+  });
+
+  it("the polyphony cap spares the learner's held (noteOn) notes while anything else can go", () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    e.noteOn(60, 100); // the learner holds middle C (oldest voice)
+    const c = ctxOf();
+    const held = c.sources()[0];
+    const naturalStop = held.stoppedAt!;
+    c.currentTime = 0.01;
+    for (let i = 0; i < MAX_VOICES; i++) e.playNote(40 + (i % 40), 90, 3, { when: 0.01, instrument: 'pad' });
+    expect(e.activeVoices()).toBe(MAX_VOICES);
+    expect(held.stoppedAt).toBe(naturalStop); // not stolen
+    // It still releases normally on noteOff (it is still tracked as live).
+    c.currentTime = 0.5;
+    e.noteOff(60);
+    expect(held.stoppedAt!).toBeLessThan(naturalStop);
+  });
+
+  it('when only held notes are left, the oldest held note is stolen (cap still holds)', () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    for (let i = 0; i <= MAX_VOICES; i++) e.noteOn(30 + i, 100);
+    expect(e.activeVoices()).toBe(MAX_VOICES);
+    expect(ctxOf().sources()[0].stoppedAt!).toBeLessThan(0.1);
+    expect(() => e.noteOff(30)).not.toThrow(); // its live entry was dropped with the steal
   });
 
   it('releasePad fades the held chord quickly so it does not clash with the next one', () => {
@@ -581,13 +665,32 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     const c = ctxOf();
     const byVoice = pianoVoiceSources(c);
     expect(byVoice[0][0].stoppedAt!).toBeGreaterThan(byVoice[0][0].startedAt!);
-    expect(byVoice[MAX_VOICES - 1][0].stoppedAt!).toBe(byVoice[MAX_VOICES - 1][0].startedAt!); // when = 48 s was stolen
+    expect(byVoice[MAX_VOICES - 1][0].stoppedAt!).toBe(byVoice[MAX_VOICES - 1][0].startedAt!); // the latest (when = MAX_VOICES s) was stolen
     expect(e.activeVoices()).toBe(MAX_VOICES);
     // Once voices have started, a started one is stolen instead of a future one.
     c.currentTime = 1.2; // only the first voice (when = 1) has started
     e.playNote(62, 90, 0.5, { when: 60 });
     expect(byVoice[0][0].stoppedAt!).toBeLessThan(1.3);
     expect(byVoice[1][0].stoppedAt!).toBeGreaterThan(byVoice[1][0].startedAt!);
+  });
+
+  it('the cap takes fading release tails before a long held note (the singer holding a note)', () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    e.playNote(67, 90, 6, { when: 0, instrument: 'voice' }); // the singer holds a 6 s note (oldest voice)
+    const c = ctxOf();
+    const singer = c.sources()[0];
+    const naturalStop = singer.stoppedAt!;
+    c.currentTime = 0.05;
+    // A dense band: short pad notes whose 2 s tails keep their voices after the notes are over.
+    for (let i = 0; i < MAX_VOICES - 1; i++) e.playNote(48 + (i % 24), 80, 0.2, { when: 0.05 + i * 0.001, instrument: 'pad' });
+    expect(e.activeVoices()).toBe(MAX_VOICES);
+    const firstPad = c.sources()[3];
+    c.currentTime = 1; // every pad note is over (only its tail is left); the singer is mid-note
+    e.playNote(60, 90, 0.5, { when: 1 });
+    expect(e.activeVoices()).toBe(MAX_VOICES);
+    expect(singer.stoppedAt).toBe(naturalStop); // the held note keeps sounding
+    expect(firstPad.stoppedAt!).toBeLessThan(1.1); // the tail released longest ago went instead
   });
 
   it('stopPhrases stops the phrase scheduler: no more notes are scheduled', async () => {

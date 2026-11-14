@@ -1,11 +1,17 @@
 /**
- * Import a MIDI file: pick tracks, name it, check the detected key and chords, listen to the
- * simplified levels, then save it to the profile's library.
+ * Import a MIDI file: choose what each track is for (the part to learn, the band, the singer, or
+ * leave it out), name it, check the detected key and chords, listen to the simplified levels, then
+ * save it to the profile's library. Only Learn tracks are lit, scored and used to detect the key
+ * and chords; Backing and Singer tracks are heard in play-along and nowhere else.
  */
 import { useEffect, useId, useMemo, useRef, useState, type ChangeEvent } from 'react';
-import { MAX_ACTIVE_SONGS, type KeyName, type Mode, type Song } from '../../../core/types';
+import { MAX_ACTIVE_SONGS, type KeyName, type Mode, type Song, type TrackRole } from '../../../core/types';
 import { KEYS, chartSymbols } from '../../../core/theory';
-import { importSongFromMidi, parseMidiFile, reduceReference, type ParsedMidi } from '../../../midi/midiFile';
+import {
+  importSongFromMidi, isDrumTrack, parseMidiFile, reduceReference, suggestTrackRoles, trackSoundFor, type ImportOptions,
+  type ParsedMidi,
+} from '../../../midi/midiFile';
+import { StorageFullError } from '../../../profile/store';
 import { useApp, useProfile } from '../../AppContext';
 import { Modal } from '../../components/common';
 import { bpmLabel, titleFromFileName } from './libraryUtils';
@@ -39,6 +45,34 @@ export const IMPORT_NOTE =
 const BAD_FILE =
   "We couldn't read that as a MIDI file. Try exporting it again as a Standard MIDI File (.mid) and pick it here.";
 const NO_NOTES = "This file doesn't have any piano notes we can use — it may be empty or drums only. Try another file?";
+
+const NO_LEARN = 'Choose at least one track to Learn — that’s the part you’ll play.';
+
+/** The role choices, in the order they are offered. */
+export const ROLE_OPTIONS: { value: TrackRole; label: string }[] = [
+  { value: 'learn', label: 'Learn' },
+  { value: 'backing', label: 'Backing' },
+  { value: 'singer', label: 'Singer' },
+  { value: 'skip', label: 'Leave out' },
+];
+
+type ImportTrack = ParsedMidi['tracks'][number] & { index: number };
+
+/**
+ * Import options for the chosen roles: `tracks` = the Learn tracks, `backing` = the Backing and
+ * Singer tracks (a singer always sounds as a voice; a backing track gets the sound its name or
+ * program suggests). Leave-out tracks are simply not listed.
+ */
+export function roleOptions(tracks: ImportTrack[], roles: Record<number, TrackRole>): Pick<ImportOptions, 'tracks' | 'backing'> {
+  const learn = tracks.filter(t => roles[t.index] === 'learn').map(t => t.index);
+  const backing: NonNullable<ImportOptions['backing']> = [];
+  for (const t of tracks) {
+    const role = roles[t.index];
+    if (role === 'backing') backing.push({ index: t.index, role, sound: trackSoundFor(t) });
+    else if (role === 'singer') backing.push({ index: t.index, role, sound: 'voice' });
+  }
+  return { tracks: learn, backing };
+}
 
 function friendly(err: unknown): string {
   const msg = err instanceof Error ? err.message : '';
@@ -90,7 +124,15 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
 
   const [title, setTitle] = useState(() => titleFromFileName(file.name));
   const [artist, setArtist] = useState('');
-  const [selected, setSelected] = useState<number[]>(() => tracks.map(t => t.index));
+  // Suggested from the full track list (so the indexes match the file), then the player's choice.
+  const [roles, setRoles] = useState<Record<number, TrackRole>>(() => {
+    if (!parsed.ok) return {};
+    const suggested = suggestTrackRoles(parsed.midi.tracks);
+    return Object.fromEntries(tracks.map(t => [t.index, suggested[t.index] ?? 'learn']));
+  });
+  const chosen = useMemo(() => roleOptions(tracks, roles), [tracks, roles]);
+  const selected = chosen.tracks ?? [];
+  const playAlong = chosen.backing;
   const [keyOverride, setKeyOverride] = useState<KeyName | ''>('');
   const [modeOverride, setModeOverride] = useState<Mode | ''>('');
   const activeFull = profile.activeSongIds.length >= MAX_ACTIVE_SONGS;
@@ -103,13 +145,16 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
   const detected = useMemo<{ song: Song } | { error: string } | null>(() => {
     if (!parsed.ok || !file.bytes) return null;
     if (tracks.length === 0) return { error: NO_NOTES };
-    if (selected.length === 0) return { error: 'Pick at least one track to hear and save it.' };
+    if (selected.length === 0) return { error: NO_LEARN };
     try {
-      return { song: importSongFromMidi(file.bytes, { title: 'Preview', tracks: selected }) };
+      // The band and the singer never take part in key or chord detection (importSongFromMidi keeps
+      // them out); they are passed so the preview says what the import will do with them (an outro
+      // that makes the song longer, a band cut short by the note cap).
+      return { song: importSongFromMidi(file.bytes, { title: 'Preview', tracks: selected, backing: playAlong }) };
     } catch (err) {
       return { error: friendly(err) };
     }
-  }, [parsed, file.bytes, tracks.length, selected]);
+  }, [parsed, file.bytes, tracks.length, selected, playAlong]);
 
   const detectedSong = detected && 'song' in detected ? detected.song : null;
 
@@ -120,13 +165,14 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
       return importSongFromMidi(file.bytes, {
         title: 'Preview',
         tracks: selected,
+        backing: playAlong,
         key: keyOverride || detectedSong.chart.key,
         mode: modeOverride || detectedSong.chart.mode,
       });
     } catch {
       return detectedSong;
     }
-  }, [detectedSong, file.bytes, selected, keyOverride, modeOverride]);
+  }, [detectedSong, file.bytes, selected, playAlong, keyOverride, modeOverride]);
 
   // Stop any preview when the modal goes away.
   useEffect(() => () => {
@@ -153,8 +199,8 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
     if (playToken.current === token) setPlaying(null);
   };
 
-  const toggleTrack = (index: number, on: boolean) => {
-    setSelected(s => (on ? [...new Set([...s, index])].sort((a, b) => a - b) : s.filter(i => i !== index)));
+  const setRole = (index: number, role: TrackRole) => {
+    setRoles(r => ({ ...r, [index]: role }));
   };
 
   const save = () => {
@@ -165,6 +211,7 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
         title: title.trim() || titleFromFileName(file.name),
         artist: artist.trim() || undefined,
         tracks: selected,
+        backing: playAlong && playAlong.length > 0 ? playAlong : undefined,
         key: preview.chart.key,
         mode: preview.chart.mode,
       });
@@ -182,7 +229,9 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
       toast(`🎶 “${song.title}” is in your library${activeMsg}`, 'success');
       onSaved(song);
     } catch (err) {
-      setSaveError(err instanceof Error && /no notes/i.test(err.message) ? NO_NOTES : 'Saving didn’t work just now — please try again.');
+      // Too big to store: nothing was added (the store takes the change back), so say why.
+      if (err instanceof StorageFullError) setSaveError(err.message);
+      else setSaveError(err instanceof Error && /no notes/i.test(err.message) ? NO_NOTES : 'Saving didn’t work just now — please try again.');
     }
   };
 
@@ -226,29 +275,36 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
               </div>
             </div>
 
-            <fieldset className="lib-fieldset">
-              <legend>Tracks to include</legend>
+            <fieldset className="lib-fieldset" aria-describedby={`${fieldId}-tracks-hint`}>
+              <legend>What each track is for</legend>
               <ul className="lib-tracks">
                 {tracks.map(t => {
                   const id = `${fieldId}-track-${t.index}`;
+                  const role = roles[t.index] ?? 'learn';
                   return (
-                    <li key={t.index} className="lib-track">
-                      <input
-                        id={id}
-                        type="checkbox"
-                        checked={selected.includes(t.index)}
-                        onChange={e => toggleTrack(t.index, e.target.checked)}
-                      />
+                    <li key={t.index} className={`lib-track${role === 'skip' ? ' lib-track-off' : ''}`}>
                       <label htmlFor={id}>
                         <span className="lib-track-name">{t.name || `Track ${t.index + 1}`}</span>
                         <span className="lib-track-meta small muted">
                           {t.channel !== null ? `Channel ${t.channel} · ` : ''}{t.notes.length} notes
+                          {isDrumTrack(t) ? ' · Drum part: the app plays its own drums' : ''}
                         </span>
                       </label>
+                      <select
+                        id={id}
+                        className="input lib-track-role"
+                        value={role}
+                        onChange={e => setRole(t.index, e.target.value as TrackRole)}
+                      >
+                        {ROLE_OPTIONS.map(o => <option key={o.value} value={o.value}>{o.label}</option>)}
+                      </select>
                     </li>
                   );
                 })}
               </ul>
+              <p id={`${fieldId}-tracks-hint`} className="small muted lib-tracks-hint">
+                Backing and Singer tracks are heard when you play along. They’re never lit or scored.
+              </p>
             </fieldset>
 
             <section className="lib-preview" aria-labelledby={`${fieldId}-preview`} aria-live="polite">

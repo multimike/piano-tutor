@@ -163,7 +163,7 @@ describe('parseMidiFile', () => {
     expect(p.bpm).toBe(120);
     expect(p.timeSignature).toEqual([4, 4]);
     expect(p.tracks).toHaveLength(2);
-    expect(p.tracks[0]).toEqual({ name: 'Cond', channel: null, notes: [] });
+    expect(p.tracks[0]).toEqual({ name: 'Cond', channel: null, program: null, notes: [] });
     expect(p.tracks[1].channel).toBe(1);
     expect(p.tracks[1].notes).toEqual([{ midi: 60, startBeat: 0, beats: 5, hand: 'R', velocity: 80 }]);
   });
@@ -281,7 +281,7 @@ describe('writeMidiFile', () => {
 
   it('writes an empty but valid file', () => {
     const p = parseMidiFile(writeMidiFile([], 100));
-    expect(p.tracks).toEqual([{ name: '', channel: null, notes: [] }]);
+    expect(p.tracks).toEqual([{ name: '', channel: null, program: null, notes: [] }]);
   });
 
   it('encodes long deltas as multi-byte VLQs', () => {

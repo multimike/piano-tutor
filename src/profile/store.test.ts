@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { Profile, Recording, SessionStats, SessionSummary, Song } from '../core/types';
+import type { NoteEvent, Profile, Recording, SessionStats, SessionSummary, Song } from '../core/types';
 import { MAX_ACTIVE_SONGS } from '../core/types';
 import { DEFAULT_LIGHT_CONFIG } from '../lights/drivers';
 import { START_TEMPO } from '../practice/coach';
@@ -17,6 +17,7 @@ import {
   type KVStorage,
   type StorageEventLike,
   type StorageEventSource,
+  StorageFullError,
 } from './store';
 
 function stats(over: Partial<SessionStats> = {}): SessionStats {
@@ -858,5 +859,211 @@ describe('ProfileStore — meaningful sessions and complete exports', () => {
     const json = JSON.parse(store.exportProfile(p.id, [rec('r1', p.id), rec('r2', 'other')])) as { recordings: Recording[] };
     expect(json.recordings.map((r) => r.id)).toEqual(['r1']);
     expect('recordings' in (JSON.parse(store.exportProfile(p.id)) as object)).toBe(false);
+  });
+});
+
+describe('imported songs with backing / singer tracks', () => {
+  const note = (over: Partial<NoteEvent> = {}): NoteEvent => ({ midi: 48, startBeat: 0, beats: 1, hand: 'L', velocity: 70, ...over });
+  function withBand(id: string): Song {
+    return {
+      ...song(id),
+      backingTracks: [
+        { name: 'Pads', role: 'backing', sound: 'pad', notes: [note(), note({ startBeat: 4, midi: 52 })] },
+        { name: 'Voice', role: 'singer', sound: 'voice', notes: [note({ midi: 67, hand: 'R', startBeat: 0.5, beats: 0.25 })] },
+      ],
+    };
+  }
+  /** A stored profile (as raw JSON) holding `songs`, loaded back through a new store. */
+  const loadSongs = (songs: unknown[]): Song[] => {
+    const storage = new MemoryStorage();
+    storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, profiles: [{ id: 'p', name: 'Ana', importedSongs: songs }] }));
+    return (new ProfileStore(storage).get('p') as Profile).importedSongs;
+  };
+
+  it('keeps valid backing tracks across a save and reload', () => {
+    const storage = new MemoryStorage();
+    const store = new ProfileStore(storage);
+    const p = store.create('Ana');
+    store.addImportedSong(p.id, withBand('m1'));
+    const loaded = (new ProfileStore(storage).get(p.id) as Profile).importedSongs[0];
+    expect(loaded.backingTracks).toEqual(withBand('m1').backingTracks);
+    expect(loaded.reference).toEqual(song('m1').reference);
+  });
+
+  it('leaves older songs without backing tracks unchanged', () => {
+    const [loaded] = loadSongs([song('old')]);
+    expect(loaded).toEqual(song('old'));
+    expect('backingTracks' in loaded).toBe(false);
+  });
+
+  it('drops unplayable notes, invalid tracks and tracks left empty', () => {
+    const good = note({ startBeat: 2 });
+    const [loaded] = loadSongs([
+      {
+        ...song('m1'),
+        backingTracks: [
+          {
+            name: 'Bass',
+            role: 'backing',
+            sound: 'bass',
+            notes: [
+              good,
+              note({ midi: 128 }),
+              note({ midi: 60.5 }),
+              note({ midi: -1 }),
+              note({ beats: 0 }),
+              note({ startBeat: -0.5 }),
+              note({ startBeat: Number.NaN }),
+              note({ velocity: 0 }),
+              note({ velocity: 128 }),
+              { ...note(), beats: '1' },
+              null,
+              'C4',
+            ],
+          },
+          { name: 'Only bad notes', role: 'singer', sound: 'voice', notes: [note({ beats: -1 })] },
+          { name: 'No notes', role: 'backing', sound: 'pad', notes: [] },
+          { name: 'Learn role', role: 'learn', sound: 'piano', notes: [note()] },
+          { name: 'Skip role', role: 'skip', sound: 'piano', notes: [note()] },
+          { name: 'Odd sound', role: 'backing', sound: 'kazoo', notes: [note()] },
+          { role: 'backing', sound: 'piano', notes: [note()] },
+          { name: 'No list', role: 'backing', sound: 'piano', notes: 'lots' },
+          'Track 3',
+        ],
+      },
+    ]);
+    expect(loaded.backingTracks).toEqual([{ name: 'Bass', role: 'backing', sound: 'bass', notes: [good] }]);
+  });
+
+  it('omits backingTracks when none is usable (and the song itself is kept)', () => {
+    const songs = loadSongs([
+      { ...song('a'), backingTracks: [{ name: 'X', role: 'backing', sound: 'pad', notes: [note({ midi: 200 })] }] },
+      { ...song('b'), backingTracks: 'not a list' },
+      { ...song('c'), backingTracks: [] },
+    ]);
+    expect(songs.map((s) => s.id)).toEqual(['a', 'b', 'c']);
+    for (const s of songs) expect('backingTracks' in s).toBe(false);
+  });
+
+  it('stores only the NoteEvent fields (no extras, no undefined); a missing hand becomes R', () => {
+    const storage = new MemoryStorage();
+    const store = new ProfileStore(storage);
+    const p = store.create('Ana');
+    const noisy = { ...note(), midiChannelOfTrack: 3, extra: undefined, hand: undefined } as unknown as NoteEvent;
+    store.addImportedSong(p.id, { ...song('m1'), backingTracks: [{ name: 'Keys', role: 'backing', sound: 'piano', notes: [noisy] }] });
+    const raw = storage.getItem(STORAGE_KEY) as string;
+    expect(raw).not.toContain('midiChannelOfTrack');
+    expect(store.get(p.id)?.importedSongs[0].backingTracks?.[0].notes).toEqual([{ ...note(), hand: 'R' }]);
+  });
+
+  it('a profile import keeps valid tracks and drops invalid ones instead of rejecting the file', () => {
+    const store = new ProfileStore(new MemoryStorage());
+    const bad = { ...song('bad'), backingTracks: [{ name: 'X', role: 'nope', sound: 'pad', notes: [note()] }] };
+    const p = store.importProfile(JSON.stringify({ id: 'p', name: 'Ana', importedSongs: [withBand('m1'), bad] }));
+    expect(p.importedSongs[0].backingTracks).toEqual(withBand('m1').backingTracks);
+    expect('backingTracks' in p.importedSongs[1]).toBe(false);
+  });
+
+  it('a song with 20000 backing notes still saves within a localStorage-sized quota', () => {
+    const storage = new SmallStorage(5_000_000); // ≈ the usual per-site localStorage limit, in characters
+    const store = new ProfileStore(storage);
+    const p = store.create('Ana');
+    const tpq = 480; // ticks per quarter of a typical file → beats like 1/480, the longest JSON numbers
+    const notes = Array.from({ length: 20000 }, (_, i) =>
+      note({ midi: 36 + (i % 48), startBeat: (i * 97) / tpq, beats: (10 + ((i * 37) % 950)) / tpq, velocity: 40 + (i % 80) }),
+    );
+    const before = (storage.getItem(STORAGE_KEY) as string).length;
+    store.addImportedSong(p.id, { ...song('big'), backingTracks: [{ name: 'Band', role: 'backing', sound: 'piano', notes }] });
+    expect(store.persistent).toBe(true);
+    const added = (storage.getItem(STORAGE_KEY) as string).length - before;
+    expect(added).toBeLessThan(2_000_000); // ≈ 88 characters per note
+    expect(new ProfileStore(storage).get(p.id)?.importedSongs[0].backingTracks?.[0].notes).toHaveLength(20000);
+  });
+});
+
+describe('ProfileStore — a song or backup too big to store (regression: reported success, then blocked every save)', () => {
+  const note = (over: Partial<NoteEvent> = {}): NoteEvent => ({ midi: 48, startBeat: 0, beats: 1, hand: 'R', velocity: 70, ...over });
+  const bigSong = (id: string): Song => ({
+    ...song(id),
+    backingTracks: [{
+      name: 'Band',
+      role: 'backing',
+      sound: 'pad',
+      notes: Array.from({ length: 4000 }, (_, i) => note({ midi: 36 + (i % 48), startBeat: i / 480, beats: 37 / 480 })),
+    }],
+  });
+
+  it('addImportedSong takes the song back and throws StorageFullError; later saves keep working', () => {
+    const storage = new SmallStorage(Number.MAX_SAFE_INTEGER);
+    const store = new ProfileStore(storage);
+    const p = store.create('Ana');
+    store.addImportedSong(p.id, bigSong('a'));
+    storage.limit = (storage.getItem(STORAGE_KEY) as string).length + 1000; // no room for a second one
+    const cb = vi.fn();
+    store.subscribe(cb);
+    expect(() => store.addImportedSong(p.id, bigSong('b'))).toThrow(StorageFullError);
+    expect(() => store.addImportedSong(p.id, bigSong('b'))).toThrow(/too big to store on this device/);
+    expect(store.get(p.id)?.importedSongs.map((s) => s.id)).toEqual(['a']);
+    expect(store.persistent).toBe(true);
+    expect(store.lastSaveError).toBeNull();
+    expect(cb).not.toHaveBeenCalled();
+    // The rest of the session still saves.
+    store.rename(p.id, 'Ana B');
+    expect(store.persistent).toBe(true);
+    const reloaded = new ProfileStore(storage).get(p.id)!;
+    expect(reloaded.name).toBe('Ana B');
+    expect(reloaded.importedSongs.map((s) => s.id)).toEqual(['a']);
+  });
+
+  it('importProfile is all-or-nothing too', () => {
+    const storage = new SmallStorage(Number.MAX_SAFE_INTEGER);
+    const store = new ProfileStore(storage);
+    const p = store.create('Ana');
+    storage.limit = (storage.getItem(STORAGE_KEY) as string).length + 1000;
+    const backup = JSON.stringify({ id: 'q', name: 'Ben', importedSongs: [bigSong('x')] });
+    expect(() => store.importProfile(backup)).toThrow(/backup is too big/);
+    expect(store.list().map((x) => x.id)).toEqual([p.id]);
+    expect(store.persistent).toBe(true);
+  });
+
+  it('when saving already failed (or storage is memory-only), the song is still added in memory as before', () => {
+    const storage = new SmallStorage(10);
+    const store = new ProfileStore(storage);
+    const p = store.create('Ana');
+    expect(store.persistent).toBe(false);
+    store.addImportedSong(p.id, bigSong('a'));
+    expect(store.get(p.id)?.importedSongs).toHaveLength(1);
+  });
+});
+
+describe('song progress: band / singer mix', () => {
+  const loadProgress = (progress: unknown) => {
+    const storage = new MemoryStorage();
+    storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, profiles: [{ id: 'p', name: 'Ana', songProgress: { s: progress } }] }));
+    return (new ProfileStore(storage).get('p') as Profile).songProgress.s;
+  };
+
+  it('keeps finite volumes clamped to 0–1, including 0 (off)', () => {
+    expect(loadProgress({ mix: { backing: 0.4, singer: 0 } }).mix).toEqual({ backing: 0.4, singer: 0 });
+    expect(loadProgress({ mix: { backing: 3, singer: -1 } }).mix).toEqual({ backing: 1, singer: 0 });
+    expect(loadProgress({ mix: { singer: 0.5, other: 1 } }).mix).toEqual({ singer: 0.5 });
+  });
+
+  it('omits mix when empty or invalid, and leaves older progress unchanged', () => {
+    for (const mix of [{}, { backing: 'loud', singer: Number.NaN }, 'loud', [0.5], null]) {
+      expect('mix' in loadProgress({ mix })).toBe(false);
+    }
+    const old = loadProgress({ stage: 'pattern', sessions: 2 });
+    expect('mix' in old).toBe(false);
+    expect(old.stage).toBe('pattern');
+  });
+
+  it('survives a recorded session', () => {
+    const store = new ProfileStore(new MemoryStorage());
+    const p = store.create('Ana');
+    store.recordSession(p.id, summary(), []);
+    store.update(p.id, (q) => ({ ...q, songProgress: { ...q.songProgress, 'song-1': { ...q.songProgress['song-1'], mix: { singer: 0.3 } } } }));
+    const after = store.recordSession(p.id, summary(), []);
+    expect(after.songProgress['song-1'].mix).toEqual({ singer: 0.3 });
   });
 });

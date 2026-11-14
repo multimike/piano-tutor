@@ -4,7 +4,10 @@
  * Pure TypeScript (no DOM). Times inside the app are in beats (quarter notes); ticks are converted
  * with the file's ticksPerQuarter, so tempo changes never move notes relative to the beat grid.
  */
-import type { Arrangement, Chord, ChordChart, ChordEvent, Hand, KeyName, Midi, Mode, NoteEvent, PitchClass, Song } from '../core/types';
+import type {
+  Arrangement, BackingTrack, Chord, ChordChart, ChordEvent, Hand, KeyName, Midi, Mode, NoteEvent, PitchClass, Song,
+  TrackRole, TrackSound,
+} from '../core/types';
 import { chordsEqual, chordsEqualIgnoringBass, detectKey, identifyChord, keyToPc, noteName, pc, pcToKey } from '../core/theory';
 import { buildSteps } from '../core/patterns';
 
@@ -24,7 +27,12 @@ export interface ParsedMidi {
   pickupBeats?: number;
   /** Key signature if present. */
   keySignature?: { sharpsFlats: number; minor: boolean };
-  tracks: { name: string; channel: number | null; notes: NoteEvent[] }[];
+  /**
+   * `program`: the first program change (0-based General MIDI) on the track's channel, looked up in
+   * the track's own chunk first, then anywhere in the file (some files set every program in the
+   * conductor track). null when there is none, and for tracks without notes.
+   */
+  tracks: { name: string; channel: number | null; program: number | null; notes: NoteEvent[] }[];
 }
 
 // ─── Byte reader ────────────────────────────────────────────────────────────
@@ -116,9 +124,13 @@ interface RawNote {
 interface RawTrack {
   name: string;
   notes: RawNote[];
+  /** First program change per channel (1–16) in this chunk. */
+  programs: Map<number, number>;
 }
 
 interface ParseState {
+  /** First program change per channel (1–16) in the whole file (fallback for tracks without one). */
+  programs: Map<number, number>;
   tempoUs?: number;
   /** Time-signature events of every track, in file order (absolute ticks). */
   timeSigs: { tick: number; ts: [number, number] }[];
@@ -150,6 +162,7 @@ function parseTrack(r: Reader, state: ParseState): RawTrack {
   let name = '';
   let instrumentName = '';
   const notes: RawNote[] = [];
+  const programs = new Map<number, number>();
   // FIFO queues of open notes per (channel, note): a note-off closes the OLDEST open instance.
   const open = new Map<number, { startTick: number; velocity: number }[]>();
 
@@ -219,6 +232,10 @@ function parseTrack(r: Reader, state: ParseState): RawTrack {
       const b = channelDataLength(status) === 2 ? r.u8() & 0x7f : 0;
       if (hi === 0x90 && b > 0) noteOn(ch, a, b);
       else if (hi === 0x80 || hi === 0x90) noteOff(ch, a); // note-on with velocity 0 = note-off
+      else if (hi === 0xc0) {
+        if (!programs.has(ch + 1)) programs.set(ch + 1, a);
+        if (!state.programs.has(ch + 1)) state.programs.set(ch + 1, a);
+      }
     }
   } catch (e) {
     // Truncated track: keep what we have (robust import); rethrow anything unexpected.
@@ -237,7 +254,7 @@ function parseTrack(r: Reader, state: ParseState): RawTrack {
       });
     }
   }
-  return { name: name || instrumentName, notes };
+  return { name: name || instrumentName, notes, programs };
 }
 
 function rawToNote(n: RawNote, tpq: number): NoteEvent {
@@ -293,7 +310,7 @@ export function parseMidiFile(data: ArrayBuffer | Uint8Array): ParsedMidi {
     throw e;
   }
 
-  const state: ParseState = { timeSigs: [] };
+  const state: ParseState = { timeSigs: [], programs: new Map() };
   const rawTracks: RawTrack[] = [];
   while (r.pos + 8 <= bytes.length) {
     const id = r.str(4);
@@ -324,7 +341,7 @@ export function parseMidiFile(data: ArrayBuffer | Uint8Array): ParsedMidi {
       list.push(n);
     }
     if (byChannel.size === 0) {
-      tracks.push({ name: t.name, channel: null, notes: [] });
+      tracks.push({ name: t.name, channel: null, program: null, notes: [] });
       continue;
     }
     const channels = [...byChannel.keys()].filter((c) => c !== DRUM_CHANNEL).sort((a, b) => a - b);
@@ -332,7 +349,8 @@ export function parseMidiFile(data: ArrayBuffer | Uint8Array): ParsedMidi {
     for (const ch of channels) {
       const notes = sortNotes(byChannel.get(ch)!.map((n) => rawToNote(n, tpq)));
       const name = split ? `${t.name || 'Track'} (ch ${ch})` : t.name;
-      tracks.push({ name, channel: ch, notes });
+      const program = t.programs.get(ch) ?? state.programs.get(ch) ?? null;
+      tracks.push({ name, channel: ch, program, notes });
     }
   }
 
@@ -472,8 +490,15 @@ export function writeMidiFile(notes: NoteEvent[], bpm: number, beatsPerBar = 4, 
 export interface ImportOptions {
   title: string;
   artist?: string;
-  /** Track indexes to include (default: all non-drum tracks with notes). */
+  /** Track indexes to learn (default: all non-drum tracks with notes). */
   tracks?: number[];
+  /**
+   * Other tracks heard in play-along as the band ('backing') or the singer ('singer'). Never lit,
+   * scored or used for detection. A track that is also in `tracks` is learnt (ignored here); an
+   * index listed twice keeps its first entry. `sound` defaults to trackSoundFor; singers always
+   * sound as 'voice'.
+   */
+  backing?: { index: number; role: 'backing' | 'singer'; sound?: TrackSound }[];
   /** Override detected key. */
   key?: Song['chart']['key'];
   mode?: Song['chart']['mode'];
@@ -813,6 +838,222 @@ export function handsFromParts(parts: { name: string; notes: { midi: Midi }[] }[
   return ma > mb ? ['R', 'L'] : ['L', 'R'];
 }
 
+// ─── Track roles (learn / backing / singer) ─────────────────────────────────
+
+type ParsedTrack = ParsedMidi['tracks'][number];
+
+/** Most notes kept across all backing and singer tracks of one song (storage and synth load). */
+export const MAX_BACKING_NOTES = 20000;
+
+/**
+ * Lower-case words of a track name, without the " (ch N)" suffix that channel splitting adds
+ * (so "Voice (ch 2)" reads as "voice"). Splitting on anything that is not a letter also copes
+ * with "Piano_RH", "Strings1" and "E.Piano".
+ */
+function nameWords(name: string): string[] {
+  return name
+    .replace(/\s*\(ch \d+\)\s*$/i, '')
+    .toLowerCase()
+    .split(/[^a-z]+/)
+    .filter((w) => w.length > 0);
+}
+
+const hasWord = (words: string[], re: RegExp): boolean => words.some((w) => re.test(w));
+
+/** Piano words win over everything: "Piano LH", "Synth Keys" and "Piano Bass" are all to learn. */
+const PIANO_WORD = /^(piano\w*|pno|keys|keyboards?|epiano|rhodes|grand)$/;
+/** Words that say a track is sung. */
+const SINGER_WORD = /^(vocals?|voices?|vox|sing|singer|singing|lyrics?)$/;
+/**
+ * "Melody" is the sung line in a band file, but just as often a piano score's right hand ("Melody" /
+ * "Accompaniment"), so it only means the singer in a band context — see suggestTrackRoles.
+ */
+const MELODY_WORD = /^melody$/;
+const BACKING_WORD =
+  /^(pads?|strings?|synths?|organs?|choir|bass|guitars?|gtr|brass|horns?|ensemble|orchestra\w*|backing|band)$/;
+/** Drum-part words. The app has no drum sounds for a file's own drum part (it plays its own drums). */
+const DRUM_WORD = /^(drums?|drumkit|drumset|perc\w*|cymbals?|hihats?|snares?|kicks?|toms?)$/;
+const HAND_WORD = /^(rh|lh|right|left|treble|upper|lower|accomp\w*)$/;
+/** Hand words that name the right hand: their presence makes a "Bass" track the piano's left hand. */
+const RIGHT_HAND_WORD = /^(rh|right|treble|upper)$/;
+
+const isPianoProgram = (p: number | null): boolean => p !== null && p >= 0 && p <= 7;
+
+/**
+ * True for a drum or percussion part that is not on channel 10 (channel 10 is dropped by the parser):
+ * named so (Drums, Perc, Kick, Toms…) or on a percussive General MIDI program (115–119: woodblock,
+ * taiko, melodic tom, synth drum, reverse cymbal). A piano word in the name wins ("Piano Drums" is
+ * unlikely but would be a piano). Such tracks are left out by default: played by a pitched sound, a
+ * kick and snare would drone as low notes under the app's own drums.
+ */
+export function isDrumTrack(track: Pick<ParsedTrack, 'name' | 'program'>): boolean {
+  const w = nameWords(track.name);
+  if (hasWord(w, PIANO_WORD)) return false;
+  const p = track.program;
+  return hasWord(w, DRUM_WORD) || (p !== null && p >= 115 && p <= 119);
+}
+
+/** Role from the General MIDI program alone, or null when the program says nothing useful. */
+function roleFromProgram(p: number | null): TrackRole | null {
+  if (p === null) return null;
+  if (isPianoProgram(p)) return 'learn';
+  if ((p >= 52 && p <= 54) || p === 85) return 'singer'; // choir aahs / voice oohs / synth voice, voice lead
+  if ((p >= 16 && p <= 51) || (p >= 88 && p <= 95)) return 'backing'; // organ, guitar, bass, strings, pads
+  return null;
+}
+
+/**
+ * Suggested role for each track (index-aligned), so a band file ("Piano", "Voice", "Pads") opens
+ * with the piano to learn and the rest as play-along. The player can change every role; this only
+ * has to be a good first guess.
+ *
+ * - Tracks without notes → 'skip'.
+ * - The name decides first, in this order: piano words (piano, keys, keyboard…) → learn; drum words
+ *   (drums, perc, kick… or a percussive program, see isDrumTrack) → skip; singer words (vocal, voice,
+ *   vox, sing, lyric…) → singer, unless the name also has a hand word ("Voice RH") → learn;
+ *   "melody" → learn when it has a hand word ("Right Hand Melody") or a piano program, or when it has
+ *   no program and no other track is named as a piano (a piano score's "Melody" / "Accompaniment");
+ *   otherwise (next to a named "Piano", or on a non-piano program) → singer; band words (pad,
+ *   strings, synth, organ, choir, bass, guitar, brass…) → backing; hand words (RH, LH, right, left,
+ *   treble, upper, lower, accomp) → learn. One exception: "Bass" is the piano's left hand — learn —
+ *   when its program is a piano, or when another track is named as the right hand (the classic
+ *   "Treble" / "Bass" piano score; a learnt "Melody" counts as the right hand).
+ * - A name that says nothing falls back on the General MIDI program: pianos → learn; organ,
+ *   guitar, bass, strings/ensemble, pads → backing; choir/voice, voice lead → singer.
+ * - Still unknown: learn when no other track is learn (an unnamed piano file stays fully learnable,
+ *   as before), else backing. A "Melody" learnt only for lack of a program does not count here, so
+ *   "Melody" / "Chords" stays a two-hand piano file.
+ * - At least one track is learn whenever any track has notes: the non-singer, non-drum track with
+ *   the most notes, or else the busiest track of all.
+ */
+export function suggestTrackRoles(tracks: ParsedMidi['tracks']): TrackRole[] {
+  const words = tracks.map((t) => nameWords(t.name));
+  const namedPiano = words.some((w) => hasWord(w, PIANO_WORD));
+  // A "Melody" that is the piano's right hand (see above); `weak` when only the missing program says so.
+  const melody = tracks.map((t, i) => {
+    const w = words[i];
+    if (!hasWord(w, MELODY_WORD) || hasWord(w, PIANO_WORD) || hasWord(w, SINGER_WORD)) return null;
+    if (hasWord(w, HAND_WORD) || isPianoProgram(t.program)) return 'learn';
+    return t.program === null && !namedPiano ? 'weak' : 'singer';
+  });
+  const namedRight = words.map((w, i) => hasWord(w, RIGHT_HAND_WORD) || melody[i] === 'learn' || melody[i] === 'weak');
+  const known: (TrackRole | null)[] = tracks.map((t, i) => {
+    if (t.notes.length === 0) return 'skip';
+    const w = words[i];
+    if (hasWord(w, PIANO_WORD)) return 'learn';
+    if (isDrumTrack(t)) return 'skip';
+    if (hasWord(w, SINGER_WORD)) return hasWord(w, HAND_WORD) ? 'learn' : 'singer';
+    const m = melody[i];
+    if (m !== null) return m === 'singer' ? 'singer' : 'learn';
+    if (hasWord(w, BACKING_WORD)) {
+      const pianoBass =
+        w.includes('bass') &&
+        !hasWord(w.filter((x) => x !== 'bass'), BACKING_WORD) &&
+        (isPianoProgram(t.program) || namedRight.some((r, j) => r && j !== i));
+      return pianoBass ? 'learn' : 'backing';
+    }
+    if (hasWord(w, HAND_WORD)) return 'learn';
+    return roleFromProgram(t.program);
+  });
+  const anyLearn = known.some((r, i) => r === 'learn' && melody[i] !== 'weak');
+  const roles: TrackRole[] = known.map((r) => r ?? (anyLearn ? 'backing' : 'learn'));
+
+  if (!roles.includes('learn')) {
+    const withNotes = tracks.map((t, i) => ({ i, count: t.notes.length })).filter((x) => x.count > 0);
+    const pool = withNotes.filter((x) => roles[x.i] !== 'singer' && roles[x.i] !== 'skip');
+    const pick = (pool.length > 0 ? pool : withNotes).reduce<{ i: number; count: number } | null>(
+      (best, x) => (best === null || x.count > best.count ? x : best),
+      null,
+    );
+    if (pick) roles[pick.i] = 'learn';
+  }
+  return roles;
+}
+
+/**
+ * How the app sounds a backing track: the name first, then the General MIDI program, else a pad
+ * (a soft sustained tone is the least intrusive guess under the player's piano). Organs sound as a
+ * pad: they sustain, and a piano's decay would chop their long chords. Singer tracks always sound
+ * as 'voice' whatever this returns (importSongFromMidi enforces it).
+ */
+export function trackSoundFor(track: Pick<ParsedTrack, 'name' | 'program'>): TrackSound {
+  const w = nameWords(track.name);
+  if (w.includes('bass')) return 'bass';
+  if (hasWord(w, /^(vocals?|voices?|vox|sing|singer|singing|melody|lead|flutes?|choir|lyrics?)$/)) return 'voice';
+  if (hasWord(w, /^(piano\w*|pno|keys|keyboards?|epiano|rhodes|guitars?|gtr|mallets?|marimba|vibes|xylophone|harp|pluck\w*)$/)) {
+    return 'piano';
+  }
+  if (hasWord(w, /^(pads?|strings?|synths?|ensemble|brass|horns?|organs?)$/)) return 'pad';
+  const p = track.program;
+  if (p === null) return 'pad';
+  if (p >= 32 && p <= 39) return 'bass';
+  if ((p >= 52 && p <= 54) || (p >= 64 && p <= 87)) return 'voice'; // choir, reeds, pipes, synth leads
+  if (p <= 15 || (p >= 24 && p <= 31) || p === 45 || p === 46 || (p >= 104 && p <= 108)) return 'piano'; // pianos, mallets, guitars, pizzicato, harp, plucked
+  return 'pad';
+}
+
+/**
+ * The backing / singer tracks of an import, on the song's grid: the same light quantisation and
+ * the same pickup shift as the learn part (so a backing note played at the same tick as a reference
+ * note lands on the same beat). Nothing is cut at the end of the learn part: a band or singer that
+ * plays on (an outro) makes the song longer instead (see importSongFromMidi). Hands are neutralised
+ * to 'R' — backing notes never take part in anything hand-related. Tracks left empty are dropped.
+ *
+ * `end` = where the last of these notes ends, before the cap below (0 when none).
+ *
+ * Over MAX_BACKING_NOTES in all, the earliest notes across all tracks are kept (one time cut-off for
+ * the whole band), so the band plays together up to the same point instead of one instrument
+ * vanishing early. `cutBeat` = the start of the first note left out (null when nothing was), so the
+ * import can say so.
+ */
+function buildBackingTracks(
+  parsed: ParsedMidi,
+  picks: { index: number; role: 'backing' | 'singer'; sound?: TrackSound }[],
+  shift: number,
+): { tracks: { index: number; track: BackingTrack }[]; end: number; cutBeat: number | null } {
+  const built = picks.map((p) => {
+    const t = parsed.tracks[p.index];
+    const notes = sortNotes(
+      shiftNotes(quantiseNotes(t.notes), shift)
+        .filter((n) => n.startBeat >= -EPS)
+        .map((n) => ({ ...n, startBeat: Math.max(0, n.startBeat), hand: 'R' as Hand, beats: Math.max(EPS, Math.round(n.beats * 1e6) / 1e6) })),
+    );
+    const sound: TrackSound = p.role === 'singer' ? 'voice' : p.sound ?? trackSoundFor(t);
+    return { index: p.index, track: { name: t.name || `Track ${p.index + 1}`, role: p.role, sound, notes } };
+  });
+  const end = built.reduce((m, b) => b.track.notes.reduce((e, n) => Math.max(e, n.startBeat + n.beats), m), 0);
+
+  let cutBeat: number | null = null;
+  const total = built.reduce((m, b) => m + b.track.notes.length, 0);
+  if (total > MAX_BACKING_NOTES) {
+    const all = built.flatMap((b, k) => b.track.notes.map((n, j) => ({ k, j, start: n.startBeat })));
+    all.sort((a, b) => a.start - b.start || a.k - b.k || a.j - b.j);
+    cutBeat = all[MAX_BACKING_NOTES].start;
+    const keep = built.map(() => 0);
+    for (const x of all.slice(0, MAX_BACKING_NOTES)) keep[x.k]++;
+    // Each track is sorted by start, so its kept notes are a prefix.
+    built.forEach((b, k) => (b.track.notes = b.track.notes.slice(0, keep[k])));
+  }
+  return { tracks: built.filter((b) => b.track.notes.length > 0), end, cutBeat };
+}
+
+/**
+ * The chart made long enough to reach `end` (in beats, rounded up to a whole bar): the last chord
+ * carries on over the added bars, the way a window without notes extends the previous chord in
+ * detectChordChart. Unchanged when it is already long enough.
+ */
+function extendChart(chart: ChordChart, end: number): ChordChart {
+  const bpb = chart.beatsPerBar > 0 ? chart.beatsPerBar : 4;
+  const total = Math.ceil(end / bpb - EPS) * bpb;
+  if (!(total > chart.totalBeats + EPS) || chart.events.length === 0) return chart;
+  const events = chart.events.map((ev) => ({ ...ev }));
+  const last = events[events.length - 1];
+  last.beats = Math.round((total - last.startBeat) * 1e6) / 1e6;
+  return { ...chart, events, totalBeats: total };
+}
+
+const plural = (n: number, word: string): string => `${n} ${word}${n === 1 ? '' : 's'}`;
+
 function fmtBeats(b: number): string {
   const r = Math.round(b * 100) / 100;
   return `${r}-beat`;
@@ -854,8 +1095,16 @@ function hashBytes(bytes: Uint8Array): string {
  * notes move later by `beatsPerBar − pickup`), so the chart's bars, the backing and the count-in all
  * start on a real downbeat. Key: duration-weighted detectKey over all notes; a non-C key
  * signature that agrees on the scale decides major vs relative minor. `opts.key` / `opts.mode`
- * override. The hash covers the file bytes and the selected tracks. Throws when the selection has
- * no notes.
+ * override. The hash covers the file bytes and the selected (Learn) tracks. Throws when the selection has no notes.
+ *
+ * Backing / singer tracks (`opts.backing`) only ride along: they are left out of the hands, key,
+ * chord and pickup detection, get the learn part's quantisation and pickup shift, and are stored as
+ * `song.backingTracks` (absent when none has notes left). See buildBackingTracks. When they play on
+ * after the learn part ends (an outro), the song is made that much longer (whole bars; the last
+ * chord carries on) so the play-along loop doesn't wrap before the file ends, and `song.notes` says
+ * so; it also says when the MAX_BACKING_NOTES cap stopped them early. Their roles are NOT part of the
+ * id: re-importing the same file with the same Learn tracks but other Backing / Singer / Leave-out
+ * choices replaces the song (and keeps its progress) instead of adding a copy.
  */
 export function importSongFromMidi(data: ArrayBuffer | Uint8Array, opts: ImportOptions): Song {
   const bytes = toBytes(data);
@@ -882,14 +1131,29 @@ export function importSongFromMidi(data: ArrayBuffer | Uint8Array, opts: ImportO
   const pickup =
     parsed.pickupBeats ??
     estimatePickupBeats(notes, { ...chartOpts, beatUnit: parsed.timeSignature[1] >= 8 ? 0.5 : 1 });
-  if (pickup > EPS && pickup < beatsPerBar - EPS) notes = shiftNotes(notes, beatsPerBar - pickup);
-  const chart = detectChordChart(notes, chartOpts);
+  const shift = pickup > EPS && pickup < beatsPerBar - EPS ? beatsPerBar - pickup : 0;
+  notes = shiftNotes(notes, shift);
+  const learnChart = detectChordChart(notes, chartOpts);
+  const learnSet = new Set(chosen);
+  const seen = new Set<number>();
+  const picks = (opts.backing ?? []).filter((b) => {
+    const ok =
+      Number.isInteger(b.index) && b.index >= 0 && b.index < parsed.tracks.length &&
+      (b.role === 'backing' || b.role === 'singer') && !learnSet.has(b.index) && !seen.has(b.index);
+    if (ok) seen.add(b.index);
+    return ok;
+  });
+  const built = buildBackingTracks(parsed, picks, shift);
+  const backingTracks = built.tracks.map((b) => b.track);
+  const chart = backingTracks.length > 0 ? extendChart(learnChart, built.end) : learnChart;
   const handsText = partHands
     ? `hands from the parts “${parts[partHands.indexOf('R')].name || 'upper'}” (right) and “${parts[partHands.indexOf('L')].name || 'lower'}” (left)`
     : `hands split at ${noteName(split ?? 60, key, mode)}`;
   const pickupText = pickup > EPS && pickup < beatsPerBar - EPS ? `, ${fmtBeats(pickup)} pickup before bar 1` : '';
 
   const title = opts.title.trim() || 'Imported song';
+  // File + Learn tracks only: the play-along roles and sounds can change on a re-import without
+  // making a second copy of the song (same id → replaced, progress kept).
   const idHash = hashBytes(new Uint8Array([...bytes, ...chosen.flatMap((i) => [i & 0xff, (i >> 8) & 0xff])]));
   const song: Song = {
     id: `import-${slugify(title)}-${idHash}`,
@@ -901,6 +1165,24 @@ export function importSongFromMidi(data: ArrayBuffer | Uint8Array, opts: ImportO
     tags: ['imported'],
     notes: `Imported from MIDI: ${notes.length} notes, ${handsText}${pickupText}.`,
   };
+  if (backingTracks.length > 0) {
+    song.backingTracks = backingTracks;
+    const names = (role: 'backing' | 'singer') =>
+      backingTracks.filter((b) => b.role === role).map((b) => `“${b.name}”`).join(', ');
+    const band = names('backing');
+    const singer = names('singer');
+    song.notes += ` Play-along: ${[band && `band ${band}`, singer && `singer ${singer}`].filter(Boolean).join('; ')}.`;
+    const bpb = chart.beatsPerBar;
+    const extra = Math.round((chart.totalBeats - learnChart.totalBeats) / bpb);
+    if (extra > 0) song.notes += ` It plays on for ${plural(extra, 'bar')} after the part to learn ends.`;
+    if (built.cutBeat !== null) {
+      // Bar numbers as the player counts them: a padded pickup bar comes before bar 1.
+      const barOf = (beat: number) => Math.floor(beat / bpb + EPS) + (shift > 0 ? 0 : 1);
+      song.notes +=
+        ` The file has more play-along notes than we can keep (${MAX_BACKING_NOTES}), so the band and singer stop` +
+        ` in bar ${barOf(built.cutBeat)} of ${Math.round(chart.totalBeats / bpb) - (shift > 0 ? 1 : 0)}.`;
+    }
+  }
   if (opts.artist?.trim()) song.artist = opts.artist.trim();
   return song;
 }

@@ -99,6 +99,44 @@
 .pr-remix-dots i { width: 6px; height: 6px; border-radius: 999px; background: var(--line); }
 .pr-remix-dots i.on { background: var(--accent); }
 
+.pr-setup-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+
+/* Band & singer (imported songs' own tracks — sound only, never lit) */
+.pr-mix { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pr-mix .pr-card-title { margin-bottom: 0; }
+.pr-mix-row { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.pr-mix-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pr-mix-name { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; min-width: 0; }
+.pr-mix-tracks { overflow-wrap: anywhere; }
+.pr-mix-volume { display: flex; align-items: center; gap: 10px; }
+.pr-mix-pct { min-width: 3.2em; text-align: right; }
+.pr-mix-nudge {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px;
+  padding: 10px 12px; border-radius: var(--radius-sm); border: 1px dashed var(--teal);
+}
+.pr-mix-nudge p { margin: 0; flex: 1 1 200px; }
+.pr-mix-nudge-actions { display: flex; flex-wrap: wrap; gap: 6px; }
+.pr-switch {
+  position: relative; display: inline-flex; align-items: center; flex: none;
+  width: 64px; height: 32px; padding: 0 9px; border-radius: 999px;
+  border: 1px solid var(--line); background: var(--surface-2); cursor: pointer;
+  transition: background-color 0.15s, border-color 0.15s;
+}
+.pr-switch:hover:not(:disabled) { border-color: var(--accent); }
+.pr-switch:disabled { opacity: 0.5; cursor: not-allowed; }
+.pr-switch-thumb {
+  position: absolute; top: 3px; left: 3px; width: 24px; height: 24px; border-radius: 50%;
+  background: var(--surface); box-shadow: var(--shadow); transition: transform 0.18s ease;
+}
+.pr-switch-text { margin-left: auto; font-size: 0.74rem; font-weight: 700; color: var(--muted); letter-spacing: 0.02em; }
+.pr-switch[aria-checked='true'] { background: var(--accent); border-color: var(--accent); }
+.pr-switch[aria-checked='true'] .pr-switch-thumb { transform: translateX(32px); background: var(--key-white); }
+.pr-switch[aria-checked='true'] .pr-switch-text { margin-left: 0; margin-right: auto; color: var(--accent-ink); }
+:root[data-theme='dark'] .pr-switch[aria-checked='true'] .pr-switch-text { color: var(--key-black); }
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme='light']) .pr-switch[aria-checked='true'] .pr-switch-text { color: var(--key-black); }
+}
+
 .pr-about { min-width: 0; }
 .pr-loop-list { list-style: none; margin: 0 0 12px; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
 .pr-loop-list li {
@@ -169,4 +207,5 @@
 }
 @media (prefers-reduced-motion: reduce) {
   .pr-countin-n, .pr-change { animation: none; }
+  .pr-switch, .pr-switch-thumb { transition: none; }
 }

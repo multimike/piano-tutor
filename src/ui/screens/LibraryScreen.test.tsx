@@ -79,7 +79,10 @@ describe('LibraryScreen', () => {
     const symbols = within(chords).getAllByRole('listitem').map(li => li.textContent);
     expect(symbols).toContain('Db');
     expect(symbols).toContain('Gb');
-    expect(d.getAllByRole('checkbox', { checked: true }).length).toBeGreaterThan(0);
+    // A single piano part opens with every track to learn.
+    const roles = d.getAllByRole('combobox').filter(el => el.classList.contains('lib-track-role')) as HTMLSelectElement[];
+    expect(roles.length).toBeGreaterThan(0);
+    expect(roles.every(r => r.value === 'learn')).toBe(true);
 
     // Listen + Stop work without an AudioContext.
     fireEvent.click(d.getByRole('button', { name: /Listen to level 1/ }));

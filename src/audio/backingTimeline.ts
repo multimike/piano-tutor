@@ -13,16 +13,25 @@
  *     · otherwise one bass note per chord event = the lowest LH note starting inside the event
  *       (or the chord's bass/root when the event has no LH notes), re-struck at each bar line.
  *     Bass notes are moved down by octaves into MIDI 28–47 (E1–B2).
+ *     Skipped while an imported band track plays a bass (up to the bar where its last note ends, see
+ *     bandBassEnd) — never doubled, and back on for the rest of the pass if the band's bass stops early.
  * - accompaniment: accompanimentNotes(step, hands) — the hand the player is NOT practising (none when
  *   hands = 'both'). Notes are already swung by the arrangement.
  * - guide: playerNotes(step, hands), very quietly, so the player hears what they should play.
+ * - band / singer: an imported song's own tracks (BackingOptions.tracks), note for note: same beats,
+ *   lengths and velocities, NOT swung or re-voiced, cut at the end of the pass. Each sounds on its
+ *   track's instrument at the track's 0–1 mix level × at most BAND_GAIN / SINGER_GAIN, scaled down
+ *   where many notes sound at once so the whole band (and the whole singer part) never adds up to more
+ *   than its budget — see importedGains. They are only ever heard: nothing here lights keys or feeds
+ *   scoring (the arrangement's steps are the learner's part alone).
  * - countIn: one bar of clicks at beats -beatsPerBar … -1 (accent on the first).
  */
 import { accompanimentNotes, drumPatternFor, getStyle, hasStyle, playerNotes } from '../core/patterns';
 import type { Arrangement, DrumPattern, HandsMode, NoteEvent } from '../core/types';
-import type { BackingOptions, DrumKind, Instrument } from './audioEngine';
+import { SUSTAIN_LEVEL } from './voices';
+import type { BackingOptions, BackingTrackPart, DrumKind, Instrument } from './audioEngine';
 
-export type NotePart = 'bass' | 'accompaniment' | 'guide';
+export type NotePart = 'bass' | 'accompaniment' | 'guide' | 'band' | 'singer';
 export type DrumPart = 'drums' | 'click' | 'countIn';
 
 export type TimelineEvent =
@@ -52,6 +61,34 @@ export interface BackingTimeline {
 
 /** Gain multiplier for guide notes ("very quietly"). */
 export const GUIDE_GAIN = 0.22;
+/**
+ * Most gain of one imported band / singer note (× the learner's 0–1 mix level): what a note gets when it
+ * sounds alone. The singer sits a little higher because its synth voice is already soft (see voices.ts
+ * singerVoice). Where notes overlap (chords, several band tracks) each is scaled down — see
+ * importedGains — so a full band is no louder than a lone note.
+ */
+export const BAND_GAIN = 0.5;
+export const SINGER_GAIN = 0.6;
+
+/**
+ * How loud one note of each sound is heard once its attack is over, per unit of gain (voices.ts
+ * SUSTAIN_LEVEL). The bass counts half: at the same level a low note sounds far quieter than one in
+ * the piano's middle register (equal-loudness), and counting it in full would leave the band thin.
+ */
+export function heardLevel(sound: Instrument): number {
+  return sound === 'bass' ? SUSTAIN_LEVEL.bass * 0.5 : SUSTAIN_LEVEL[sound] ?? SUSTAIN_LEVEL.piano;
+}
+
+/** The learner's own monitored piano note after its attack: what the imported tracks stay under. */
+export const PLAYER_LEVEL = SUSTAIN_LEVEL.piano;
+/**
+ * The most the whole band, and the whole singer part, may add up to at any moment at full mix (in
+ * heardLevel units): one lone pad note and one lone sung note. Together they stay under PLAYER_LEVEL
+ * (≈ 0.94 of it), so at any mix the player's part stays the loudest thing, however many band tracks
+ * and chord notes the file has.
+ */
+export const BAND_BUDGET = BAND_GAIN * SUSTAIN_LEVEL.pad;
+export const SINGER_BUDGET = SINGER_GAIN * SUSTAIN_LEVEL.voice;
 /** Lowest / highest MIDI note the bass part uses. */
 export const BASS_LOW = 28;
 export const BASS_HIGH = 47;
@@ -126,7 +163,147 @@ function lowest(notes: NoteEvent[]): NoteEvent | undefined {
   return best;
 }
 
-type TimelineOptions = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn'>;
+type TimelineOptions = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn' | 'tracks'>;
+
+/** A track's effective mix level: clamped to 0–1, non-finite = 0 (off). */
+function trackLevel(t: BackingTrackPart): number {
+  return Number.isFinite(t.gain) ? Math.min(1, Math.max(0, t.gain)) : 0;
+}
+
+const isBandBass = (t: BackingTrackPart): boolean => t.part === 'band' && t.sound === 'bass' && trackLevel(t) > 0 && t.notes.length > 0;
+
+/**
+ * Whether an audible imported band track plays the bass, in which case the generated bass part is left
+ * out while it plays (two bass lines, usually in different rhythms, would muddy the low end).
+ */
+export function bandPlaysBass(tracks: readonly BackingTrackPart[] | undefined): boolean {
+  return (tracks ?? []).some(isBandBass);
+}
+
+/**
+ * Where the band's own bass stops: the bar line at or after the end of the last note of an audible band
+ * bass track (0 when there is none). The generated bass is left out before it and plays after it, so
+ * a band bass that ends early (a bass part that drops out, or a band cut short at import) never leaves
+ * the rest of the pass with no bass at all.
+ */
+export function bandBassEnd(tracks: readonly BackingTrackPart[] | undefined, beatsPerBar: number): number {
+  const bpb = beatsPerBar > 0 ? beatsPerBar : 4;
+  let end = 0;
+  for (const t of tracks ?? []) {
+    if (!isBandBass(t)) continue;
+    for (const n of t.notes) {
+      const e = n.startBeat + (Number.isFinite(n.beats) ? Math.max(0, n.beats) : 0);
+      if (Number.isFinite(e) && e > end) end = e;
+    }
+  }
+  return end > 0 ? Math.ceil(end / bpb - EPS) * bpb : 0;
+}
+
+/**
+ * Per-note gains for imported notes of ONE part (the band, or the singer), so their sum never goes over
+ * `budget` (× the loudest level among them): each note gets level × min(cap, budget / load), where load
+ * is the most the part's notes add up to (in heardLevel units) at any moment while that note sounds.
+ * A lone note keeps `cap`; a 4-note chord on two pad tracks plus a bass shares the budget. Since every
+ * note sounding at a moment has a load at least as large as that moment's sum, the sum of the scaled
+ * notes is at most the budget at every moment.
+ */
+export function importedGains(
+  notes: readonly { beat: number; beats: number; weight: number; level: number }[],
+  cap: number,
+  budget: number,
+): number[] {
+  const n = notes.length;
+  if (n === 0) return [];
+  // Breakpoints: every start and end; seg[k] = sum of weights sounding in [times[k], times[k+1]).
+  const all: number[] = [];
+  for (const x of notes) {
+    all.push(x.beat);
+    if (x.beats > EPS) all.push(x.beat + x.beats);
+  }
+  all.sort((a, b) => a - b);
+  const times: number[] = [];
+  for (const t of all) if (times.length === 0 || t !== times[times.length - 1]) times.push(t);
+  const indexOf = (t: number): number => {
+    let lo = 0;
+    let hi = times.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (times[mid] < t) lo = mid + 1;
+      else hi = mid;
+    }
+    return lo;
+  };
+  const span = notes.map((x) => [indexOf(x.beat), x.beats > EPS ? indexOf(x.beat + x.beats) : -1] as const);
+  const diff = new Float64Array(times.length + 1);
+  notes.forEach((x, i) => {
+    const [a, b] = span[i];
+    if (b > a) {
+      diff[a] += x.weight;
+      diff[b] -= x.weight;
+    }
+  });
+  const m = times.length;
+  const seg = new Float64Array(m);
+  let run = 0;
+  for (let k = 0; k < m; k++) {
+    run += diff[k];
+    seg[k] = run;
+  }
+  // Sparse table for "most over a range of segments" (a long held note can span thousands of them).
+  const table: Float64Array[] = [seg];
+  for (let w = 1; 2 * w <= m; w *= 2) {
+    const prev = table[table.length - 1];
+    const next = new Float64Array(m - 2 * w + 1);
+    for (let k = 0; k < next.length; k++) next[k] = Math.max(prev[k], prev[k + w]);
+    table.push(next);
+  }
+  const rangeMax = (a: number, b: number): number => {
+    // max of seg[a..b-1], b > a
+    const level = Math.floor(Math.log2(b - a));
+    const w = 1 << level;
+    return Math.max(table[level][a], table[level][b - w]);
+  };
+  return notes.map((x, i) => {
+    const [a, b] = span[i];
+    const load = Math.max(x.weight, b > a ? rangeMax(a, b) : 0);
+    return x.level * (load > 0 ? Math.min(cap, budget / load) : cap);
+  });
+}
+
+/**
+ * The imported tracks' notes inside one pass [0, total), lengths cut at the end of the pass, each with
+ * its balanced gain (importedGains: the band shares BAND_BUDGET, the singer SINGER_BUDGET).
+ */
+export function trackEvents(tracks: readonly BackingTrackPart[] | undefined, total: number): TimelineEvent[] {
+  type Note = Extract<TimelineEvent, { type: 'note' }>;
+  const groups: Record<'band' | 'singer', { ev: Note; weight: number; level: number }[]> = { band: [], singer: [] };
+  for (const t of tracks ?? []) {
+    const level = trackLevel(t);
+    if (level <= 0) continue;
+    const weight = heardLevel(t.sound);
+    for (const n of t.notes) {
+      if (!Number.isFinite(n.startBeat) || !Number.isFinite(n.midi) || n.startBeat < -EPS || n.startBeat >= total - EPS) continue;
+      const beat = Math.max(0, n.startBeat);
+      const beats = Math.max(0, Math.min(Number.isFinite(n.beats) ? n.beats : 0, total - beat));
+      const ev: Note = { type: 'note', part: t.part, beat, beats, midi: n.midi, velocity: n.velocity, instrument: t.sound, gain: 0 };
+      groups[t.part === 'singer' ? 'singer' : 'band'].push({ ev, weight, level });
+    }
+  }
+  const out: TimelineEvent[] = [];
+  for (const part of ['band', 'singer'] as const) {
+    const g = groups[part];
+    const gains = importedGains(
+      g.map((x) => ({ beat: x.ev.beat, beats: x.ev.beats, weight: x.weight, level: x.level })),
+      part === 'singer' ? SINGER_GAIN : BAND_GAIN,
+      part === 'singer' ? SINGER_BUDGET : BAND_BUDGET,
+    );
+    g.forEach((x, i) => {
+      x.ev.gain = gains[i];
+      out.push(x.ev);
+    });
+  }
+  return out;
+}
 
 export function buildBackingTimeline(opts: TimelineOptions): BackingTimeline {
   const arr: Arrangement = opts.arrangement;
@@ -176,12 +353,20 @@ export function buildBackingTimeline(opts: TimelineOptions): BackingTimeline {
     }
   }
 
-  // Bass.
-  if (parts.bass) {
+  // Imported band / singer tracks.
+  // A loop, not push(...spread): a long imported song can hold more notes than the call stack takes args.
+  for (const e of trackEvents(opts.tracks, total)) events.push(e);
+
+  // Bass (not while the imported band plays its own).
+  const bassFrom = bandBassEnd(opts.tracks, bpb);
+  if (parts.bass && bassFrom < total - EPS) {
+    const pushBass = (e: TimelineEvent) => {
+      if (e.beat >= bassFrom - EPS) events.push(e);
+    };
     if (appPlaysLeft) {
       for (const step of arr.steps) {
         const n = lowest(step.notes.filter((x) => x.hand === 'L'));
-        if (n) events.push({ type: 'note', part: 'bass', beat: n.startBeat, beats: n.beats, midi: bassRegister(n.midi), velocity: Math.min(127, n.velocity + 6), instrument: 'bass', gain: 1 });
+        if (n) pushBass({ type: 'note', part: 'bass', beat: n.startBeat, beats: n.beats, midi: bassRegister(n.midi), velocity: Math.min(127, n.velocity + 6), instrument: 'bass', gain: 1 });
       }
     } else {
       const lhNotes = arr.notes.filter((n) => n.hand === 'L');
@@ -200,7 +385,7 @@ export function buildBackingTimeline(opts: TimelineOptions): BackingTimeline {
           const nextBar = (Math.floor(t / bpb + EPS) + 1) * bpb;
           const pieceEnd = Math.min(end, nextBar);
           const beats = Math.max(0.1, pieceEnd - t - 0.05);
-          events.push({ type: 'note', part: 'bass', beat: t, beats, midi, velocity: first ? 92 : 80, instrument: 'bass', gain: 1 });
+          pushBass({ type: 'note', part: 'bass', beat: t, beats, midi, velocity: first ? 92 : 80, instrument: 'bass', gain: 1 });
           first = false;
           t = pieceEnd;
         }

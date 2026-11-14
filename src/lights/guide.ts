@@ -9,7 +9,7 @@ export const GUIDE_LEVELS: { level: GuideLevel; name: string; description: strin
   {
     level: 0,
     name: 'Full guide',
-    description: 'Every key you need lights up, and the next chord glows before it arrives.',
+    description: 'Every key you need lights up, steady, right when it’s time to play it.',
   },
   {
     level: 1,

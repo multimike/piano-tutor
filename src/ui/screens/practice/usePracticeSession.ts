@@ -4,7 +4,7 @@
  * that is re-published when something visible changed.
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
-import type { BackingHandle } from '../../../audio/audioEngine';
+import type { BackingHandle, BackingOptions } from '../../../audio/audioEngine';
 import { safeBpm } from '../../../audio/tempoMap';
 import { describePlayed } from '../../../core/colour';
 import { playerNotes } from '../../../core/patterns';
@@ -32,6 +32,12 @@ export interface SessionConfig {
   styleId: string;
   /** Length of one chord loop in beats (struggle is assessed per loop). */
   loopBeats: number;
+  /**
+   * An imported song's band / singer tracks at the learner's levels (see helpers backingTracksFor).
+   * Heard in play-along only: wait mode pauses for the learner, and a band would stall mid-phrase.
+   * Audio only — never part of the arrangement, the steps, the scoring or the lights.
+   */
+  tracks?: BackingOptions['tracks'];
 }
 
 export interface SessionResult {
@@ -509,6 +515,7 @@ export function usePracticeSession(songId: string): PracticeSession {
           hands: cfg.hands,
           parts: { drums: true, bass: true, accompaniment: cfg.hands !== 'both', guide: cfg.guideLevel <= 1, click: false },
           styleId: cfg.styleId,
+          tracks: cfg.tracks && cfg.tracks.length > 0 ? cfg.tracks : undefined,
           loop: true,
           countIn: true,
           onBeat: beat => {

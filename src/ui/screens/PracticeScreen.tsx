@@ -2,23 +2,25 @@
  * Practice — the core experience. Set up (mode, hands, tempo, lights, feel), play with live guide lights
  * and feedback, then a summary that shows real progress.
  */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { safeBpm } from '../../audio/tempoMap';
 import { allSongs, findSong } from '../../core/curriculum';
 import { arrange, getStyle, hasStyle, playerNotes } from '../../core/patterns';
 import { chordSymbol, chordToRoman } from '../../core/theory';
-import type { Arrangement, GuideFrame, GuideLevel, HandsMode, PracticeMode, Song } from '../../core/types';
+import type { Arrangement, GuideFrame, GuideLevel, HandsMode, PracticeMode, Song, TrackMix } from '../../core/types';
 import { reduceReference } from '../../midi/midiFile';
-import { newSongProgress, STAGE_INFO, suggestSwitch } from '../../practice/coach';
+import { newSongProgress, suggestSwitch } from '../../practice/coach';
 import { hasPlayerNotes } from '../../practice/engine';
 import { useApp, useProfile } from '../AppContext';
 import { ChordStrip } from '../components/ChordStrip';
 import { EmptyState, ProgressBar, StageBadge } from '../components/common';
 import { PianoKeyboard } from '../components/PianoKeyboard';
 import { useHeldNotes, useScreenKeys } from '../hooks';
+import { BandMix, type MixRole } from './practice/BandMix';
 import { Controls } from './practice/Controls';
 import {
-  chordLoop, defaultMode, defaultRefLevel, EMPTY, handsLabel, isImported, keyboardRange, type RefLevel,
+  backingTracksFor, chordLoop, defaultMode, defaultRefLevel, EMPTY, handsLabel, hasTrackRole, isImported, keyboardRange,
+  stageGoal, trackMix, type RefLevel,
 } from './practice/helpers';
 import { LiveFeedback } from './practice/LiveFeedback';
 import { PracticeSummary } from './practice/SessionSummary';
@@ -26,6 +28,8 @@ import { usePracticeSession, type SessionConfig } from './practice/usePracticeSe
 import './PracticeScreen.css';
 
 const SLOW_TRY = 0.6;
+/** Band / singer volume changes are saved once the slider rests this long (a drag is many changes). */
+const MIX_SAVE_MS = 300;
 const CELEBRATE_FRAME: GuideFrame = { ...EMPTY, celebrate: true };
 
 export function PracticeScreen({ songId, styleId, level }: { songId: string; styleId?: string; level?: number }): JSX.Element {
@@ -93,13 +97,47 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   /** The coach offers one slow try first; a switch only once that slow try has been taken. */
   const [slowTried, setSlowTried] = useState(false);
   const [highDismissed, setHighDismissed] = useState(false);
+  const busy = view.status !== 'idle';
+  const playing = view.status === 'running' || view.status === 'countIn';
+
+  // ── Imported band & singer ──────────────────────────────────────────────
+  // Levels the learner just moved, kept here until saved (and used straight away by Start).
+  const [mixDraft, setMixDraft] = useState<{ songId: string; mix: TrackMix } | null>(null);
+  const mixSave = useRef<{ timer: ReturnType<typeof setTimeout>; flush: () => void } | null>(null);
+  const draft = mixDraft?.songId === song.id ? mixDraft.mix : undefined;
+  const mix = trackMix(song, { stage: progress.stage, mix: draft ? { ...progress.mix, ...draft } : progress.mix });
+  const roles = { backing: imported && hasTrackRole(song, 'backing'), singer: imported && hasTrackRole(song, 'singer') };
+  const trackNames = (role: 'backing' | 'singer') => (song.backingTracks ?? []).filter(t => t.role === role).map(t => t.name);
+  // The latest draft, so two changes before the next render (e.g. two quick toggles) both count.
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
+  const setMix = (role: MixRole, value: number) => {
+    if (busy) return;
+    const next = { ...draftRef.current, [role]: value };
+    draftRef.current = next;
+    setMixDraft({ songId: song.id, mix: next });
+    if (mixSave.current) clearTimeout(mixSave.current.timer);
+    const id = song.id;
+    const flush = () => {
+      mixSave.current = null;
+      updateProfile(p => {
+        const prog = p.songProgress[id] ?? newSongProgress(id, p.settings.defaultGuideLevel);
+        return { ...p, songProgress: { ...p.songProgress, [id]: { ...prog, mix: { ...prog.mix, ...next } } } };
+      });
+    };
+    mixSave.current = { timer: setTimeout(flush, MIX_SAVE_MS), flush };
+  };
+  // Leaving the screen (or the song) saves a level still waiting for the slider to rest.
+  useEffect(() => () => {
+    const pending = mixSave.current;
+    if (pending) { clearTimeout(pending.timer); pending.flush(); }
+  }, [song.id]);
 
   const cfg = (tempoFactor = tempo): SessionConfig => ({
     arrangement, mode, hands, tempoFactor, guideLevel, styleId: imported ? 'reference' : styleId, loopBeats: loop.beats,
+    // Heard in play-along only (the session ignores them in wait mode); never lit or scored.
+    tracks: imported && mode === 'playalong' ? backingTracksFor(song, mix) : undefined,
   });
-
-  const busy = view.status !== 'idle';
-  const playing = view.status === 'running' || view.status === 'countIn';
 
   // ── Actions ─────────────────────────────────────────────────────────────
   const start = (tempoFactor?: number) => {
@@ -327,25 +365,39 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
             <LiveFeedback view={view} />
           ) : (
             <div className="pr-setup">
-              <Controls
-                disabled={busy}
-                mode={mode}
-                onMode={setMode}
-                hands={hands}
-                onHands={setHands}
-                tempo={tempo}
-                autoTempo={tempoOverride === null}
-                onTempo={f => setTempoOverride(f === null ? null : clampTempo(f))}
-                bpm={bpm}
-                guideLevel={guideLevel}
-                onGuide={setGuideOverride}
-                imported={imported}
-                refLevel={refLevel}
-                onRefLevel={setRefLevel}
-                styleId={styleId}
-                defaultStyleId={defaultStyleId}
-                onStyle={pickStyle}
-              />
+              <div className="pr-setup-main">
+                <Controls
+                  disabled={busy}
+                  mode={mode}
+                  onMode={setMode}
+                  hands={hands}
+                  onHands={setHands}
+                  tempo={tempo}
+                  autoTempo={tempoOverride === null}
+                  onTempo={f => setTempoOverride(f === null ? null : clampTempo(f))}
+                  bpm={bpm}
+                  guideLevel={guideLevel}
+                  onGuide={setGuideOverride}
+                  imported={imported}
+                  refLevel={refLevel}
+                  onRefLevel={setRefLevel}
+                  styleId={styleId}
+                  defaultStyleId={defaultStyleId}
+                  onStyle={pickStyle}
+                />
+                {(roles.backing || roles.singer) && (
+                  <BandMix
+                    roles={roles}
+                    names={{ backing: trackNames('backing'), singer: trackNames('singer') }}
+                    mix={mix}
+                    onChange={setMix}
+                    disabled={busy}
+                    mode={mode}
+                    singerStage={progress.stage === 'singer'}
+                    memoryKey={`${profile.id}:${song.id}`}
+                  />
+                )}
+              </div>
               <section className="card pr-about" aria-labelledby="pr-about-h">
                 <h2 id="pr-about-h" className="pr-card-title">This song</h2>
                 <ol className="pr-loop-list" aria-label="Chords of the loop with roman numerals">
@@ -358,7 +410,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                   ))}
                 </ol>
                 {song.notes && <p className="small muted">{song.notes}</p>}
-                <p className="small"><strong>Goal right now:</strong> {STAGE_INFO[progress.stage].goal}.</p>
+                <p className="small"><strong>Goal right now:</strong> {stageGoal(progress.stage, song)}.</p>
                 {progress.sessions > 0 && (
                   <p className="small muted">
                     {progress.sessions} session{progress.sessions === 1 ? '' : 's'} so far · best {Math.round(progress.bestAccuracy * 100)}%

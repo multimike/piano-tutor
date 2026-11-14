@@ -1,10 +1,20 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { arrange, buildSteps } from '../core/patterns';
 import { chartFromSymbols } from '../core/theory';
 import type { Arrangement, NoteEvent } from '../core/types';
-import type { BackingOptions } from './audioEngine';
+import type { BackingOptions, BackingTrackPart } from './audioEngine';
+import { BackingRun, START_LEAD_SEC, type BackingSink } from './backingScheduler';
 import {
+  BAND_BUDGET,
+  BAND_GAIN,
   GUIDE_GAIN,
+  PLAYER_LEVEL,
+  SINGER_BUDGET,
+  SINGER_GAIN,
+  bandBassEnd,
+  bandPlaysBass,
+  heardLevel,
+  importedGains,
   bassRegister,
   buildBackingTimeline,
   grooveHitAt,
@@ -23,7 +33,7 @@ function axisWhole(): Arrangement {
   return arrange(chartFromSymbols(['C', 'G', 'Am', 'F'], { key: 'C' }), 'whole');
 }
 
-type Opts = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn'>;
+type Opts = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn' | 'tracks'>;
 const tl = (o: Partial<Opts> & { arrangement: Arrangement }) =>
   buildBackingTimeline({ hands: 'both', parts: NONE, styleId: 'whole', ...o });
 
@@ -206,5 +216,190 @@ describe('buildBackingTimeline', () => {
     const t = tl({ arrangement: a, parts: ALL });
     expect(t.events).toEqual([]);
     expect(t.totalBeats).toBe(0);
+  });
+});
+
+// ─── Imported band / singer tracks ──────────────────────────────────────────
+
+const note = (midi: number, startBeat: number, beats: number, velocity = 80): NoteEvent => ({ midi, startBeat, beats, hand: 'R', velocity });
+const track = (part: BackingTrackPart['part'], sound: BackingTrackPart['sound'], notes: NoteEvent[], gain = 1): BackingTrackPart => ({ part, sound, gain, notes });
+
+describe('buildBackingTimeline: imported tracks', () => {
+  it('band and singer notes land on their beats, unchanged, with their instrument and scaled gain', () => {
+    const tracks = [
+      track('band', 'pad', [note(48, 0, 4, 70), note(52, 4, 4, 60)], 0.8),
+      track('singer', 'voice', [note(67, 1.5, 0.5, 90), note(69, 2, 2, 100)], 0.5),
+    ];
+    // Swing style: generated parts are swung, imported notes must NOT be (1.5 stays 1.5).
+    const t = tl({ arrangement: axisWhole(), parts: NONE, styleId: 'swing', tracks });
+    const band = notesOf(t.events, 'band');
+    expect(band.map((n) => [n.midi, n.beat, n.beats, n.velocity, n.instrument])).toEqual([
+      [48, 0, 4, 70, 'pad'],
+      [52, 4, 4, 60, 'pad'],
+    ]);
+    expect(band.every((n) => n.gain === 0.8 * BAND_GAIN)).toBe(true);
+    const singer = notesOf(t.events, 'singer');
+    expect(singer.map((n) => [n.midi, n.beat, n.beats, n.velocity, n.instrument])).toEqual([
+      [67, 1.5, 0.5, 90, 'voice'],
+      [69, 2, 2, 100, 'voice'],
+    ]);
+    expect(singer.every((n) => n.gain === 0.5 * SINGER_GAIN)).toBe(true);
+  });
+
+  it('base gains keep the imported tracks under the learner (accompaniment / monitor at 1)', () => {
+    expect(BAND_GAIN).toBeGreaterThan(0);
+    expect(BAND_GAIN).toBeLessThanOrEqual(0.6);
+    expect(SINGER_GAIN).toBeGreaterThan(0);
+    expect(SINGER_GAIN).toBeLessThanOrEqual(0.7);
+    // A mix level above 1 is clamped, so a track can never exceed its base gain.
+    const t = tl({ arrangement: axisWhole(), tracks: [track('singer', 'voice', [note(67, 0, 1)], 5)] });
+    expect(notesOf(t.events, 'singer')[0].gain).toBe(SINGER_GAIN);
+  });
+
+  it('gain 0 (or negative / NaN) → no events', () => {
+    const notes = [note(60, 0, 1), note(62, 1, 1)];
+    for (const gain of [0, -1, Number.NaN]) {
+      const t = tl({ arrangement: axisWhole(), tracks: [track('band', 'piano', notes, gain), track('singer', 'voice', notes, gain)] });
+      expect(t.events).toEqual([]);
+    }
+  });
+
+  it('notes are clipped to the pass: before 0 / at or after totalBeats dropped, lengths cut at totalBeats', () => {
+    const t = tl({
+      arrangement: axisWhole(), // 16 beats
+      tracks: [track('band', 'bass', [note(40, -1, 2), note(41, 14, 4), note(42, 15.5, 0.25), note(43, 16, 1), note(44, 20, 1)])],
+    });
+    const band = notesOf(t.events, 'band');
+    expect(band.map((n) => [n.midi, n.beat, n.beats])).toEqual([[41, 14, 2], [42, 15.5, 0.25]]);
+    expect(t.events.every((e) => e.beat >= 0 && e.beat < t.totalBeats)).toBe(true);
+  });
+
+  it('generated bass is skipped only while an audible band bass track plays', () => {
+    const bassLine = [note(36, 0, 4), note(43, 4, 4)];
+    const run = (tracks?: BackingTrackPart[]) => notesOf(tl({ arrangement: axisWhole(), hands: 'left', parts: { ...NONE, bass: true }, tracks }).events, 'bass');
+    expect(run()).toHaveLength(4);
+    const fullBass = [note(36, 0, 4), note(43, 4, 4), note(45, 8, 4), note(41, 12, 4)];
+    expect(run([track('band', 'bass', fullBass)])).toEqual([]);
+    expect(run([track('band', 'bass', bassLine, 0)])).toHaveLength(4); // muted band bass: keep ours
+    expect(run([track('band', 'bass', [])])).toHaveLength(4); // empty track: nothing to replace it
+    expect(run([track('band', 'pad', bassLine)])).toHaveLength(4);
+    expect(run([track('singer', 'bass', bassLine)])).toHaveLength(4);
+    expect(bandPlaysBass([track('band', 'piano', bassLine), track('band', 'bass', bassLine, 0.3)])).toBe(true);
+    expect(bandPlaysBass(undefined)).toBe(false);
+  });
+
+  it('a band bass that stops early hands the rest of the pass back to the generated bass', () => {
+    // Regression: the band's bass covers bars 1–2 of 4 (it drops out, or the band was cut at import).
+    const run = (tracks?: BackingTrackPart[]) =>
+      notesOf(tl({ arrangement: axisWhole(), hands: 'left', parts: { ...NONE, bass: true }, tracks }).events, 'bass');
+    expect(run([track('band', 'bass', [note(36, 0, 4), note(43, 4, 3.5)])]).map((n) => n.beat)).toEqual([8, 12]);
+    expect(bandBassEnd([track('band', 'bass', [note(36, 0, 4), note(43, 4, 3.5)])], 4)).toBe(8);
+    expect(bandBassEnd([track('band', 'bass', [note(36, 0, 4)], 0)], 4)).toBe(0); // muted: no band bass
+    expect(bandBassEnd([track('band', 'pad', [note(36, 0, 16)])], 4)).toBe(0);
+  });
+
+  it('a full band (chords on several tracks + bass) stays under the learner\'s note at full mix', () => {
+    // Regression: Pads and Strings re-strike sustained 4-note chords every bar, plus a band bass and a
+    // singer, all at 100 %. Per-note gains used to add up to ~4× a learner's note.
+    const chord = (root: number, bar: number) => [0, 4, 7, 12].map((i) => note(root + i, bar * 4, 4));
+    const pads = [0, 1, 2, 3].flatMap((b) => chord([48, 55, 57, 53][b], b));
+    const strings = [0, 1, 2, 3].flatMap((b) => chord([60, 67, 69, 65][b], b));
+    const bass = [0, 1, 2, 3].map((b) => note([36, 43, 45, 41][b], b * 4, 4));
+    const singer = [note(72, 0, 8), note(74, 8, 2), note(76, 8, 4)]; // even a two-note harmony
+    const tracks = [track('band', 'pad', pads), track('band', 'pad', strings), track('band', 'bass', bass), track('singer', 'voice', singer)];
+    const t = tl({ arrangement: axisWhole(), tracks });
+    const heardAt = (part: NoteEv['part'], beat: number) =>
+      notesOf(t.events, part)
+        .filter((n) => n.beat <= beat && beat < n.beat + n.beats)
+        .reduce((sum, n) => sum + heardLevel(n.instrument) * n.gain, 0);
+    for (let b = 0; b < 16; b += 0.25) {
+      expect(heardAt('band', b)).toBeLessThanOrEqual(BAND_BUDGET + 1e-12);
+      expect(heardAt('singer', b)).toBeLessThanOrEqual(SINGER_BUDGET + 1e-12);
+      expect(heardAt('band', b) + heardAt('singer', b)).toBeLessThan(PLAYER_LEVEL);
+    }
+    expect(BAND_BUDGET + SINGER_BUDGET).toBeLessThan(PLAYER_LEVEL);
+    // A lone note keeps its full gain; the mix level still scales everything.
+    const lone = tl({ arrangement: axisWhole(), tracks: [track('band', 'pad', [note(48, 0, 4)], 0.7)] });
+    expect(notesOf(lone.events, 'band')[0].gain).toBeCloseTo(0.7 * BAND_GAIN, 12);
+    const half = tl({ arrangement: axisWhole(), tracks: tracks.map((x) => ({ ...x, gain: 0.5 })) });
+    const full = notesOf(t.events, 'band').map((n) => n.gain);
+    notesOf(half.events, 'band').forEach((n, i) => expect(n.gain).toBeCloseTo(full[i] * 0.5, 12));
+  });
+
+  it('importedGains: a long note spanning many changes takes the busiest moment', () => {
+    const notes = [
+      { beat: 0, beats: 100, weight: 1, level: 1 },
+      ...Array.from({ length: 50 }, (_, i) => ({ beat: i * 2, beats: 1, weight: 1, level: 1 })),
+      { beat: 40, beats: 1, weight: 1, level: 1 },
+    ];
+    const g = importedGains(notes, 1, 1);
+    expect(g[0]).toBeCloseTo(1 / 3, 12); // at beat 40 three notes sound together
+    expect(g[1]).toBeCloseTo(1 / 2, 12);
+    expect(g[21]).toBeCloseTo(1 / 3, 12);
+    expect(importedGains([], 1, 1)).toEqual([]);
+    expect(importedGains([{ beat: 3, beats: 0, weight: 2, level: 1 }], 1, 1)).toEqual([0.5]);
+  });
+
+  it('drums are unchanged by a band bass track', () => {
+    const base = tl({ arrangement: axisWhole(), parts: { ...NONE, drums: true }, styleId: 'pulse' });
+    const withBand = tl({ arrangement: axisWhole(), parts: { ...NONE, drums: true }, styleId: 'pulse', tracks: [track('band', 'bass', [note(36, 0, 4)])] });
+    expect(withBand.events.filter((e) => e.type === 'drum')).toEqual(base.events);
+  });
+
+  it('events stay sorted by beat with every part and both kinds of track', () => {
+    const tracks = [
+      track('band', 'pad', [note(55, 13.25, 2), note(48, 0.1, 8), note(50, 7.75, 1)]),
+      track('singer', 'voice', [note(72, 9.9, 1), note(71, 0, 0.5), note(74, 3.33, 1)], 0.4),
+    ];
+    const t = tl({ arrangement: axisWhole(), hands: 'right', parts: ALL, styleId: 'swing', tracks });
+    for (let i = 1; i < t.events.length; i++) expect(t.events[i].beat).toBeGreaterThanOrEqual(t.events[i - 1].beat);
+    expect(notesOf(t.events, 'band')).toHaveLength(3);
+    expect(notesOf(t.events, 'singer')).toHaveLength(3);
+  });
+});
+
+describe('imported tracks follow the session tempo (BackingRun)', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('after setBpm, track notes stay on the same clock times as the drums on their beats', () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'performance', 'Date'] });
+    const tracks = [track('singer', 'voice', Array.from({ length: 16 }, (_, b) => note(60, b, 1))), track('band', 'pad', [note(48, 8, 8)])];
+    const t = tl({ arrangement: axisWhole(), parts: { ...NONE, click: true }, countIn: false, tracks });
+    const played: { e: TimelineEvent; when: number; spb: number }[] = [];
+    const sink: BackingSink = {
+      clock: () => performance.now() / 1000,
+      perfNow: () => performance.now(),
+      toPerfMs: (x) => x * 1000,
+      play: (e, when, spb) => {
+        played.push({ e, when, spb });
+        return { end: when + 10, kill: () => undefined };
+      },
+    };
+    const t0 = sink.clock();
+    const run = new BackingRun(sink, t, { bpm: 60, loop: false });
+    run.start();
+    vi.advanceTimersByTime(100 + 2000); // beat 2 at 60 bpm
+    run.setBpm(120);
+    vi.advanceTimersByTime(20_000);
+    expect(run.isStopped()).toBe(true);
+
+    const singer = played.filter((p) => p.e.type === 'note' && p.e.part === 'singer');
+    const clicks = played.filter((p) => p.e.type === 'drum' && p.e.part === 'click');
+    expect(singer).toHaveLength(16);
+    // Each singer note sounds exactly with the click of its beat, before and after the change.
+    for (const s of singer) {
+      const c = clicks.find((x) => x.e.beat === s.e.beat)!;
+      expect(s.when).toBeCloseTo(c.when, 9);
+    }
+    // Before the change: 1 s per beat; well after it: 0.5 s per beat (and durations scale too).
+    expect(singer[1].when - singer[0].when).toBeCloseTo(1, 9);
+    expect(singer[0].when).toBeCloseTo(t0 + START_LEAD_SEC, 9);
+    expect(singer[10].when - singer[9].when).toBeCloseTo(0.5, 9);
+    expect(singer[10].spb).toBe(0.5);
+    const pad = played.find((p) => p.e.type === 'note' && p.e.part === 'band')!;
+    expect(pad.when).toBeCloseTo(clicks.find((x) => x.e.beat === 8)!.when, 9);
+    expect(pad.spb).toBe(0.5);
   });
 });

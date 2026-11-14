@@ -13,6 +13,16 @@
  *   so the UI can offer the backup ({@link readCorruptBackup}).
  * - Missing/invalid fields of stored profiles are filled with defaults on load ("migration"), so older
  *   saves keep working. Values of the wrong type are replaced by the default rather than rejected.
+ * - Imported songs' backingTracks (the file's band / singer tracks) are checked note by note on load, on
+ *   import and in addImportedSong: unplayable notes and tracks left empty are dropped, and the field is
+ *   omitted when no track remains (older songs without it are unchanged). Notes are stored with exactly
+ *   the NoteEvent fields. Size: ~88 characters of JSON per note, so a file with 20000 backing notes adds
+ *   ~1.8 MB to the stored value (localStorage usually allows ~5 M characters per site); the session-detail
+ *   trim below does not shrink songs, so very large imports can hit the quota. addImportedSong and
+ *   importProfile are all-or-nothing: when saving was working and their change does not fit, it is taken
+ *   back (memory and storage stay as they were, later saves keep working) and a {@link StorageFullError}
+ *   is thrown for the UI to explain.
+ * - SongProgress.mix keeps only finite backing / singer volumes, clamped to 0–1; it is omitted when empty.
  * - When storage is unavailable or throws on read, the store runs purely in memory ({@link persistent} is
  *   false). A failing write (e.g. quota exceeded) is retried once with older sessions' detail arrays
  *   (timingErrorsMs, transition gaps — nothing reads them after the session) trimmed; if it still fails the
@@ -37,7 +47,9 @@
  *   `{ app: 'piano-tutor', version: 1, profile }` and a bare profile object are accepted.
  */
 import type {
+  BackingTrack,
   GuideLevel,
+  NoteEvent,
   Recording,
   LightConfig,
   PracticeDay,
@@ -48,6 +60,8 @@ import type {
   Song,
   SongProgress,
   SongStage,
+  TrackMix,
+  TrackSound,
 } from '../core/types';
 import { MAX_ACTIVE_SONGS } from '../core/types';
 import { DEFAULT_LIGHT_CONFIG } from '../lights/drivers';
@@ -292,7 +306,21 @@ function normalizeSongProgress(songId: string, x: unknown, defaultGuide: GuideLe
   };
   if (typeof r.lastPracticed === 'string') out.lastPracticed = r.lastPracticed;
   if (typeof r.styleId === 'string') out.styleId = r.styleId;
+  const mix = normalizeMix(r.mix);
+  if (mix) out.mix = mix;
   return out;
+}
+
+/**
+ * The learner's band / singer volumes: only finite numbers are kept, clamped to 0–1 (0 = off). Undefined
+ * when nothing usable is left, so `mix` stays absent and the stage defaults apply.
+ */
+function normalizeMix(x: unknown): TrackMix | undefined {
+  if (!isRecord(x)) return undefined;
+  const out: TrackMix = {};
+  if (isFiniteNumber(x.backing)) out.backing = clamp(x.backing, 0, 1);
+  if (isFiniteNumber(x.singer)) out.singer = clamp(x.singer, 0, 1);
+  return out.backing !== undefined || out.singer !== undefined ? out : undefined;
 }
 
 function normalizeStats(x: unknown): SessionStats {
@@ -348,11 +376,55 @@ function normalizePracticeLog(x: unknown): PracticeDay[] {
   return [...byDate.values()].sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
 }
 
+/**
+ * One stored note, rebuilt with exactly the NoteEvent fields (extra or undefined fields are not carried
+ * into storage — backing tracks can hold tens of thousands of notes). Undefined when it can't be played:
+ * midi must be an integer 0–127, beats > 0, startBeat >= 0, velocity 1–127. A missing hand becomes 'R'
+ * (backing/singer notes are never split by hand, so it carries no meaning there).
+ */
+function normalizeNoteEvent(x: unknown): NoteEvent | undefined {
+  if (!isRecord(x)) return undefined;
+  const { midi, startBeat, beats, velocity } = x;
+  if (!isFiniteNumber(midi) || !Number.isInteger(midi) || midi < 0 || midi > 127) return undefined;
+  if (!isFiniteNumber(startBeat) || startBeat < 0) return undefined;
+  if (!isFiniteNumber(beats) || beats <= 0) return undefined;
+  if (!isFiniteNumber(velocity) || velocity < 1 || velocity > 127) return undefined;
+  return { midi, startBeat, beats, hand: x.hand === 'L' ? 'L' : 'R', velocity };
+}
+
+const TRACK_SOUNDS: readonly TrackSound[] = ['piano', 'bass', 'pad', 'voice'];
+
+/** A stored backing / singer track, or undefined when it is unusable or has no playable notes left. */
+function normalizeBackingTrack(x: unknown): BackingTrack | undefined {
+  if (!isRecord(x) || typeof x.name !== 'string' || !Array.isArray(x.notes)) return undefined;
+  if (x.role !== 'backing' && x.role !== 'singer') return undefined;
+  if (typeof x.sound !== 'string' || !(TRACK_SOUNDS as readonly string[]).includes(x.sound)) return undefined;
+  const notes = x.notes.map(normalizeNoteEvent).filter((n): n is NoteEvent => n !== undefined);
+  if (notes.length === 0) return undefined;
+  return { name: x.name, role: x.role, sound: x.sound as TrackSound, notes };
+}
+
+/** The usable backing tracks of a song; undefined (so the field is omitted) when none are left. */
+function normalizeBackingTracks(x: unknown): BackingTrack[] | undefined {
+  if (!Array.isArray(x)) return undefined;
+  const tracks = x.map(normalizeBackingTrack).filter((t): t is BackingTrack => t !== undefined);
+  return tracks.length > 0 ? tracks : undefined;
+}
+
+/** `song` with its backingTracks normalised (the field removed when none are usable). */
+function withNormalizedBackingTracks<T extends Rec | Song>(song: T): T {
+  if (!('backingTracks' in song)) return song; // older songs: unchanged
+  const { backingTracks, ...rest } = song as Rec;
+  const tracks = normalizeBackingTracks(backingTracks);
+  return (tracks ? { ...rest, backingTracks: tracks } : rest) as T;
+}
+
 function normalizeSong(x: unknown): Song | undefined {
-  // Imported songs are produced by midi/midiFile; only a light structural check is done here.
+  // Imported songs are produced by midi/midiFile; only a light structural check is done here, except for
+  // the backing tracks, which are checked note by note (the audio engine plays them without further checks).
   if (!isRecord(x) || typeof x.id !== 'string' || typeof x.title !== 'string') return undefined;
   if (!isRecord(x.chart) || !Array.isArray(x.chart.events)) return undefined;
-  return { ...(x as unknown as Song), tags: isStringArray(x.tags) ? x.tags : [] };
+  return { ...(withNormalizedBackingTracks(x) as unknown as Song), tags: isStringArray(x.tags) ? x.tags : [] };
 }
 
 function numberRecord(x: unknown, lo: number, hi: number): Record<string, number> {
@@ -577,6 +649,16 @@ export class ProfileStore {
 
   /** Immutable update; persists and notifies. Throws if not found. */
   update(id: string, fn: (p: Profile) => Profile): Profile {
+    return this.updateProfile(id, fn, null);
+  }
+
+  /**
+   * update(), but when saving worked before and this change does not fit (quota), the change is taken
+   * back — the in-memory profiles return to what storage still holds, so every later save keeps
+   * working — and a StorageFullError with `fullMessage` is thrown. With `fullMessage` null this is
+   * plain update() (a failed write keeps the change in memory and sets lastSaveError).
+   */
+  private updateProfile(id: string, fn: (p: Profile) => Profile, fullMessage: string | null): Profile {
     this.syncFromStorage();
     const index = this.profiles.findIndex((p) => p.id === id);
     if (index < 0) throw new Error(`Profile not found: ${id}`);
@@ -586,10 +668,24 @@ export class ProfileStore {
     const next: Profile = result.id === id ? result : { ...result, id };
     const profiles = [...this.profiles];
     profiles[index] = next;
+    this.commit(profiles, fullMessage);
+    return next;
+  }
+
+  /** Make `profiles` current and save; all-or-nothing when `fullMessage` is set (see updateProfile). */
+  private commit(profiles: Profile[], fullMessage: string | null): void {
+    const before = this.profiles;
+    const wasSaving = this.persistent;
     this.profiles = profiles;
     this.save();
+    if (fullMessage !== null && wasSaving && !this.persistent) {
+      // The write threw, so storage still holds `before` (and lastRaw still matches it).
+      const cause = this.lastSaveError;
+      this.profiles = before;
+      this.lastSaveError = null;
+      throw new StorageFullError(fullMessage, cause);
+    }
     this.notify();
-    return next;
   }
 
   remove(id: string): void {
@@ -654,15 +750,23 @@ export class ProfileStore {
     }));
   }
 
-  /** Adds (or replaces, by id) an imported song. */
+  /**
+   * Adds (or replaces, by id) an imported song. Its backing tracks are normalised as on load (same values,
+   * only the NoteEvent fields, invalid notes and empty tracks dropped), so what is saved is what loads back.
+   */
   addImportedSong(id: string, song: Song): Profile {
-    return this.update(id, (p) => {
-      const i = p.importedSongs.findIndex((s) => s.id === song.id);
-      const importedSongs = [...p.importedSongs];
-      if (i >= 0) importedSongs[i] = deepClone(song);
-      else importedSongs.push(deepClone(song));
-      return { ...p, importedSongs };
-    });
+    const stored = withNormalizedBackingTracks(deepClone(song));
+    return this.updateProfile(
+      id,
+      (p) => {
+        const i = p.importedSongs.findIndex((s) => s.id === song.id);
+        const importedSongs = [...p.importedSongs];
+        if (i >= 0) importedSongs[i] = deepClone(stored);
+        else importedSongs.push(deepClone(stored));
+        return { ...p, importedSongs };
+      },
+      SONG_TOO_BIG,
+    );
   }
 
   removeImportedSong(id: string, songId: string): Profile {
@@ -795,9 +899,7 @@ export class ProfileStore {
     if (!profile) throw new Error('Invalid profile file: "id" must be a non-empty string.');
     if (this.get(profile.id)) profile = { ...profile, id: newId('profile'), name: `${profile.name} (imported)` };
 
-    this.profiles = [...this.profiles, profile];
-    this.save();
-    this.notify();
+    this.commit([...this.profiles, profile], BACKUP_TOO_BIG);
     return profile;
   }
 
@@ -945,6 +1047,24 @@ export class ProfileStore {
     this.write(LAST_PROFILE_KEY, id);
   }
 }
+
+/**
+ * Thrown by addImportedSong / importProfile when their change would not fit in this browser's storage.
+ * Nothing was changed: the song or profile was not added, and saving keeps working.
+ */
+export class StorageFullError extends Error {
+  constructor(message: string, readonly cause?: unknown) {
+    super(message);
+    this.name = 'StorageFullError';
+  }
+}
+
+const SONG_TOO_BIG =
+  "This song is too big to store on this device — its Backing and Singer tracks hold a lot of notes. " +
+  'Try leaving some of them out, or remove imported songs you no longer need. Nothing was changed.';
+const BACKUP_TOO_BIG =
+  "This backup is too big to fit in this browser's storage alongside what's already here. " +
+  'Remove a profile or some imported songs first. Nothing was changed.';
 
 function tooManySongsMessage(): string {
   return (

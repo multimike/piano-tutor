@@ -1,5 +1,5 @@
 /**
- * Web Audio synthesis (no samples): a soft piano-like voice, bass, pad, drums, metronome click,
+ * Web Audio synthesis (no samples): a soft piano-like voice, bass, pad, a singing lead, drums, metronome click,
  * scheduled backing tracks (lookahead scheduler), recording playback, celebration jingle.
  * Must not throw if AudioContext is unavailable (tests/SSR): becomes a silent no-op.
  *
@@ -13,9 +13,10 @@
  *                       become voices, so long recordings neither jank nor trip the polyphony cap)
  *
  * Signal flow: notes/live/backing buses → mix → gentle compressor → master gain → destination.
- * Polyphony is capped at MAX_VOICES; when the cap is hit the oldest voice that has already started is
- * stolen (quick fade). Voices scheduled for the future are never stolen before sounding unless nothing
- * else can be.
+ * Polyphony is capped at MAX_VOICES; when the cap is hit a fading release tail is stolen first, else the
+ * oldest voice that has already started (quick fade). The learner's own monitored notes (noteOn) are spared while anything else can go:
+ * their part must stay the clearest thing. Voices scheduled for the future are never stolen before
+ * sounding unless nothing else can be.
  * The AudioContext is created lazily (first resume() or first sound).
  *
  * Autoplay: a context created outside a user gesture (e.g. by a Web MIDI note while monitoring) starts
@@ -29,14 +30,15 @@
  * (onBeat/onEnd fire, currentBeat/beatToPerfMs work), so practice screens work silently.
  */
 import { accompanimentNotes, getStyle } from '../core/patterns';
-import type { Arrangement, HandsMode, NoteEvent, Recording, Step } from '../core/types';
+import type { Arrangement, HandsMode, NoteEvent, Recording, Step, TrackSound } from '../core/types';
 import { BackingRun, type BackingSink, type ScheduledSound } from './backingScheduler';
 import { buildBackingTimeline, grooveHitAt, resolveDrumStyleId } from './backingTimeline';
 import { PhraseRun, type PhraseNote } from './phraseScheduler';
 import { safeBpm } from './tempoMap';
 import { drumVoice, instrumentVoice, makeNoiseBuffer, type NoteParams, type SynthKit, type Voice } from './voices';
 
-export type Instrument = 'piano' | 'bass' | 'pad';
+/** 'voice' = the soft singing lead (an imported song's singer). Same set as TrackSound. */
+export type Instrument = 'piano' | 'bass' | 'pad' | 'voice';
 
 /** How quickly a held pad fades when the chord changes (seconds). */
 export const PAD_CHANGE_FADE_SEC = 0.12;
@@ -53,9 +55,24 @@ export interface BackingOptions {
   loop: boolean;
   /** Seconds of count-in clicks (one bar) before beat 0. Default true. */
   countIn?: boolean;
+  /**
+   * Imported tracks heard with the backing (play-along only): 'band' = the file's backing tracks,
+   * 'singer' = its vocal line. Notes are in song beats (same grid as the arrangement), so they follow
+   * setBpm. `gain` 0–1 is the learner's mix level (0 = off). See backingTimeline.ts.
+   */
+  tracks?: BackingTrackPart[];
   /** Called (on the main thread, approximately on time) at each beat with the current beat number. */
   onBeat?: (beat: number) => void;
   onEnd?: () => void;
+}
+
+/** One imported track for startBacking (see BackingOptions.tracks). */
+export interface BackingTrackPart {
+  part: 'band' | 'singer';
+  sound: TrackSound;
+  /** 0–1 mix level; <= 0 = silent (no events). */
+  gain: number;
+  notes: NoteEvent[];
 }
 
 export interface BackingHandle {
@@ -67,8 +84,12 @@ export interface BackingHandle {
   beatToPerfMs(beat: number): number;
 }
 
-/** Maximum simultaneous voices (oldest is stolen beyond this). */
-export const MAX_VOICES = 48;
+/**
+ * Maximum simultaneous voices (oldest is stolen beyond this). 64 leaves room for an imported band
+ * (sustained pads) + singer + drums + the learner's chords without stealing; each voice is only a few
+ * oscillators, so this stays light.
+ */
+export const MAX_VOICES = 64;
 /** Small delay before "play now" phrases so the first note is not clipped. */
 const PHRASE_LEAD_SEC = 0.05;
 const DEFAULT_MASTER = 0.8;
@@ -329,7 +350,10 @@ export class AudioEngine {
     this.padVoices.clear();
   }
 
-  /** Start a backing track (drums, bass, accompaniment, guide, click) — see backingTimeline.ts. */
+  /**
+   * Start a backing track (drums, bass, accompaniment, guide, click, imported band / singer) — see
+   * backingTimeline.ts. Every note event goes to the backing bus with its own instrument and gain.
+   */
   startBacking(opts: BackingOptions): BackingHandle {
     const tl = buildBackingTimeline(opts);
     const g = this.ensure();
@@ -530,18 +554,36 @@ export class AudioEngine {
   }
 
   /**
-   * Register a voice, enforcing the polyphony cap. The victim is the oldest voice that has already
-   * started; a voice still waiting to start is only stolen when every voice is in the future, and then
-   * the one starting last (stealing the next one due would silence the note about to play).
+   * Register a voice, enforcing the polyphony cap. The victim is, in this order:
+   * 1. a voice already in its release (a fading tail — a pad's tail lasts 2 s), the one released
+   *    longest ago (the quietest);
+   * 2. else the oldest started voice that is not a key the learner is holding (noteOn): a band note
+   *    cut short is barely noticed, the player's own note vanishing under their finger is;
+   * 3. else the oldest started voice.
+   * So a long held note (the singer holding a note, a whole-bar pad) outlives the near-silent tails of
+   * the notes that came after it. A voice still waiting to start is only stolen when every voice is in
+   * the future, and then the one starting last (stealing the next one due would silence the note about
+   * to play).
    */
   private track(g: Graph, v: Voice): Voice {
     const now = g.ctx.currentTime;
     if (this.voices.length >= MAX_VOICES) this.voices = this.voices.filter((x) => x.end > now);
     while (this.voices.length >= MAX_VOICES) {
+      const held = new Set(this.live.values());
       let victimIdx = -1;
+      // Pass 0: started and already releasing (earliest release first).
       for (let i = 0; i < this.voices.length; i++) {
         const x = this.voices[i];
-        if (x.start <= now && (victimIdx < 0 || x.start < this.voices[victimIdx].start)) victimIdx = i;
+        if (x.start > now || !(x.releaseAt <= now)) continue;
+        if (victimIdx < 0 || x.releaseAt < this.voices[victimIdx].releaseAt) victimIdx = i;
+      }
+      // Pass 1: started, not held by the learner. Pass 2: any started voice.
+      for (let pass = 1; pass < 3 && victimIdx < 0; pass++) {
+        for (let i = 0; i < this.voices.length; i++) {
+          const x = this.voices[i];
+          if (x.start > now || (pass === 1 && held.has(x))) continue;
+          if (victimIdx < 0 || x.start < this.voices[victimIdx].start) victimIdx = i;
+        }
       }
       if (victimIdx < 0) {
         victimIdx = 0;

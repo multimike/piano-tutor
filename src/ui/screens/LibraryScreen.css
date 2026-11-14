@@ -103,6 +103,9 @@
 .lib-track input { accent-color: var(--accent); width: 18px; height: 18px; flex-shrink: 0; }
 .lib-track label { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 10px; cursor: pointer; min-width: 0; }
 .lib-track-name { font-weight: 600; overflow-wrap: anywhere; }
+.lib-track-role { margin-left: auto; flex: none; padding: 5px 8px; max-width: 45%; }
+.lib-track-off .lib-track-name { color: var(--muted); font-weight: 500; }
+.lib-tracks-hint { margin: 8px 0 0; }
 
 .lib-preview { background: var(--surface-2); border-radius: var(--radius-sm); padding: 12px; display: flex; flex-direction: column; gap: 8px; }
 .lib-preview p { margin: 0; }

@@ -1,5 +1,6 @@
 /**
- * Web Audio voice builders (no samples): piano-ish, bass, pad and drum/metronome sounds.
+ * Web Audio voice builders (no samples): piano-ish, bass, pad, a soft singing lead ('voice') and
+ * drum/metronome sounds.
  * Every builder schedules its whole sound at creation and returns a `Voice` handle so the engine can
  * cap polyphony (steal oldest), release live notes and silence everything on stop.
  *
@@ -13,6 +14,12 @@ export interface Voice {
   /** AudioContext time after which every source has stopped (may move earlier on release/kill). */
   readonly end: number;
   /**
+   * AudioContext time its release (fade-out tail) starts: the end of a scheduled note's length, the
+   * hit itself for drums, Infinity for a live note until release() is called. Once past it the voice is
+   * only a fading tail — the first thing the polyphony cap takes.
+   */
+  readonly releaseAt: number;
+  /**
    * Start the release phase at `when` (used by live noteOff). `tau` (seconds) overrides the voice's own
    * release time constant — e.g. a short fade when a held chord gives way to the next one.
    */
@@ -22,6 +29,14 @@ export interface Voice {
   /** Called once, when the voice has finished and its nodes were disconnected. */
   onEnded(cb: () => void): void;
 }
+
+/**
+ * The level each pitched voice holds once its attack is over, per unit of gain at full velocity (the
+ * builders below: piano 0.3 peak settling to 45 %, bass 0.42 settling to 70 %, pad 0.11 held, voice 0.14
+ * settling to 85 %). Used to keep the imported band and singer under the learner's own piano note
+ * (backingTimeline.ts). Keep in step with the builders.
+ */
+export const SUSTAIN_LEVEL: Readonly<Record<Instrument, number>> = { piano: 0.3 * 0.45, bass: 0.42 * 0.7, pad: 0.11, voice: 0.14 * 0.85 };
 
 /** MIDI note → frequency in Hz (A4 = 69 = 440 Hz). */
 export function midiToFreq(midi: number): number {
@@ -50,6 +65,7 @@ function holdParam(param: AudioParam, when: number): void {
 
 class NodeVoice implements Voice {
   private stopAt: number;
+  private releaseStart: number;
   private done = false;
   private endedCbs: (() => void)[] = [];
 
@@ -61,8 +77,10 @@ class NodeVoice implements Voice {
     readonly start: number,
     stopAt: number,
     private readonly releaseTau: number,
+    releaseAt: number | undefined,
   ) {
     this.stopAt = stopAt;
+    this.releaseStart = releaseAt ?? Infinity;
     for (const s of sources) {
       try {
         s.start(start);
@@ -79,10 +97,15 @@ class NodeVoice implements Voice {
     return this.stopAt;
   }
 
+  get releaseAt(): number {
+    return this.releaseStart;
+  }
+
   release(when: number, tau?: number): void {
     if (this.done) return;
     const t = Math.max(when, this.ctx.currentTime);
     const k = tau !== undefined && Number.isFinite(tau) && tau > 0 ? tau : this.releaseTau;
+    this.releaseStart = Math.min(this.releaseStart, t);
     holdParam(this.out.gain, t);
     this.out.gain.setTargetAtTime(0, t, k);
     this.stopSources(t + k * 6);
@@ -91,6 +114,7 @@ class NodeVoice implements Voice {
   kill(when?: number): void {
     if (this.done) return;
     const t = Math.max(when ?? this.ctx.currentTime, this.ctx.currentTime);
+    this.releaseStart = Math.min(this.releaseStart, t);
     holdParam(this.out.gain, t);
     this.out.gain.setTargetAtTime(0, t, 0.004);
     // A not-yet-started (scheduled) voice is stopped at its start time: it never sounds.
@@ -223,7 +247,7 @@ export function pianoVoice(kit: SynthKit, dest: AudioNode, p: NoteParams): Voice
   o2.connect(g2).connect(lp);
   o3.connect(g3).connect(lp);
   lp.connect(out).connect(dest);
-  return new NodeVoice(ctx, out, [o1, o2, o3], [o1, o2, o3, g1, g2, g3, lp, out], t0, stopAt, relTau);
+  return new NodeVoice(ctx, out, [o1, o2, o3], [o1, o2, o3, g1, g2, g3, lp, out], t0, stopAt, relTau, releaseAt);
 }
 
 /** Bass: sine + triangle, short attack, round lowpass, medium decay. */
@@ -259,7 +283,7 @@ export function bassVoice(kit: SynthKit, dest: AudioNode, p: NoteParams): Voice 
   o1.connect(g1).connect(lp);
   o2.connect(g2).connect(lp);
   lp.connect(out).connect(dest);
-  return new NodeVoice(ctx, out, [o1, o2], [o1, o2, g1, g2, lp, out], t0, stopAt, relTau);
+  return new NodeVoice(ctx, out, [o1, o2], [o1, o2, g1, g2, lp, out], t0, stopAt, relTau, releaseAt);
 }
 
 /** Pad: two detuned saws + a triangle an octave down, filtered, slow attack and release. */
@@ -296,7 +320,68 @@ export function padVoice(kit: SynthKit, dest: AudioNode, p: NoteParams): Voice {
   o2.connect(g2).connect(lp);
   o3.connect(g3).connect(lp);
   lp.connect(out).connect(dest);
-  return new NodeVoice(ctx, out, [o1, o2, o3], [o1, o2, o3, g1, g2, g3, lp, out], t0, stopAt, relTau);
+  return new NodeVoice(ctx, out, [o1, o2, o3], [o1, o2, o3, g1, g2, g3, lp, out], t0, stopAt, relTau, releaseAt);
+}
+
+/** Vibrato of the singing lead: rate (Hz), depth (± cents), and when it starts / reaches full depth. */
+export const VOICE_VIBRATO_HZ = 5;
+export const VOICE_VIBRATO_CENTS = 14;
+export const VOICE_VIBRATO_DELAY_SEC = 0.25;
+export const VOICE_VIBRATO_FULL_SEC = 0.6;
+
+/**
+ * Singing lead ("the singer" of an imported song): a triangle plus a quiet sine an octave up through a
+ * soft lowpass (a vowel-ish, flute-like tone), ~50 ms attack, sustained for the note's length, then a
+ * smooth release. A gentle 5 Hz vibrato fades in after 0.25 s, the way a singer holds a long note —
+ * short notes stay straight so quick melodies don't wobble.
+ *
+ * The level is deliberately low (sustained peak ≈ half the piano's attack): it is a guide to sing or
+ * follow and must sit UNDER the learner's piano. Three oscillators (one is the LFO), so it stays cheap.
+ */
+export function singerVoice(kit: SynthKit, dest: AudioNode, p: NoteParams): Voice {
+  const { ctx } = kit;
+  const f = midiToFreq(p.midi);
+  const peak = 0.14 * velocityToGain(p.velocity) * (p.gain ?? 1);
+  const relTau = 0.08;
+  const t0 = p.when;
+  // Very short notes get a shorter attack so they still speak.
+  const attack = p.durSec !== undefined ? clamp(p.durSec * 0.3, 0.015, 0.05) : 0.05;
+  const releaseAt = p.durSec !== undefined ? t0 + Math.max(0.05, p.durSec) : undefined;
+  // A live voice sustains until released; cap at 10 minutes so a lost noteOff can't drone forever.
+  const stopAt = releaseAt !== undefined ? releaseAt + relTau * 6 : t0 + 600;
+
+  const out = gainNode(ctx, 0);
+  const g = out.gain;
+  g.setValueAtTime(0, t0);
+  g.linearRampToValueAtTime(peak, t0 + attack);
+  // Settle a little below the onset, like a sung note after its consonant.
+  g.setTargetAtTime(peak * 0.85, t0 + attack, 0.2);
+  if (releaseAt !== undefined) g.setTargetAtTime(0, Math.max(releaseAt, t0 + attack), relTau);
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  lp.Q.value = 0.8;
+  lp.frequency.value = Math.min(5000, 700 + f * 3);
+
+  const o1 = osc(ctx, 'triangle', f);
+  const o2 = osc(ctx, 'sine', f * 2);
+  const g1 = gainNode(ctx, 0.8);
+  const g2 = gainNode(ctx, 0.12);
+  o1.connect(g1).connect(lp);
+  o2.connect(g2).connect(lp);
+  lp.connect(out).connect(dest);
+
+  // Vibrato: a 5 Hz sine LFO → depth (cents) → both oscillators' detune, faded in after a short delay.
+  const lfo = osc(ctx, 'sine', VOICE_VIBRATO_HZ);
+  const depth = gainNode(ctx, 0);
+  depth.gain.setValueAtTime(0, t0);
+  depth.gain.setValueAtTime(0, t0 + VOICE_VIBRATO_DELAY_SEC);
+  depth.gain.linearRampToValueAtTime(VOICE_VIBRATO_CENTS, t0 + VOICE_VIBRATO_FULL_SEC);
+  lfo.connect(depth);
+  depth.connect(o1.detune);
+  depth.connect(o2.detune);
+
+  return new NodeVoice(ctx, out, [o1, o2, lfo], [o1, o2, lfo, g1, g2, depth, lp, out], t0, stopAt, relTau, releaseAt);
 }
 
 export function instrumentVoice(instrument: Instrument, kit: SynthKit, dest: AudioNode, p: NoteParams): Voice {
@@ -305,6 +390,8 @@ export function instrumentVoice(instrument: Instrument, kit: SynthKit, dest: Aud
       return bassVoice(kit, dest, p);
     case 'pad':
       return padVoice(kit, dest, p);
+    case 'voice':
+      return singerVoice(kit, dest, p);
     case 'piano':
     default:
       return pianoVoice(kit, dest, p);
@@ -341,7 +428,7 @@ export function drumVoice(kind: DrumKind, kit: SynthKit, dest: AudioNode, when: 
       const g = gainNode(ctx, 0);
       percEnv(g.gain, when, 0.95 * amp, 0.38);
       o.connect(g).connect(out);
-      return new NodeVoice(ctx, out, [o], [o, g, out], when, when + 0.42, 0.02);
+      return new NodeVoice(ctx, out, [o], [o, g, out], when, when + 0.42, 0.02, when);
     }
     case 'snare': {
       const n = noiseSource(kit);
@@ -358,7 +445,7 @@ export function drumVoice(kind: DrumKind, kit: SynthKit, dest: AudioNode, when: 
       const gt = gainNode(ctx, 0);
       percEnv(gt.gain, when, 0.4 * amp, 0.09);
       o.connect(gt).connect(out);
-      return new NodeVoice(ctx, out, [n, o], [n, bp, gn, o, gt, out], when, when + 0.22, 0.02);
+      return new NodeVoice(ctx, out, [n, o], [n, bp, gn, o, gt, out], when, when + 0.22, 0.02, when);
     }
     case 'hat': {
       const n = noiseSource(kit);
@@ -368,7 +455,7 @@ export function drumVoice(kind: DrumKind, kit: SynthKit, dest: AudioNode, when: 
       const g = gainNode(ctx, 0);
       percEnv(g.gain, when, 0.22 * amp, 0.05);
       n.connect(hp).connect(g).connect(out);
-      return new NodeVoice(ctx, out, [n], [n, hp, g, out], when, when + 0.07, 0.01);
+      return new NodeVoice(ctx, out, [n], [n, hp, g, out], when, when + 0.07, 0.01, when);
     }
     case 'rim': {
       const o = osc(ctx, 'square', 1700);
@@ -379,7 +466,7 @@ export function drumVoice(kind: DrumKind, kit: SynthKit, dest: AudioNode, when: 
       const g = gainNode(ctx, 0);
       percEnv(g.gain, when, 0.35 * amp, 0.03);
       o.connect(bp).connect(g).connect(out);
-      return new NodeVoice(ctx, out, [o], [o, bp, g, out], when, when + 0.05, 0.01);
+      return new NodeVoice(ctx, out, [o], [o, bp, g, out], when, when + 0.05, 0.01, when);
     }
     case 'click':
     case 'clickAccent': {
@@ -388,7 +475,7 @@ export function drumVoice(kind: DrumKind, kit: SynthKit, dest: AudioNode, when: 
       const g = gainNode(ctx, 0);
       percEnv(g.gain, when, (accent ? 0.5 : 0.32) * Math.max(amp, 0.3), 0.035);
       o.connect(g).connect(out);
-      return new NodeVoice(ctx, out, [o], [o, g, out], when, when + 0.05, 0.01);
+      return new NodeVoice(ctx, out, [o], [o, g, out], when, when + 0.05, 0.01, when);
     }
   }
 }

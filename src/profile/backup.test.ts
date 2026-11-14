@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { indexedDB, IDBKeyRange } from 'fake-indexeddb';
-import type { Recording } from '../core/types';
+import type { Recording, Song } from '../core/types';
 import { exportProfileBackup, importProfileBackup } from './backup';
 import { RecordingStore } from './recordings';
 import { MemoryStorage, ProfileStore, newId } from './store';
@@ -95,5 +95,42 @@ describe('profile backups include recordings (regression: export → delete → 
     expect((await importProfileBackup(profiles, recordings, old)).recordingsRestored).toBe(0);
     await expect(importProfileBackup(profiles, recordings, 'nope')).rejects.toThrow(/not valid JSON/);
     await expect(exportProfileBackup(profiles, recordings, 'missing')).rejects.toThrow(/not found/);
+  });
+});
+
+describe('profile backups keep imported band / singer tracks and the mix', () => {
+  it('round-trips backingTracks and SongProgress.mix through export → delete → import', async () => {
+    const profiles = new ProfileStore(new MemoryStorage());
+    const recordings = recStore();
+    const p = profiles.create('Ana');
+    const song: Song = {
+      id: 'imp-1',
+      title: 'My file',
+      source: 'imported',
+      chart: { key: 'C', mode: 'major', beatsPerBar: 4, bpm: 96, events: [{ chord: { root: 0, quality: 'maj' }, startBeat: 0, beats: 4 }], totalBeats: 4 },
+      defaultStyleId: 'reference',
+      reference: [{ midi: 60, startBeat: 0, beats: 1, hand: 'R', velocity: 80 }],
+      tags: ['imported'],
+      backingTracks: [
+        { name: 'Pads', role: 'backing', sound: 'pad', notes: [{ midi: 48, startBeat: 0, beats: 4, hand: 'L', velocity: 60 }] },
+        { name: 'Voice', role: 'singer', sound: 'voice', notes: [{ midi: 67, startBeat: 1 / 3, beats: 0.5, hand: 'R', velocity: 90 }] },
+      ],
+    };
+    profiles.addImportedSong(p.id, song);
+    profiles.recordSession(p.id, {
+      id: newId('s'), songId: song.id, styleId: 'reference', mode: 'playalong', handsMode: 'both', tempoFactor: 0.8, guideLevel: 0,
+      startedAt: new Date(2026, 10, 10, 18).toISOString(),
+      stats: { stepsTotal: 20, stepsHit: 18, wrongNotes: 0, timingErrorsMs: [], transitions: [], accuracy: 0.9, velocityStdDev: 5, durationMs: 60000 },
+    }, []);
+    profiles.update(p.id, (q) => ({
+      ...q,
+      songProgress: { ...q.songProgress, [song.id]: { ...q.songProgress[song.id], mix: { backing: 0.5, singer: 0 } } },
+    }));
+
+    const backup = await exportProfileBackup(profiles, recordings, p.id);
+    profiles.remove(p.id);
+    const { profile } = await importProfileBackup(profiles, recordings, backup.json);
+    expect(profile.importedSongs).toEqual([song]);
+    expect(profile.songProgress[song.id].mix).toEqual({ backing: 0.5, singer: 0 });
   });
 });
