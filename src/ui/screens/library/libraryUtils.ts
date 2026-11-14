@@ -45,6 +45,7 @@ export const SOURCE_LABEL: Record<Song['source'], { text: string; cls: string }>
   builtin: { text: 'Song', cls: 'chip-accent' },
   progression: { text: 'Progression', cls: 'chip-teal' },
   imported: { text: 'Your import', cls: 'chip-good' },
+  recorded: { text: 'Your snippet', cls: 'chip-good' },
 };
 
 /** "someone_you_loved-final.mid" → "Someone you loved final". */

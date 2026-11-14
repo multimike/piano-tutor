@@ -71,6 +71,11 @@ export interface Step {
   chordIndex: number;
   /** True when this step is the first step of a new chord (chord-change moment). */
   isChordChange: boolean;
+  /**
+   * Imported parts: notes of the full part that this level leaves out, starting in this step's window
+   * (from startBeat up to the next step). The app plays them so the song stays whole; never lit or scored.
+   */
+  backing?: NoteEvent[];
 }
 
 export interface Arrangement {
@@ -84,6 +89,11 @@ export interface Arrangement {
   notes: NoteEvent[];
   steps: Step[];
   totalBeats: number;
+  /**
+   * Imported parts: every note of the full part left out at this level (the app plays them, quietly,
+   * in play-along and wait mode). Absent when nothing is left out.
+   */
+  backingNotes?: NoteEvent[];
 }
 
 // ─── Styles / patterns ───────────────────────────────────────────────────────
@@ -133,7 +143,8 @@ export interface Progression {
   order: number;
 }
 
-export type SongSource = 'builtin' | 'progression' | 'imported';
+/** 'recorded' = a snippet the learner played in and the app analysed (key, tempo, metre, chords). */
+export type SongSource = 'builtin' | 'progression' | 'imported' | 'recorded';
 
 export interface Song {
   id: string;
@@ -154,6 +165,16 @@ export interface Song {
    * (role 'singer') in play-along. Never lit, never scored, never used for key/chord detection.
    */
   backingTracks?: BackingTrack[];
+  /** Recorded snippets: when it was played in and what kind of playing it was. */
+  snippet?: SnippetInfo;
+}
+
+export interface SnippetInfo {
+  recordedAt: string;
+  /** Mostly single notes, mostly chords, or both. */
+  kind: 'melody' | 'chords' | 'mixed';
+  /** How sure the tempo analysis was (0–1). */
+  tempoConfidence: number;
 }
 
 /** What an imported MIDI track is used for. */
