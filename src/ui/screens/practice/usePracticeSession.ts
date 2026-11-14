@@ -19,7 +19,7 @@ import { hasPlayerNotes, PracticeEngine, playerChordChanges, type EngineEvent } 
 import { newId } from '../../../profile/store';
 import { useApp } from '../../AppContext';
 import { useAnimationFrame, useNoteInput } from '../../hooks';
-import { changeTrend, EMPTY, frameKey, guideView, LoopTracker, type GuideView } from './helpers';
+import { changeTrend, EMPTY, frameKey, guideView, LoopTracker, soundingChordAt, type GuideView } from './helpers';
 
 export interface SessionConfig {
   arrangement: Arrangement;
@@ -56,6 +56,12 @@ export interface LiveView {
   mode: PracticeMode;
   countIn: number | null;
   stepIndex: number;
+  /**
+   * The chord the band is playing right now (index into arrangement.chart.events) — what the learner
+   * hears. Wait mode: the chord they played last (the band holds it until they change). Play-along: the
+   * chord at the backing's current beat. null before anything sounds (e.g. count-in).
+   */
+  soundingChord: number | null;
   frame: GuideFrame;
   stepsHit: number;
   stepsTotal: number;
@@ -70,7 +76,7 @@ export interface LiveView {
 }
 
 const IDLE_VIEW: LiveView = {
-  status: 'idle', mode: 'wait', countIn: null, stepIndex: 0, frame: EMPTY, stepsHit: 0, stepsTotal: 0, accuracy: 0, loops: 0,
+  status: 'idle', mode: 'wait', countIn: null, stepIndex: 0, soundingChord: null, frame: EMPTY, stepsHit: 0, stepsTotal: 0, accuracy: 0, loops: 0,
   latest: null, transitions: [], colour: null, passAccuracies: [], struggle: 'fine', elapsedSec: 0,
 };
 
@@ -171,8 +177,14 @@ export function usePracticeSession(songId: string): PracticeSession {
     }
     const elapsedSec = Math.floor(Math.max(0, now - rt.startPerf) / 1000);
     const status: SessionStatus = rt.countIn !== null ? 'countIn' : 'running';
+    const arr = rt.cfg.arrangement;
+    const soundingChord = rt.cfg.mode === 'wait'
+      ? rt.pad.chordIndex
+      : rt.backing && rt.countIn === null
+        ? soundingChordAt(arr.chart, rt.backing.currentBeat(), rt.engine.loopLengthBeats())
+        : null;
     const sig = [
-      status, rt.countIn, st.stepIndex, fk, st.stats.stepsHit, st.stats.stepsTotal, st.loops, rt.latest?.seq ?? 0,
+      status, rt.countIn, st.stepIndex, soundingChord, fk, st.stats.stepsHit, st.stats.stepsTotal, st.loops, rt.latest?.seq ?? 0,
       rt.colour, rt.loopsTracker.accuracies.join(','), rt.struggle, elapsedSec,
     ].join('~');
     if (sig === rt.viewSig || !mounted.current) return;
@@ -182,6 +194,7 @@ export function usePracticeSession(songId: string): PracticeSession {
       mode: rt.cfg.mode,
       countIn: rt.countIn,
       stepIndex: st.stepIndex,
+      soundingChord,
       frame: rt.frame,
       stepsHit: st.stats.stepsHit,
       stepsTotal: st.stats.stepsTotal,

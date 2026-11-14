@@ -139,9 +139,16 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   // ── Live derived bits ───────────────────────────────────────────────────
   const steps = arrangement.steps;
   const step = steps[Math.min(view.stepIndex, Math.max(0, steps.length - 1))];
+  // The chord to play next (what the lights show) …
   const chordIdx = step ? step.chordIndex : 0;
-  const stripIndex = playing ? chordIdx % Math.max(1, loop.period) : -1;
-  const nextChordIdx = chart.events.length ? (chordIdx + 1) % chart.events.length : 0;
+  // … and the chord the band is playing right now. The strip and the big chord follow the SOUND, so the
+  // screen never runs a chord ahead of what you hear; the target is shown as "next" with its keys lit.
+  const soundingIdx = view.soundingChord ?? chordIdx;
+  const stripIndex = playing ? soundingIdx % Math.max(1, loop.period) : -1;
+  const nEvents = Math.max(1, chart.events.length);
+  const afterSounding = (soundingIdx + 1) % nEvents;
+  // Wait mode: the chord you're asked for (may equal the sounding one at the start or on repeated strikes).
+  const waitTarget = chordIdx;
   const passPos = step && arrangement.totalBeats > 0 ? step.startBeat / arrangement.totalBeats : 0;
 
   const playable = useMemo(() => hasPlayerNotes(arrangement, hands), [arrangement, hands]);
@@ -225,9 +232,25 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
               ) : playing ? (
                 <div className="pr-now">
                   <p className="pr-now-chord">
-                    <span className="muted small">{mode === 'wait' ? 'Play' : 'Now'}</span>
-                    <strong>{symbols[chordIdx] ?? ''}</strong>
-                    {symbols.length > 1 && <span className="muted small">then {symbols[nextChordIdx]}</span>}
+                    {mode === 'wait' && waitTarget === soundingIdx ? (
+                      <>
+                        <span className="muted small">Play</span>
+                        <strong>{symbols[waitTarget] ?? ''}</strong>
+                        {symbols.length > 1 && <span className="muted small">then {symbols[afterSounding]}</span>}
+                      </>
+                    ) : mode === 'wait' ? (
+                      <>
+                        <span className="muted small">Now</span>
+                        <strong>{symbols[soundingIdx] ?? ''}</strong>
+                        <span className="muted small">next {symbols[waitTarget]} — play it when you're ready</span>
+                      </>
+                    ) : (
+                      <>
+                        <span className="muted small">Now</span>
+                        <strong>{symbols[soundingIdx] ?? ''}</strong>
+                        {symbols.length > 1 && <span className="muted small">then {symbols[afterSounding]}</span>}
+                      </>
+                    )}
                   </p>
                   <ProgressBar value={passPos} label={`Time ${view.loops + 1} through`} />
                 </div>

@@ -1,5 +1,6 @@
 /** Pure helpers for the practice screen (no React, no browser APIs). */
 import { playerNotes } from '../../../core/patterns';
+import { chordAtBeat } from '../../../core/theory';
 import type { Arrangement, ChordChart, GuideFrame, HandsMode, Midi, PracticeMode, Song, SongStage } from '../../../core/types';
 import { median } from '../../../practice/coach';
 import { playerChordChanges } from '../../../practice/engine';
@@ -208,4 +209,14 @@ export class LoopTracker {
     if (s.hes.length) this.hesitations.push(median(s.hes));
     return true;
   }
+}
+
+/**
+ * The chord the band is sounding at a (play-along) beat: index into chart.events, wrapping per pass.
+ * null during the count-in (negative beats) or in a gap between chords.
+ */
+export function soundingChordAt(chart: ChordChart, beat: number, passBeats: number): number | null {
+  if (!Number.isFinite(beat) || beat < 0 || !(passBeats > 0)) return null;
+  const b = beat % passBeats;
+  return chordAtBeat(chart, b + 1e-6)?.index ?? null;
 }
