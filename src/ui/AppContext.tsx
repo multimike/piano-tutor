@@ -44,6 +44,9 @@ export interface AppState {
   toast(message: string, kind?: Toast['kind']): void;
 }
 
+/** Wait this long after a key release before re-lighting it (lets the keyboard's own LED-off land first). */
+export const RELIGHT_DELAY_MS = 30;
+
 const Ctx = createContext<AppState | null>(null);
 
 export function useApp(): AppState {
@@ -165,6 +168,26 @@ export function AppProvider({ services, children }: { services: Services; childr
       if (lightsRef.current === driver) lightsRef.current = null;
     };
   }, [lightsKey]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Lit keyboards (e.g. Casio LK-280) switch a key's light off when the player lets go of it, even if
+  // the app has it lit. After a key is released on a MIDI keyboard, re-light it if it should still be
+  // lit. Releases are batched (a released chord → one short burst of messages).
+  useEffect(() => {
+    const pending = new Set<number>();
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const off = midi.onNote(e => {
+      if (e.type !== 'off' || e.source !== 'midi' || !lightsRef.current) return;
+      pending.add(e.midi);
+      if (timer !== null) return;
+      timer = setTimeout(() => {
+        timer = null;
+        const keys = [...pending];
+        pending.clear();
+        lightsRef.current?.relight(keys);
+      }, RELIGHT_DELAY_MS);
+    });
+    return () => { off(); if (timer !== null) clearTimeout(timer); };
+  }, [midi]);
 
   // React cleanups don't run when the tab closes or reloads: leave the piano dark and its light
   // channel audible again. Back/forward-cache restores re-mute on the next render (resync for safety).

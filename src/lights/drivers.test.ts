@@ -126,6 +126,34 @@ describe('MidiChannelLightDriver', () => {
     expect(m.take()).toEqual([]);
   });
 
+  it('relight() re-lights a key the keyboard switched off when the player let go (off, then on)', () => {
+    const m = fakeMidi();
+    const d = new MidiChannelLightDriver(m, cfg({ channel: 4, velocity: 100 }));
+    d.render(frame({ now: [43, 55, 59, 62, 67] })); // G chord; G4 (67) was also in the C chord
+    m.take();
+    d.relight([67]);
+    expect(m.take()).toEqual([[0x83, 67, 0], [0x93, 67, 100]]);
+  });
+
+  it('relight() leaves keys that are not lit alone (a wrong note stays dark)', () => {
+    const m = fakeMidi();
+    const d = new MidiChannelLightDriver(m, cfg());
+    d.render(frame({ now: [60, 64, 67] }));
+    m.take();
+    d.relight([61, 66]);
+    expect(m.take()).toEqual([]);
+  });
+
+  it('relight() does nothing when disabled or disposed', () => {
+    const m = fakeMidi();
+    const d = new MidiChannelLightDriver(m, cfg());
+    d.render(frame({ now: [60] }));
+    d.dispose();
+    m.take();
+    d.relight([60]);
+    expect(m.take()).toEqual([]);
+  });
+
   it('octave-shifts out-of-range notes into the keyboard range', () => {
     const m = fakeMidi();
     const d = new MidiChannelLightDriver(m, cfg({ lowest: 48, highest: 72 })); // 25-key C3–C5

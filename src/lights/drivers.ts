@@ -256,6 +256,25 @@ export class MidiChannelLightDriver implements LightDriver {
     }
   }
 
+  /**
+   * Re-light keys the keyboard switched off by itself. On lit-key keyboards such as the Casio LK-280
+   * the key light also follows the player's own hands: releasing a key turns its LED off even when the
+   * app has it lit (e.g. G4 played in C, then needed again for G). For each given key that should be
+   * lit, send note-off + note-on so the light comes back (off first: some keyboards ignore a repeated
+   * note-on for a note they still think is on). Keys that are not lit are left alone.
+   */
+  relight(midis: Midi[]): void {
+    if (this.disposed || !this.config.enabled) return;
+    const ch = this.config.channel - 1;
+    const route: Route = this.config;
+    for (const m of [...new Set(midis)].sort((a, b) => a - b)) {
+      const v = this.lit.get(m);
+      if (v === undefined) continue;
+      this.sendTo(route, [0x80 | ch, m, 0]);
+      if (!this.sendTo(route, [0x90 | ch, m, v])) this.lit.delete(m);
+    }
+  }
+
   // ─── internals ───────────────────────────────────────────────────────────────
 
   private schedule(fn: () => void, ms: number): TimerHandle {
