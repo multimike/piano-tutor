@@ -89,7 +89,7 @@ export const PLAYER_LEVEL = SUSTAIN_LEVEL.piano;
 /**
  * The most the whole band, and the whole singer part, may add up to at any moment at full mix (in
  * heardLevel units): one lone pad note and one lone sung note. Together they stay under PLAYER_LEVEL
- * (≈ 0.94 of it), so at any mix the player's part stays the loudest thing, however many band tracks
+ * (≈ 0.72 of it), so at any mix the player's part stays the loudest thing, however many band tracks
  * and chord notes the file has.
  */
 export const BAND_BUDGET = BAND_GAIN * SUSTAIN_LEVEL.pad;

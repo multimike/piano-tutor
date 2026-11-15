@@ -276,6 +276,18 @@ class FakeOsc extends FakeSource {
   type = 'sine';
   frequency = new FakeParam(440);
   detune = new FakeParam(0);
+  wave: FakePeriodicWave | null = null;
+  setPeriodicWave(w: FakePeriodicWave): void {
+    this.type = 'custom';
+    this.wave = w;
+  }
+}
+class FakePeriodicWave {
+  constructor(
+    readonly real: Float32Array,
+    readonly imag: Float32Array,
+    readonly options?: { disableNormalization?: boolean },
+  ) {}
 }
 class FakeBufferSource extends FakeSource {
   buffer: unknown = null;
@@ -321,6 +333,12 @@ class FakeContext {
   }
   createBufferSource(): FakeBufferSource {
     return new FakeBufferSource(this);
+  }
+  periodicWaves: FakePeriodicWave[] = [];
+  createPeriodicWave(real: Float32Array, imag: Float32Array, options?: { disableNormalization?: boolean }): FakePeriodicWave {
+    const w = new FakePeriodicWave(real, imag, options);
+    this.periodicWaves.push(w);
+    return w;
   }
   createBuffer(_ch: number, len: number, _sr: number): { getChannelData(i: number): Float32Array } {
     const data = new Float32Array(len);
@@ -389,7 +407,7 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     expect(depth.gain.events).toEqual(['set', 'set', 'lin']);
     // Its attack peak sits well under the piano's at the same velocity (it must not cover the learner).
     const peakOf = (ctx: FakeContext): number => {
-      const lp = ctx.nodes.find((n): n is FakeFilter => n instanceof FakeFilter)!;
+      const lp = ctx.nodes.find((n): n is FakeFilter => n instanceof FakeFilter && n.type === 'lowpass')!;
       return Math.max(...(lp.connections[0] as FakeGain).gain.ramps);
     };
     const voicePeak = peakOf(ctxOf());
@@ -401,6 +419,102 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     // Ends and is removed like any other voice.
     oscs[0].end();
     expect(e.activeVoices()).toBe(0);
+  });
+
+  it('piano voice: one cached PeriodicWave oscillator + a quiet twin + a hammer burst, ≤ 10 nodes', () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    e.playNote(60, 100, 1, { when: 0.1 });
+    const c = ctxOf();
+    const before = c.nodes.length;
+    e.playNote(61, 30, 1, { when: 0.2 }); // same pitch bucket, another velocity: still the same wave
+    const nodes = c.nodes.slice(before);
+    expect(nodes.length).toBeLessThanOrEqual(10);
+    expect(c.periodicWaves).toHaveLength(1);
+    expect(c.periodicWaves[0].options?.disableNormalization).toBe(true);
+    const [main, twin, hammer] = nodes.filter((n): n is FakeSource => n instanceof FakeSource);
+    expect(main).toBeInstanceOf(FakeOsc);
+    expect(twin).toBeInstanceOf(FakeOsc);
+    expect(hammer).toBeInstanceOf(FakeBufferSource);
+    const [mo, to] = [main as FakeOsc, twin as FakeOsc];
+    expect(mo.type).toBe('custom');
+    expect(mo.wave).toBe(c.periodicWaves[0]);
+    expect(to.wave).toBe(mo.wave);
+    expect(Math.round(mo.frequency.value * 100) / 100).toBe(277.18);
+    expect(mo.detune.value).toBe(0);
+    // The twin is a quiet second string, a fraction of a cent sharp: never two equal detuned partials.
+    expect(to.detune.value).toBeGreaterThan(0);
+    expect(to.detune.value).toBeLessThan(4);
+    expect((to.connections[0] as FakeGain).gain.value).toBeLessThan(0.2);
+    // Both go through a fixed highpass (thin bass fundamental), then one non-resonant lowpass (Q in dB,
+    // under Butterworth's -3 dB) that carries the velocity's tone and darkens as the note rings.
+    const hp = mo.connections[0] as FakeFilter;
+    expect(hp.type).toBe('highpass');
+    expect((to.connections[0] as FakeGain).connections[0]).toBe(hp);
+    const lp = hp.connections[0] as FakeFilter;
+    expect(lp.type).toBe('lowpass');
+    expect(lp.Q.value).toBeLessThan(-3);
+    expect(hp.Q.value).toBeLessThan(-3);
+    expect(lp.frequency.events).toEqual(['set', 'target', 'target']);
+    const out = lp.connections[0] as FakeGain;
+    expect(out.gain.events).toEqual(['set', 'lin', 'target', 'target', 'target']); // attack, prompt drop, aftersound, release
+    // The hammer: band-passed noise with its own few-ms envelope into the same output; stops early.
+    const bp = hammer.connections[0] as FakeFilter;
+    expect(bp.type).toBe('bandpass');
+    expect(bp.connections[0].connections[0]).toBe(out);
+    expect(hammer.stoppedAt! - hammer.startedAt!).toBeLessThanOrEqual(0.08 + 1e-9);
+    // durSec 1 → release at 1.2, then a short damper tail.
+    expect(mo.startedAt).toBe(0.2);
+    expect(mo.stoppedAt!).toBeGreaterThan(1.2);
+    expect(mo.stoppedAt!).toBeLessThan(1.2 + 1);
+    // Another pitch bucket gets its own wave; repeats reuse the cache.
+    e.playNote(40, 20, 1);
+    e.playNote(41, 90, 1);
+    expect(c.periodicWaves).toHaveLength(2);
+    // A softer note peaks lower.
+    const peaks = c.nodes
+      .filter((n): n is FakeFilter => n instanceof FakeFilter && n.type === 'lowpass')
+      .map((f) => Math.max(...(f.connections[0] as FakeGain).gain.ramps));
+    expect(peaks[1]).toBeLessThan(peaks[0] * 0.5);
+    // stopAll kills every source (oscillators and hammer) within a few ms.
+    c.currentTime = 0.15;
+    e.stopAll();
+    expect(c.sources().every((s) => s.stoppedAt! <= Math.max(0.15 + 0.03, s.startedAt!) + 1e-9)).toBe(true);
+  });
+
+  it('piano: a release or kill never pushes the hammer noise past its own early stop', () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    e.noteOn(60, 90); // starts at currentTime 0
+    const c = ctxOf();
+    const hammer = c.sources().find((s) => s instanceof FakeBufferSource)!;
+    expect(hammer.stoppedAt).toBeCloseTo(0.08, 9);
+    c.currentTime = 0.02; // a staccato noteOff while the hammer still sounds
+    e.noteOff(60);
+    expect(hammer.stoppedAt).toBeCloseTo(0.08, 9);
+    const [main] = c.sources();
+    expect(main.stoppedAt!).toBeGreaterThan(0.08); // the string itself damps over its release
+    // A scheduled voice that is killed before it starts stops everything at its start, hammer included.
+    e.playNote(64, 90, 1, { when: 0.5 });
+    const later = c.sources().slice(-3);
+    e.stopAll();
+    expect(later.every((s) => s.stoppedAt === 0.5)).toBe(true);
+  });
+
+  it('piano: a held (noteOn) high note dies away much sooner than a low one; noteOff damps both', () => {
+    FakeContext.initialState = 'running';
+    const e = new AudioEngine();
+    e.noteOn(36, 90);
+    e.noteOn(96, 90);
+    const c = ctxOf();
+    const [low, , , high] = c.sources();
+    expect(low.stoppedAt!).toBeGreaterThan(15);
+    expect(high.stoppedAt!).toBeLessThan(2);
+    c.currentTime = 0.5;
+    e.noteOff(36);
+    e.noteOff(96);
+    expect(low.stoppedAt!).toBeLessThan(0.5 + 6 * 0.25 + 1e-9);
+    expect(high.stoppedAt!).toBeLessThan(0.5 + 6 * 0.05 + 1e-9);
   });
 
   it("startBacking sounds imported tracks: the singer on 'voice', a band track on its own instrument", () => {
@@ -604,7 +718,7 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     }
   }
 
-  /** Piano voices = 3 oscillators each; group the sources by voice. */
+  /** Piano voices = 3 sources each (the wave oscillator, its quiet detuned twin, the hammer noise); group the sources by voice. */
   const pianoVoiceSources = (ctx: FakeContext): FakeSource[][] => {
     const srcs = ctx.sources();
     const out: FakeSource[][] = [];
@@ -799,16 +913,16 @@ describe('AudioEngine with a (fake) AudioContext', () => {
       index: 0, startBeat: 4, notes: [rh(60, 4), rh(64, 4)], chordIndex: 0, isChordChange: true,
       backing: [lh(36, 4, 2), lh(43, 5), lh(48, 6.5)],
     };
-    /** Start times of the piano voices (their first oscillator), sorted. */
+    /** Start times of the piano voices (their PeriodicWave oscillators), sorted. */
     const pianoStarts = (ctx: FakeContext): number[] =>
       ctx.sources()
-        .filter((x): x is FakeOsc => x instanceof FakeOsc && x.type === 'triangle')
+        .filter((x): x is FakeOsc => x instanceof FakeOsc && x.type === 'custom')
         .map((x) => x.startedAt!)
         .filter((t, i, a) => a.indexOf(t) === i)
         .sort((a, b) => a - b);
     const peaks = (ctx: FakeContext): number[] =>
       ctx.nodes
-        .filter((n): n is FakeFilter => n instanceof FakeFilter)
+        .filter((n): n is FakeFilter => n instanceof FakeFilter && n.type === 'lowpass') // not the hammer's bandpass
         .map((lp) => Math.max(...(lp.connections[0] as FakeGain).gain.ramps));
 
     it('plays each backing note at its offset from the step, in rhythm at the current bpm', () => {
@@ -861,7 +975,7 @@ describe('AudioEngine with a (fake) AudioContext', () => {
       FakeContext.initialState = 'running';
       const e = new AudioEngine();
       e.playStepAccompaniment({ ...imported, backing: [lh(36, 3.98, 64)] }, 'both', 120, 'reference', 4);
-      const oscs = ctxOf().sources().filter((x): x is FakeOsc => x instanceof FakeOsc && x.type === 'triangle');
+      const oscs = ctxOf().sources().filter((x): x is FakeOsc => x instanceof FakeOsc && x.type === 'custom');
       expect(oscs.every((o) => o.startedAt! >= 0.005 - 1e-9)).toBe(true);
       expect(oscs.every((o) => o.stoppedAt! - o.startedAt! <= 4 + 1.5)).toBe(true); // 4 s + release tail
     });
@@ -871,7 +985,7 @@ describe('AudioEngine with a (fake) AudioContext', () => {
       const e = new AudioEngine();
       const ctx = (): FakeContext => ctxOf();
       e.playStepAccompaniment(imported, 'both', 120, 'reference', 4);
-      const first = ctx().sources().filter((x): x is FakeOsc => x instanceof FakeOsc && x.type === 'triangle');
+      const first = ctx().sources().filter((x): x is FakeOsc => x instanceof FakeOsc && x.type === 'custom');
       // The learner plays the next step early, 0.3 s later: the notes due at 0.5 s and 1.25 s never sound.
       ctx().currentTime = 0.3;
       e.playStepAccompaniment({ ...imported, index: 1, startBeat: 8, backing: [] }, 'both', 120, 'reference', 4);
