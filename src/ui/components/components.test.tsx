@@ -7,6 +7,7 @@ import { chartFromSymbols } from '../../core/theory';
 import { STAGE_INFO } from '../../practice/coach';
 import { useApp } from '../AppContext';
 import { useHeldNotes, useScreenKeys } from '../hooks';
+import type { Screen } from '../services';
 import { MidiManager } from '../../midi/midiIO';
 import { createTestServices, pressKey, renderWithApp, settle } from '../testUtils';
 import { AppHeader } from './AppHeader';
@@ -259,6 +260,33 @@ describe('AppHeader + Toasts with renderWithApp', () => {
     expect(getByRole('button', { name: 'Library' }).getAttribute('aria-current')).toBe('page');
     fireEvent.click(getByRole('button', { name: /Robin/ }));
     expect(getByTestId('screen').textContent).toBe('profiles');
+  });
+
+  it('has five nav buttons in order, and Courses is current on every course screen', () => {
+    let nav: ((s: Screen) => void) | null = null;
+    function NavProbe() {
+      nav = useApp().navigate;
+      return null;
+    }
+    const { getByRole } = renderWithApp(<><AppHeader /><NavProbe /></>);
+    const main = getByRole('navigation', { name: 'Main' });
+    const buttons = within(main).getAllByRole('button');
+    expect(buttons.map(b => b.textContent)).toEqual(['Home', 'Path', 'Courses', 'Library', 'Settings']);
+    fireEvent.click(within(main).getByRole('button', { name: 'Courses' }));
+    expect(within(main).getByRole('button', { name: 'Courses' }).getAttribute('aria-current')).toBe('page');
+    const screens: Screen[] = [
+      { name: 'course', courseId: 'first-steps' },
+      { name: 'lesson', courseId: 'first-steps', lessonId: 'fs-setup' },
+      { name: 'check', courseId: 'first-steps', unitId: 'fs-start' },
+      { name: 'recap' },
+    ];
+    for (const s of screens) {
+      act(() => nav!(s));
+      expect(within(main).getByRole('button', { name: 'Courses' }).getAttribute('aria-current')).toBe('page');
+      expect(within(main).getAllByRole('button').filter(b => b.getAttribute('aria-current'))).toHaveLength(1);
+    }
+    act(() => nav!({ name: 'practice', songId: 'prog-pop-axis' }));
+    expect(within(main).getAllByRole('button').filter(b => b.getAttribute('aria-current'))).toHaveLength(0);
   });
 
   it('while the MIDI permission prompt is open, the pill says so (not "not available")', async () => {

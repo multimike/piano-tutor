@@ -1,4 +1,5 @@
 import { describe, it, expect } from 'vitest';
+import { INTERVAL_NAMES, intervalName, bluesScale, majorPentatonic, minorPentatonic } from './theory';
 import {
   KEYS,
   CHORD_INTERVALS,
@@ -632,5 +633,37 @@ describe('chord spelling by function (regression)', () => {
     expect(chordToRoman(parseChordSymbol('A7'), 'A', 'minor')).toBe('I7');
     // other secondary dominants are unchanged
     expect(chordToRoman(parseChordSymbol('E7'), 'C')).toBe('V7/vi');
+  });
+});
+
+describe('intervals and extra scales (courses)', () => {
+  it('INTERVAL_NAMES lists 0..12 in order with the documented names', () => {
+    expect(INTERVAL_NAMES.map((i) => i.semitones)).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]);
+    expect(INTERVAL_NAMES.map((i) => i.short)).toEqual(['P1', 'm2', 'M2', 'm3', 'M3', 'P4', 'TT', 'P5', 'm6', 'M6', 'm7', 'M7', 'P8']);
+    expect(INTERVAL_NAMES[1].name).toBe('minor 2nd (half step)');
+    expect(INTERVAL_NAMES[2].name).toBe('major 2nd (whole step)');
+    expect(INTERVAL_NAMES[5].name).toBe('4th');
+    expect(INTERVAL_NAMES[7].name).toBe('5th');
+  });
+
+  it('intervalName folds by octave, ignores direction, and names 12 as an octave', () => {
+    expect(intervalName(0)).toBe('unison');
+    expect(intervalName(4)).toBe('major 3rd');
+    expect(intervalName(-3)).toBe('minor 3rd');
+    expect(intervalName(7)).toBe('5th');
+    expect(intervalName(12)).toBe('octave');
+    expect(intervalName(-12)).toBe('octave');
+    expect(intervalName(24)).toBe('octave');
+    expect(intervalName(16)).toBe('major 3rd');
+    expect(() => intervalName(Number.NaN)).toThrow();
+  });
+
+  it('blues and pentatonic scales', () => {
+    expect(bluesScale('C')).toEqual([0, 3, 5, 6, 7, 10]);
+    expect(bluesScale('F')).toEqual([5, 8, 10, 11, 0, 3]);
+    expect(majorPentatonic('C')).toEqual([0, 2, 4, 7, 9]);
+    expect(majorPentatonic('G')).toEqual([7, 9, 11, 2, 4]);
+    expect(minorPentatonic('A')).toEqual([9, 0, 2, 4, 7]);
+    expect(minorPentatonic('C')).toEqual([0, 3, 5, 7, 10]);
   });
 });

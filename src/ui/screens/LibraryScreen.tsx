@@ -1,12 +1,15 @@
 /**
- * Library: built-in songs, the progressions behind them, and the learner's own MIDI imports and
- * recorded snippets. Add/remove active songs, jump to practice / memory game / colour lab, import a
+ * Library: built-in songs (with the Christmas carols as their own group and filter), the progressions
+ * behind them, and the learner's own MIDI imports and recorded snippets. Add/remove active songs, jump to practice / memory game / colour lab, import a
  * MIDI file or record a snippet, and remove them again.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CAROL_SEASON } from '../../core/carols';
 import { BUILTIN_SONGS, PROGRESSIONS, playableKeys } from '../../core/curriculum';
+import { inSeason } from '../../courses/model';
 import { MAX_ACTIVE_SONGS, type Progression, type Song } from '../../core/types';
 import { useApp, useProfile } from '../AppContext';
+import { useToday } from '../hooks';
 import { EmptyState, Modal, Segmented } from '../components/common';
 import { FilePicker, IMPORT_NOTE, ImportMidiModal, type PickedFile } from './library/ImportMidiModal';
 import { RECORD_BLURB, RECORD_TITLE, RecordSnippetModal } from './library/RecordSnippetModal';
@@ -15,8 +18,13 @@ import { readFileBytes } from './library/libraryUtils';
 import './LibraryScreen.css';
 
 type Tab = 'songs' | 'progressions' | 'imports';
+/** Songs-tab filter. The default never depends on the date. */
+type SongFilter = 'all' | 'christmas';
 
-const SONGS = BUILTIN_SONGS.filter(s => s.source === 'builtin');
+const isCarol = (s: Song): boolean => s.tags.includes('christmas');
+const BUILTIN = BUILTIN_SONGS.filter(s => s.source === 'builtin');
+const SONGS = BUILTIN.filter(s => !isCarol(s));
+const CAROLS = BUILTIN.filter(isCarol);
 const PROGRESSION_ROWS: { progression: Progression; song: Song }[] = [...PROGRESSIONS]
   .sort((a, b) => a.order - b.order)
   .flatMap(p => {
@@ -28,6 +36,18 @@ export function LibraryScreen(): JSX.Element {
   const { services, toast } = useApp();
   const profile = useProfile();
   const [tab, setTab] = useState<Tab>('songs');
+  const [filter, setFilter] = useState<SongFilter>('all');
+  const today = useToday();
+  const carolSeason = CAROLS.length > 0 && inSeason(CAROL_SEASON, today);
+  const songsRef = useRef<HTMLElement>(null);
+  const [focusCarols, setFocusCarols] = useState(false);
+  // The banner (and its focused button) goes away: put focus on the "Christmas" choice it switched on.
+  const showCarols = () => { setTab('songs'); setFilter('christmas'); setFocusCarols(true); };
+  useEffect(() => {
+    if (!focusCarols) return;
+    setFocusCarols(false);
+    songsRef.current?.querySelector<HTMLButtonElement>('[role="group"][aria-label="Show songs"] button[aria-pressed="true"]')?.focus();
+  }, [focusCarols]);
   const [picked, setPicked] = useState<PickedFile | null>(null);
   const [removing, setRemoving] = useState<Song | null>(null);
   const [recording, setRecording] = useState(false);
@@ -94,18 +114,55 @@ export function LibraryScreen(): JSX.Element {
         />
       </header>
 
+      {carolSeason && !(tab === 'songs' && filter === 'christmas') && (
+        <aside className="card-flat lib-season" aria-label="Carol season">
+          <p className="lib-season-text">
+            It's carol season — {CAROLS.length} carol{CAROLS.length === 1 ? '' : 's'} to accompany.
+          </p>
+          <button type="button" className="btn btn-sm btn-primary" onClick={showCarols}>Show Christmas songs</button>
+        </aside>
+      )}
+
       {tab === 'songs' && (
-        <section className="lib-panel" aria-labelledby="lib-songs-h">
-          <h2 id="lib-songs-h" className="lib-panel-title">Songs</h2>
-          <p className="muted lib-panel-intro">Chord charts of songs you might know. The app plays the band — you play the chords.</p>
-          <div className="lib-grid">
-            {SONGS.map(song => <SongCard key={song.id} song={song} />)}
-            <aside className="card-flat lib-tip">
-              <h3 className="lib-tip-title">Got the real piano part?</h3>
-              <p className="small">Import a MIDI file and learn it note for note — simplified first, then fuller as it gets comfy.</p>
-              <button type="button" className="btn btn-sm" onClick={() => setTab('imports')}>Go to My imports</button>
-            </aside>
+        <section className="lib-panel" aria-labelledby="lib-songs-h" ref={songsRef}>
+          <div className="lib-panel-head">
+            <h2 id="lib-songs-h" className="lib-panel-title">Songs</h2>
+            {CAROLS.length > 0 && (
+              <Segmented<SongFilter>
+                ariaLabel="Show songs"
+                value={filter}
+                onChange={setFilter}
+                options={[
+                  { value: 'all', label: 'All songs' },
+                  { value: 'christmas', label: 'Christmas' },
+                ]}
+              />
+            )}
           </div>
+          {filter === 'all' && (
+            <>
+              <p className="muted lib-panel-intro">Chord charts of songs you might know. The app plays the band — you play the chords.</p>
+              <div className="lib-grid">
+                {SONGS.map(song => <SongCard key={song.id} song={song} />)}
+                <aside className="card-flat lib-tip">
+                  <h3 className="lib-tip-title">Got the real piano part?</h3>
+                  <p className="small">Import a MIDI file and learn it note for note — simplified first, then fuller as it gets comfy.</p>
+                  <button type="button" className="btn btn-sm" onClick={() => setTab('imports')}>Go to My imports</button>
+                </aside>
+              </div>
+            </>
+          )}
+          {CAROLS.length > 0 && (
+            <section className="lib-group" aria-labelledby="lib-carols-h">
+              <h2 id="lib-carols-h" className="lib-group-title">Christmas carols</h2>
+              <p className="muted lib-panel-intro">
+                Traditional carols as chord charts — no melody and no words, so sing or hum the tune while you play.
+              </p>
+              <div className="lib-grid">
+                {CAROLS.map(song => <SongCard key={song.id} song={song} />)}
+              </div>
+            </section>
+          )}
         </section>
       )}
 

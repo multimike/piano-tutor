@@ -6,6 +6,10 @@
 import type { Chord, ChordChart, ChordQuality, KeyName, Mode, PathStep, Profile, Progression, Song } from './types';
 import { KEYS, chartFromNumerals, chartFromSymbols, chordToRoman, parseChordSymbol, romanToChord } from './theory';
 import { getStyle, hasStyle } from './patterns';
+import { CHRISTMAS_SONGS } from './carols';
+import { isCourseSongId, isPathSongId, PATH_SONG_PREFIX } from './songIds';
+import { CATALOG } from '../courses/registry';
+import { courseSong } from '../courses/songs';
 
 /**
  * Required progression ids:
@@ -220,8 +224,9 @@ const SOMEONE_YOU_LOVED: Song = {
  *  - 'someone-you-loved-chords': title "Someone You Loved (chord loop)", artist "Lewis Capaldi",
  *    key Db major, 4/4, 110 bpm, chords Db Gb Ab Bbm one per bar, repeated 4 times,
  *    defaultStyleId 'pulse', notes: explain it's the chord loop only; import the real part as MIDI.
+ *  - the Christmas carols (core/carols: public-domain carols, chord charts only, ids `carol-*`, tag 'christmas').
  */
-export const BUILTIN_SONGS: Song[] = [...PROGRESSIONS.map(progressionSong), SOMEONE_YOU_LOVED];
+export const BUILTIN_SONGS: Song[] = [...PROGRESSIONS.map(progressionSong), SOMEONE_YOU_LOVED, ...CHRISTMAS_SONGS];
 
 const BUILTIN_BY_ID = new Map(BUILTIN_SONGS.map((s) => [s.id, s]));
 
@@ -449,17 +454,28 @@ export function getPathStep(id: string): PathStep | undefined {
 
 /**
  * Built-in or the profile's imported songs. Built-ins win on an id clash.
- * Also resolves `path-<stepId>` ids to songForPathStep(step), so a path step's song can be looked up
- * by the id stored in profile.songProgress.
+ * Also resolves the generated exercise songs, so they can be looked up by the id stored in
+ * profile.songProgress / sessions:
+ *  - `path-<stepId>` → songForPathStep(step);
+ *  - `course-<lessonId>--<stepId>` → the course lesson step's song (courses/songs courseSong; a 'song'
+ *    chart spec resolves built-ins first, then this profile's imported songs). Unknown → undefined.
  */
 export function findSong(id: string, profile?: Profile): Song | undefined {
   const builtin = BUILTIN_BY_ID.get(id);
   if (builtin) return builtin;
   const imported = profile?.importedSongs.find((s) => s.id === id);
   if (imported) return imported;
-  if (id.startsWith('path-')) {
-    const step = PATH_STEP_BY_ID.get(id.slice('path-'.length));
+  if (isPathSongId(id)) {
+    const step = PATH_STEP_BY_ID.get(id.slice(PATH_SONG_PREFIX.length));
     if (step) return songForPathStep(step);
+    return undefined;
+  }
+  if (isCourseSongId(id)) {
+    try {
+      return courseSong(id, CATALOG, (sid: string): Song | undefined => BUILTIN_BY_ID.get(sid) ?? profile?.importedSongs.find((s) => s.id === sid));
+    } catch {
+      return undefined; // e.g. a step charted from a song this profile does not have
+    }
   }
   return undefined;
 }

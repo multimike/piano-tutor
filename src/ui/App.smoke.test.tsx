@@ -6,6 +6,7 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { findSong } from '../core/curriculum';
+import { CATALOG } from '../courses/registry';
 import { App } from './App';
 import { AppProvider, useApp } from './AppContext';
 import type { Screen, Services } from './services';
@@ -17,6 +18,9 @@ function NavProbe({ onReady }: { onReady: (nav: (s: Screen) => void) => void }):
   onReady(navigate);
   return null;
 }
+
+// Courses come from a small fixture so the smoke test does not depend on the real (growing) content.
+vi.mock('../courses/registry', async () => (await import('./screens/courses/testCourses')).testRegistry());
 
 async function renderApp(services: Services) {
   let nav: ((s: Screen) => void) | null = null;
@@ -49,6 +53,26 @@ function songTitle(id: string): string {
 }
 
 describe('App smoke', () => {
+  it('a new screen starts at the top of the page with focus on its h1', async () => {
+    const services = createTestServices();
+    const p = services.profiles.create('Sam', '🎹');
+    services.profiles.setLastProfileId(p.id);
+    const { go } = await renderApp(services);
+    // jsdom does not scroll: stand in a scrollTop that remembers what was set.
+    const page = document.scrollingElement ?? document.documentElement;
+    let top = 0;
+    Object.defineProperty(page, 'scrollTop', { configurable: true, get: () => top, set: (v: number) => { top = v; } });
+    top = 1630;
+    await go({ name: 'courses' });
+    expect(top).toBe(0);
+    expect(document.activeElement).toBe(document.querySelector('main h1'));
+    top = 900;
+    await go({ name: 'course', courseId: 'first-steps' });
+    expect(top).toBe(0);
+    expect(document.activeElement).toBe(mainHeading('First Steps'));
+    delete (page as unknown as { scrollTop?: number }).scrollTop;
+  });
+
   it('starts on Profiles when there is no profile', async () => {
     const services = createTestServices();
     await renderApp(services);
@@ -79,6 +103,10 @@ describe('App smoke', () => {
     await settle();
     expect(mainHeading('Settings')).toBeTruthy();
 
+    fireEvent.click(within(nav).getByRole('button', { name: 'Courses' }));
+    await settle();
+    expect(mainHeading('Courses')).toBeTruthy();
+
     fireEvent.click(within(nav).getByRole('button', { name: 'Home' }));
     await settle();
     expect(mainHeading(/Sam/)).toBeTruthy();
@@ -95,6 +123,26 @@ describe('App smoke', () => {
     await go({ name: 'colour', songId: 'prog-pop-axis' });
     expect(mainHeading(songTitle('prog-pop-axis'))).toBeTruthy();
     expect(screen.getByText('Colour lab')).toBeTruthy();
+
+    // Course screens, using catalog ids (each has exactly one h1).
+    const course = CATALOG.courses[0];
+    const unit = course.units.find(u => u.check) ?? course.units[0];
+    const lesson = unit.lessons[0];
+    const courseScreens: { s: Screen; h1: string }[] = [
+      { s: { name: 'courses' }, h1: 'Courses' },
+      { s: { name: 'course', courseId: course.id }, h1: course.title },
+      { s: { name: 'lesson', courseId: course.id, lessonId: lesson.id }, h1: lesson.title },
+      { s: { name: 'check', courseId: course.id, unitId: unit.id }, h1: `Check: ${unit.title}` },
+      { s: { name: 'check', courseId: course.id, lessonId: lesson.id }, h1: `Quick check: ${lesson.title}` },
+      { s: { name: 'recap' }, h1: 'Recap' },
+      { s: { name: 'recap', courseId: course.id }, h1: 'Recap' },
+    ];
+    for (const { s, h1 } of courseScreens) {
+      await go(s);
+      expect(mainHeading(h1)).toBeTruthy();
+      expect(within(document.querySelector('main')!).getAllByRole('heading', { level: 1 })).toHaveLength(1);
+      expect(within(nav).getByRole('button', { name: 'Courses' }).getAttribute('aria-current')).toBe('page');
+    }
 
     await go({ name: 'onboarding' });
     expect(mainHeading('Connect your piano')).toBeTruthy();

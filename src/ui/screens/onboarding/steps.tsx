@@ -3,6 +3,7 @@ import { useId, useState } from 'react';
 import { LEARNING_PATH } from '../../../core/curriculum';
 import { noteName } from '../../../core/theory';
 import type { InputSource, Midi } from '../../../core/types';
+import { CATALOG } from '../../../courses/registry';
 import { useApp, useProfile } from '../../AppContext';
 import { Segmented } from '../../components/common';
 import { useHeldNotes, useNoteInput } from '../../hooks';
@@ -252,6 +253,10 @@ export function PlayStep({ headingId, onBack }: Omit<StepProps, 'onNext'>): JSX.
     if (first) navigate({ name: 'practice', songId: `path-${first.id}` });
     else navigate({ name: 'home' });
   };
+  const firstSteps = () => {
+    void unlockAudio(); // the course's lessons make sound; unlock inside the click
+    navigate({ name: 'course', courseId: 'first-steps' });
+  };
 
   return (
     <div className="ob-step">
@@ -263,6 +268,11 @@ export function PlayStep({ headingId, onBack }: Omit<StepProps, 'onNext'>): JSX.
           <span aria-hidden="true">▶</span> Play my first chord loop
         </button>
         <p className="small muted">Sound on — turn your speakers up a little.</p>
+        {CATALOG.getCourse('first-steps') && (
+          <button type="button" className="btn btn-ghost" onClick={firstSteps}>
+            Start First Steps (no music reading)
+          </button>
+        )}
       </div>
       <div className="ob-actions">
         {onBack && <button type="button" className="btn btn-ghost" onClick={onBack}>Back</button>}

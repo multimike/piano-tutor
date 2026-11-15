@@ -1,14 +1,21 @@
 /**
- * Home — the practice room. A big "Continue", the 2–3 active songs, a gentle week view, what you can
- * already play, path progress, a warm-up memory game and the repertoire.
+ * Home — the practice room. A big "Continue", the 2–3 active songs, today's tip (recap, a course to pick
+ * up, a technique or a song to freshen up), a gentle week view, what you can already play, path
+ * progress, a warm-up memory game and the repertoire.
  */
 import { useEffect, useMemo } from 'react';
 import { LEARNING_PATH, findSong, nextPathStep, playableProgressions, relatedSongs } from '../../core/curriculum';
 import { MAX_ACTIVE_SONGS, type Profile, type Song } from '../../core/types';
+import { CATALOG } from '../../courses/registry';
+import { todaysTip } from '../../courses/tipModel';
+import { TECHNIQUE_TIPS } from '../../courses/tipsLibrary';
+import type { Tip } from '../../courses/types';
 import { STAGE_INFO, daysPlayedThisWeek } from '../../practice/coach';
 import { useApp, useProfile } from '../AppContext';
 import { ProgressBar, StageBadge } from '../components/common';
+import { useToday } from '../hooks';
 import type { Screen } from '../services';
+import { needsAudio, tipScreen } from './courses/courseNav';
 import { ActiveSongCard } from './home/ActiveSongCard';
 import {
   activeSongIds, continueTarget, greeting, pathSongId, relativeDay, songRoles, weekDays, weekMessage, type ContinueTarget,
@@ -26,7 +33,7 @@ export function HomeScreen(): JSX.Element {
   }, [services]);
 
   const go = (screen: Screen) => {
-    if (screen.name === 'practice' || screen.name === 'memory' || screen.name === 'colour') void unlockAudio();
+    if (needsAudio(screen)) void unlockAudio(); // must run inside the click
     navigate(screen);
   };
 
@@ -112,6 +119,7 @@ export function HomeScreen(): JSX.Element {
       </section>
 
       <div className="hm-board">
+        <TipCard profile={profile} onGo={go} />
         <WeekCard profile={profile} today={today} />
         <PathCard profile={profile} onGo={go} />
         <WarmUpCard profile={profile} onGo={go} />
@@ -189,14 +197,21 @@ function ContinueHero({ target, profile, today, onGo }: { target: ContinueTarget
         {badge && <div className="hm-hero-badge">{badge}</div>}
         <p className="hm-hero-body">{body}</p>
       </div>
-      <button
-        type="button"
-        className="btn btn-primary btn-big hm-hero-btn"
-        onClick={() => onGo(screen)}
-        aria-describedby="hm-hero-h"
-      >
-        {label} <span aria-hidden="true">→</span>
-      </button>
+      <div className="hm-hero-actions">
+        <button
+          type="button"
+          className="btn btn-primary btn-big hm-hero-btn"
+          onClick={() => onGo(screen)}
+          aria-describedby="hm-hero-h"
+        >
+          {label} <span aria-hidden="true">→</span>
+        </button>
+        {target.kind === 'first' && CATALOG.getCourse('first-steps') && (
+          <button type="button" className="btn btn-ghost btn-sm hm-hero-alt" onClick={() => onGo({ name: 'course', courseId: 'first-steps' })}>
+            Or start the First Steps course
+          </button>
+        )}
+      </div>
       <span className="hm-hero-keys" aria-hidden="true"><i /><i className="on" /><i /><i className="on" /><i /></span>
     </section>
   );
@@ -208,6 +223,42 @@ function MissingSongCard({ onRemove }: { onRemove: () => void }): JSX.Element {
       <p className="hm-slot-text">This song isn’t in your library any more.</p>
       <button type="button" className="btn btn-sm" onClick={onRemove}>Free up the spot</button>
     </div>
+  );
+}
+
+// ─── Today's tip ─────────────────────────────────────────────────────────────
+
+const TIP_CHIP: Record<Tip['kind'], { text: string; cls: string }> = {
+  recap: { text: 'Recap', cls: 'chip-accent' },
+  start: { text: 'Course', cls: 'chip-teal' },
+  lesson: { text: 'Course', cls: 'chip-teal' },
+  technique: { text: 'Technique', cls: '' },
+  freshen: { text: 'Freshen up', cls: 'chip-good' },
+  seasonal: { text: 'Seasonal', cls: 'chip-accent' },
+};
+
+/** One tip a day (deterministic for the profile and date; it moves on once due recap cards are answered). */
+function TipCard({ profile, onGo }: { profile: Profile; onGo: (s: Screen) => void }): JSX.Element {
+  const today = useToday();
+  const tip = useMemo(() => todaysTip(profile, today, CATALOG, TECHNIQUE_TIPS), [profile, today]);
+  const chip = TIP_CHIP[tip.kind];
+  const action = tip.action;
+  return (
+    <section className="card hm-card hm-tip" aria-labelledby="hm-tip-h" data-tip={tip.id}>
+      <div className="row-between hm-tip-head">
+        <h2 id="hm-tip-h" className="hm-card-title">Today's tip</h2>
+        <span className={`chip ${chip.cls}`}>{chip.text}</span>
+      </div>
+      <p className="hm-tip-title">{tip.title}</p>
+      <p className="hm-tip-text">{tip.text}</p>
+      {action && (
+        <div>
+          <button type="button" className="btn btn-sm btn-primary" onClick={() => onGo(tipScreen(action.target))}>
+            {action.label}
+          </button>
+        </div>
+      )}
+    </section>
   );
 }
 

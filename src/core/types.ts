@@ -404,6 +404,44 @@ export interface PracticeDay {
   sessions: number;
 }
 
+// ─── Courses (progress only; content lives in src/courses) ───────────────────
+/** A finished course lesson. Dates are local 'YYYY-MM-DD'. Keyed by globally unique lesson id. */
+export interface LessonRecord {
+  done: string;            // last date finished
+  score: number;           // best score 0–1, 2 dp
+  attempts: number;        // times finished by playing (0 when only tested out)
+  /** 'check' = marked done by a passed Check; 'screen' = passed with on-screen/computer keys (rules waived). Absent = played normally. */
+  via?: 'check' | 'screen';
+}
+
+/** The lesson a learner is in the middle of (one per course). */
+export interface LessonInProgress {
+  lessonId: string;
+  stepId: string;                          // step to resume at
+  results: Record<string, number>;         // stepId → score 0–1 (max 50 entries)
+  /** True when any step was passed with no-MIDI waivers. */
+  screen?: true;
+}
+
+export interface CourseProgress {
+  startedAt: string;
+  lastActive: string;
+  /** Lesson to start at (set when a unit Check is passed). */
+  placement?: string;
+  /** checkId (unit id) → passed Check. Max 50. */
+  checks: Record<string, { passed: string; score: number }>;
+  current?: LessonInProgress;
+}
+
+/** Spaced-repetition state of one recap card. Key = `${lessonId}:${cardId}`. */
+export interface RecapCardState {
+  box: number;       // 1..5
+  due: string;       // YYYY-MM-DD
+  lapses: number;    // wrong answers
+  reviews: number;   // answers given
+  lastSeen?: string;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -429,6 +467,12 @@ export interface Profile {
   /** Songs imported from MIDI files. */
   importedSongs: Song[];
   memoryBest: Record<string, number>;
+  /** lessonId → record (flat; lesson ids are globally unique). */
+  lessons: Record<string, LessonRecord>;
+  /** courseId → progress meta. */
+  courses: Record<string, CourseProgress>;
+  /** `${lessonId}:${cardId}` → recap schedule. */
+  recap: Record<string, RecapCardState>;
 }
 
 export const MAX_ACTIVE_SONGS = 3;

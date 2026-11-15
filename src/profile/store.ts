@@ -42,19 +42,27 @@
  * - addToRepertoire keeps the original completedAt when the song is already in the repertoire.
  * - exportProfile can include recordings (passed in by the caller — they live in IndexedDB, see
  *   profile/backup.ts); importProfile ignores them (profile/backup.ts restores them).
+ * - Course progress (`lessons`, `courses`, `recap`) is normalised leniently: ids unknown to the course
+ *   catalog are kept (the store never imports it), bad entries are dropped, and caps keep the newest
+ *   (lessons 2000, courses 100, recap 2000, checks and step results 50). The course helpers validate
+ *   `today` ('YYYY-MM-DD') and never write or notify when nothing would change.
  * - importProfile requires `id` and `name`; every other field is optional (filled with defaults like an
  *   older save) but must have the right type when present. Both the export envelope
  *   `{ app: 'piano-tutor', version: 1, profile }` and a bare profile object are accepted.
  */
 import type {
   BackingTrack,
+  CourseProgress,
   GuideLevel,
+  LessonInProgress,
+  LessonRecord,
   NoteEvent,
   Recording,
   LightConfig,
   PracticeDay,
   Profile,
   ProfileSettings,
+  RecapCardState,
   SessionStats,
   SessionSummary,
   Song,
@@ -65,10 +73,9 @@ import type {
 } from '../core/types';
 import { MAX_ACTIVE_SONGS } from '../core/types';
 import { DEFAULT_LIGHT_CONFIG } from '../lights/drivers';
+import { isExerciseSongId } from '../core/songIds';
 import { applySession, isMeaningfulSession, localDate as coachLocalDate, newSongProgress } from '../practice/coach';
-
-/** Learning-path exercise ids ('path-<stepId>', see core/curriculum findSong). */
-const isPathSongId = (songId: string): boolean => songId.startsWith('path-');
+import { answerCard, scheduleNew } from '../courses/recap';
 
 export const STORAGE_KEY = 'pianoTutor.profiles.v1';
 export const LAST_PROFILE_KEY = 'pianoTutor.lastProfile';
@@ -434,6 +441,199 @@ function numberRecord(x: unknown, lo: number, hi: number): Record<string, number
   return out;
 }
 
+// ─── Course progress (lenient: ids unknown to the course catalog are kept; the models ignore them) ───
+
+/** Caps on stored course progress (about 90 lessons × 3 recap cards fit easily). */
+export const MAX_LESSON_RECORDS = 2000;
+export const MAX_COURSE_ENTRIES = 100;
+export const MAX_RECAP_CARDS = 2000;
+export const MAX_COURSE_CHECKS = 50;
+export const MAX_STEP_RESULTS = 50;
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+function isDateString(x: unknown): x is string {
+  return typeof x === 'string' && DATE_RE.test(x);
+}
+/** Throws Error('Invalid date') unless `today` is a local 'YYYY-MM-DD' date. */
+function requireDate(today: unknown): void {
+  if (!isDateString(today)) throw new Error('Invalid date');
+}
+function requireId(x: unknown, what: string): void {
+  if (typeof x !== 'string' || x === '') throw new Error(`Missing ${what}.`);
+}
+/** Object keys that are safe to copy into a plain record (a stored "__proto__" key is dropped). */
+function usableKey(k: string): boolean {
+  return k !== '' && k !== '__proto__';
+}
+
+/**
+ * Keep at most `max` entries, dropping the oldest (by `dateOf`, YYYY-MM-DD strings) first. Survivors keep
+ * their original order, so the result is stable and normalising twice gives the same value.
+ */
+function capByDate<T>(entries: [string, T][], max: number, dateOf: (v: T) => string): Record<string, T> {
+  let kept = entries;
+  if (entries.length > max) {
+    const newestFirst = entries
+      .map((e, i) => ({ i, d: dateOf(e[1]) }))
+      .sort((a, b) => (a.d > b.d ? -1 : a.d < b.d ? 1 : a.i - b.i));
+    const keep = new Set(newestFirst.slice(0, max).map((e) => e.i));
+    kept = entries.filter((_, i) => keep.has(i));
+  }
+  const out: Record<string, T> = {};
+  for (const [k, v] of kept) out[k] = v;
+  return out;
+}
+
+function normalizeLessonRecord(v: unknown): LessonRecord | undefined {
+  if (!isRecord(v) || !isDateString(v.done)) return undefined;
+  const rec: LessonRecord = {
+    done: v.done,
+    score: round(clamp(num(v.score, 0), 0, 1), 2),
+    attempts: intIn(v.attempts, 0, 100000, 0),
+  };
+  if (v.via === 'check' || v.via === 'screen') rec.via = v.via;
+  return rec;
+}
+
+/** lessonId → LessonRecord. Entries without a valid `done` date are dropped; at most 2000 (oldest dropped). */
+function normalizeLessons(x: unknown): Record<string, LessonRecord> {
+  if (!isRecord(x)) return {};
+  const entries: [string, LessonRecord][] = [];
+  for (const [id, v] of Object.entries(x)) {
+    const rec = usableKey(id) ? normalizeLessonRecord(v) : undefined;
+    if (rec) entries.push([id, rec]);
+  }
+  return capByDate(entries, MAX_LESSON_RECORDS, (r) => r.done);
+}
+
+function normalizeLessonInProgress(v: unknown): LessonInProgress | undefined {
+  if (!isRecord(v)) return undefined;
+  if (typeof v.lessonId !== 'string' || v.lessonId === '' || typeof v.stepId !== 'string' || v.stepId === '') return undefined;
+  const results: Record<string, number> = {};
+  let n = 0;
+  for (const [k, score] of Object.entries(numberRecord(v.results, 0, 1))) {
+    if (!usableKey(k)) continue;
+    if (n >= MAX_STEP_RESULTS) break;
+    results[k] = score;
+    n += 1;
+  }
+  const out: LessonInProgress = { lessonId: v.lessonId, stepId: v.stepId, results };
+  if (v.screen === true) out.screen = true;
+  return out;
+}
+
+function normalizeCourseProgress(v: unknown): CourseProgress | undefined {
+  if (!isRecord(v)) return undefined;
+  const started = isDateString(v.startedAt) ? v.startedAt : undefined;
+  const active = isDateString(v.lastActive) ? v.lastActive : undefined;
+  const startedAt = started ?? active ?? '1970-01-01';
+  const checkEntries: [string, { passed: string; score: number }][] = [];
+  if (isRecord(v.checks)) {
+    for (const [unitId, c] of Object.entries(v.checks)) {
+      if (!usableKey(unitId) || !isRecord(c) || !isDateString(c.passed)) continue;
+      if (!isFiniteNumber(c.score) || c.score < 0 || c.score > 1) continue;
+      checkEntries.push([unitId, { passed: c.passed, score: c.score }]);
+    }
+  }
+  const out: CourseProgress = {
+    startedAt,
+    lastActive: active ?? startedAt,
+    checks: capByDate(checkEntries, MAX_COURSE_CHECKS, (c) => c.passed),
+  };
+  if (typeof v.placement === 'string' && v.placement !== '') out.placement = v.placement;
+  const current = normalizeLessonInProgress(v.current);
+  if (current) out.current = current;
+  return out;
+}
+
+/** courseId → CourseProgress. Non-record entries are dropped; at most 100 (least recently active dropped). */
+function normalizeCourses(x: unknown): Record<string, CourseProgress> {
+  if (!isRecord(x)) return {};
+  const entries: [string, CourseProgress][] = [];
+  for (const [id, v] of Object.entries(x)) {
+    const c = usableKey(id) ? normalizeCourseProgress(v) : undefined;
+    if (c) entries.push([id, c]);
+  }
+  return capByDate(entries, MAX_COURSE_ENTRIES, (c) => c.lastActive);
+}
+
+function normalizeRecapCard(v: unknown): RecapCardState | undefined {
+  if (!isRecord(v) || !isDateString(v.due)) return undefined;
+  const out: RecapCardState = {
+    box: intIn(v.box, 1, 5, 1),
+    due: v.due,
+    lapses: intIn(v.lapses, 0, Number.MAX_SAFE_INTEGER, 0),
+    reviews: intIn(v.reviews, 0, Number.MAX_SAFE_INTEGER, 0),
+  };
+  if (isDateString(v.lastSeen)) out.lastSeen = v.lastSeen;
+  return out;
+}
+
+/** `${lessonId}:${cardId}` → RecapCardState. Keys need a ':'; a bad `due` drops the card; at most 2000. */
+function normalizeRecap(x: unknown): Record<string, RecapCardState> {
+  if (!isRecord(x)) return {};
+  const entries: [string, RecapCardState][] = [];
+  for (const [key, v] of Object.entries(x)) {
+    const card = usableKey(key) && key.includes(':') ? normalizeRecapCard(v) : undefined;
+    if (card) entries.push([key, card]);
+  }
+  return capByDate(entries, MAX_RECAP_CARDS, (c) => c.lastSeen ?? c.due);
+}
+
+// Pure course-progress changes used by the ProfileStore helpers: each returns the changed profile, or null
+// when nothing would change (so the helper can skip the write and the notification).
+
+function touchedCourse(prev: CourseProgress | undefined, today: string): CourseProgress {
+  return prev ? { ...prev, lastActive: today } : { startedAt: today, lastActive: today, checks: {} };
+}
+
+function withoutCurrent(c: CourseProgress): CourseProgress {
+  const { current: _dropped, ...rest } = c;
+  void _dropped;
+  return rest;
+}
+
+/** Structural equality of plain JSON values (key order ignored). */
+function jsonEqual(a: unknown, b: unknown): boolean {
+  if (a === b) return true;
+  if (Array.isArray(a) || Array.isArray(b)) {
+    return Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => jsonEqual(v, b[i]));
+  }
+  if (!isRecord(a) || !isRecord(b)) return false;
+  const ka = Object.keys(a).filter((k) => a[k] !== undefined);
+  const kb = Object.keys(b).filter((k) => b[k] !== undefined);
+  return ka.length === kb.length && ka.every((k) => Object.prototype.hasOwnProperty.call(b, k) && jsonEqual(a[k], b[k]));
+}
+
+function sameCourse(a: CourseProgress | undefined, b: CourseProgress): boolean {
+  return a !== undefined && jsonEqual(a, b);
+}
+
+/** Recap with `keys` scheduled (box `box`) where absent; null when every key is already scheduled. */
+function scheduleAbsent(
+  recap: Record<string, RecapCardState>,
+  keys: readonly string[],
+  today: string,
+  box: number,
+): Record<string, RecapCardState> | null {
+  let out: Record<string, RecapCardState> | null = null;
+  for (const key of keys) {
+    if (typeof key !== 'string' || !usableKey(key) || !key.includes(':')) continue;
+    if (Object.prototype.hasOwnProperty.call(out ?? recap, key)) continue;
+    out = out ?? { ...recap };
+    out[key] = scheduleNew(today, box);
+  }
+  return out;
+}
+
+function scoreIn01(score: unknown): number {
+  if (!isFiniteNumber(score)) throw new Error('Score must be a number.');
+  return clamp(score, 0, 1);
+}
+function score2dp(score: unknown): number {
+  return round(scoreIn01(score), 2);
+}
+
 /**
  * Turn any stored/imported value into a complete Profile, filling defaults for missing or invalid fields.
  * Returns undefined when the value can't be a profile at all (not an object or no usable id).
@@ -482,9 +682,9 @@ export function normalizeProfile(x: unknown): Profile | undefined {
     color: typeof x.color === 'string' && x.color !== '' ? x.color : PROFILE_COLORS[0],
     createdAt: typeof x.createdAt === 'string' && x.createdAt !== '' ? x.createdAt : new Date().toISOString(),
     settings,
-    // Path exercises ('path-<step>') live on the learning path and never hold an active-song slot
-    // (older versions could add them).
-    activeSongIds: uniqueStrings(x.activeSongIds).filter((s) => !isPathSongId(s)).slice(0, MAX_ACTIVE_SONGS),
+    // Exercise songs (learning path 'path-<step>', course lessons 'course-<lesson>--<step>') never hold an
+    // active-song slot (older versions could add path songs).
+    activeSongIds: uniqueStrings(x.activeSongIds).filter((s) => !isExerciseSongId(s)).slice(0, MAX_ACTIVE_SONGS),
     repertoire,
     songProgress,
     patternMastery: numberRecord(x.patternMastery, 0, 1),
@@ -495,6 +695,9 @@ export function normalizeProfile(x: unknown): Profile | undefined {
     sessions,
     importedSongs,
     memoryBest,
+    lessons: normalizeLessons(x.lessons),
+    courses: normalizeCourses(x.courses),
+    recap: normalizeRecap(x.recap),
   };
 }
 
@@ -540,6 +743,9 @@ function validateImported(p: unknown): void {
     'a list of songs (each with id, title and chart)',
   );
   optional('memoryBest', isRecordOf(isFiniteNumber), 'an object of numbers');
+  optional('lessons', isRecord, 'an object');
+  optional('courses', isRecord, 'an object');
+  optional('recap', isRecord, 'an object');
 }
 
 // ─── The store ───────────────────────────────────────────────────────────────
@@ -722,14 +928,14 @@ export class ProfileStore {
 
   /** Max 3 active songs; adding a 4th throws an Error with a friendly message. */
   setActiveSongs(id: string, songIds: string[]): Profile {
-    const unique = uniqueStrings(songIds).filter((s) => !isPathSongId(s));
+    const unique = uniqueStrings(songIds).filter((s) => !isExerciseSongId(s));
     if (unique.length > MAX_ACTIVE_SONGS) throw new Error(tooManySongsMessage());
     return this.update(id, (p) => ({ ...p, activeSongIds: unique }));
   }
 
   addActiveSong(id: string, songId: string): Profile {
     const p = this.require(id);
-    if (p.activeSongIds.includes(songId) || isPathSongId(songId)) return p; // path exercises: see normalise
+    if (p.activeSongIds.includes(songId) || isExerciseSongId(songId)) return p; // exercise songs: see normalise
     if (p.activeSongIds.length >= MAX_ACTIVE_SONGS) throw new Error(tooManySongsMessage());
     return this.update(id, (q) => ({ ...q, activeSongIds: [...q.activeSongIds, songId] }));
   }
@@ -858,6 +1064,200 @@ export class ProfileStore {
     const old = p.memoryBest[songId];
     if (old !== undefined && old >= level) return p;
     return this.update(id, (q) => ({ ...q, memoryBest: { ...q.memoryBest, [songId]: level } }));
+  }
+
+  // ─── Courses (progress only; content lives in src/courses — the store never imports the catalog) ───
+  // Every helper validates `today` (local 'YYYY-MM-DD', else Error('Invalid date')), makes at most one
+  // update(), and returns the stored profile WITHOUT writing or notifying when nothing would change.
+
+  /** Run a pure change: no write when it returns null for the current profile. */
+  private changeCourses(id: string, change: (p: Profile) => Profile | null): Profile {
+    const p = this.require(id);
+    if (change(p) === null) return p;
+    return this.update(id, (q) => change(q) ?? q);
+  }
+
+  /** Creates the course entry if missing; otherwise sets lastActive = today (no-op when already today). */
+  startCourse(id: string, courseId: string, today: string): Profile {
+    requireDate(today);
+    requireId(courseId, 'course id');
+    return this.changeCourses(id, (p) => {
+      const prev = p.courses[courseId];
+      if (prev && prev.lastActive === today) return null;
+      return { ...p, courses: { ...p.courses, [courseId]: touchedCourse(prev, today) } };
+    });
+  }
+
+  /** The lesson to start the course at (null clears it). Creates the course entry when setting one. */
+  setCoursePlacement(id: string, courseId: string, lessonId: string | null, today: string): Profile {
+    requireDate(today);
+    requireId(courseId, 'course id');
+    if (lessonId !== null) requireId(lessonId, 'lesson id');
+    return this.changeCourses(id, (p) => {
+      const prev = p.courses[courseId];
+      if (!prev && lessonId === null) return null;
+      const next = touchedCourse(prev, today);
+      if (lessonId === null) delete next.placement;
+      else next.placement = lessonId;
+      if (sameCourse(prev, next)) return null;
+      return { ...p, courses: { ...p.courses, [courseId]: next } };
+    });
+  }
+
+  /**
+   * Remember where the learner is in a lesson (one lesson in progress per course), optionally with a step
+   * result. Same lesson: stepId moves, results merge keeping the best score; another lesson replaces
+   * `current`. `result.screen` marks the lesson as passed with on-screen keys. Creates the course entry
+   * and sets lastActive = today. No write when the step, the result (not better) and lastActive are
+   * unchanged, so calling it on every render is safe.
+   */
+  saveLessonStep(
+    id: string,
+    courseId: string,
+    lessonId: string,
+    stepId: string,
+    today: string,
+    result?: { stepId: string; score: number; screen?: boolean },
+  ): Profile {
+    requireDate(today);
+    requireId(courseId, 'course id');
+    requireId(lessonId, 'lesson id');
+    requireId(stepId, 'step id');
+    if (result) requireId(result.stepId, 'step id');
+    const score = result ? scoreIn01(result.score) : 0;
+    return this.changeCourses(id, (p) => {
+      const prev = p.courses[courseId];
+      const cur = prev?.current;
+      const same = cur !== undefined && cur.lessonId === lessonId;
+      const results: Record<string, number> = same ? { ...cur.results } : {};
+      if (result) {
+        const old = results[result.stepId];
+        results[result.stepId] = old === undefined ? score : Math.max(old, score);
+      }
+      const current: LessonInProgress = { lessonId, stepId, results };
+      if ((same && cur.screen) || result?.screen) current.screen = true;
+      const next: CourseProgress = { ...touchedCourse(prev, today), current };
+      if (sameCourse(prev, next)) return null;
+      return { ...p, courses: { ...p.courses, [courseId]: next } };
+    });
+  }
+
+  /**
+   * A lesson finished. Normally: done = today, score = best so far, attempts + 1, `via` = opts.via
+   * (absent drops an older via). With via 'check' (tested out): an existing record is left unchanged,
+   * otherwise {done: today, score, attempts: 0, via: 'check'}. Clears the course's `current` when it is
+   * this lesson, touches the course, and schedules the lesson's recap cards that are not scheduled yet
+   * (box opts.box, default 2 for via 'check', else 1).
+   */
+  completeLesson(
+    id: string,
+    courseId: string,
+    lessonId: string,
+    score: number,
+    today: string,
+    cardKeys: readonly string[],
+    opts?: { via?: 'check' | 'screen'; box?: 1 | 2 },
+  ): Profile {
+    requireDate(today);
+    requireId(courseId, 'course id');
+    requireId(lessonId, 'lesson id');
+    const s = score2dp(score);
+    const via = opts?.via;
+    const box = opts?.box ?? (via === 'check' ? 2 : 1);
+    return this.changeCourses(id, (p) => {
+      const old = p.lessons[lessonId];
+      let lessons = p.lessons;
+      if (via === 'check') {
+        if (!old) lessons = { ...p.lessons, [lessonId]: { done: today, score: s, attempts: 0, via: 'check' } };
+      } else {
+        const rec: LessonRecord = { done: today, score: Math.max(old?.score ?? 0, s), attempts: (old?.attempts ?? 0) + 1 };
+        if (via) rec.via = via;
+        lessons = { ...p.lessons, [lessonId]: rec };
+      }
+      const prev = p.courses[courseId];
+      let course = touchedCourse(prev, today);
+      if (course.current?.lessonId === lessonId) course = withoutCurrent(course);
+      const recap = scheduleAbsent(p.recap, cardKeys, today, box);
+      if (lessons === p.lessons && recap === null && sameCourse(prev, course)) return null;
+      return { ...p, lessons, courses: { ...p.courses, [courseId]: course }, recap: recap ?? p.recap };
+    });
+  }
+
+  /**
+   * A unit Check was passed: checks[unitId] = {passed: today, score}; each listed lesson without a record
+   * becomes {done: today, score, attempts: 0, via: 'check'}; the listed lessons' recap cards that are not
+   * scheduled yet go in box 2; placement is set (or cleared when null). Clears `current` when it is one of
+   * the listed lessons (as completeLesson does).
+   */
+  passUnitCheck(
+    id: string,
+    courseId: string,
+    unitId: string,
+    score: number,
+    today: string,
+    lessons: readonly { lessonId: string; cardKeys: readonly string[] }[],
+    placement: string | null,
+  ): Profile {
+    requireDate(today);
+    requireId(courseId, 'course id');
+    requireId(unitId, 'unit id');
+    const s = score2dp(score);
+    return this.changeCourses(id, (p) => {
+      const records = { ...p.lessons };
+      let recap = p.recap;
+      for (const l of lessons) {
+        if (typeof l.lessonId !== 'string' || !usableKey(l.lessonId)) continue;
+        if (!records[l.lessonId]) records[l.lessonId] = { done: today, score: s, attempts: 0, via: 'check' };
+        recap = scheduleAbsent(recap, l.cardKeys, today, 2) ?? recap;
+      }
+      let course = touchedCourse(p.courses[courseId], today);
+      course = { ...course, checks: { ...course.checks, [unitId]: { passed: today, score: s } } };
+      if (placement !== null && placement !== '') course.placement = placement;
+      else delete course.placement;
+      if (course.current && lessons.some((l) => l.lessonId === course.current?.lessonId)) course = withoutCurrent(course);
+      const unchanged =
+        recap === p.recap &&
+        sameCourse(p.courses[courseId], course) &&
+        Object.keys(records).length === Object.keys(p.lessons).length;
+      if (unchanged) return null;
+      return { ...p, lessons: records, courses: { ...p.courses, [courseId]: course }, recap };
+    });
+  }
+
+  /** Spaced-repetition answer (courses/recap answerCard). No-op when the card is not scheduled. */
+  answerRecap(id: string, cardKey: string, correct: boolean, today: string): Profile {
+    requireDate(today);
+    return this.changeCourses(id, (p) => {
+      if (!Object.prototype.hasOwnProperty.call(p.recap, cardKey)) return null;
+      return { ...p, recap: { ...p.recap, [cardKey]: answerCard(p.recap[cardKey], correct === true, today) } };
+    });
+  }
+
+  /** Schedules the keys that are not scheduled yet (default box 2: "probably known"). No-op when none. */
+  scheduleCards(id: string, keys: readonly string[], today: string, box = 2): Profile {
+    requireDate(today);
+    const b = intIn(box, 1, 5, 2);
+    return this.changeCourses(id, (p) => {
+      const recap = scheduleAbsent(p.recap, keys, today, b);
+      return recap === null ? null : { ...p, recap };
+    });
+  }
+
+  /** Forget a course: its progress entry, the given lessons' records and the given recap cards. */
+  resetCourse(id: string, courseId: string, lessonIds: readonly string[], cardKeys: readonly string[]): Profile {
+    return this.changeCourses(id, (p) => {
+      const has = (o: object, k: string) => Object.prototype.hasOwnProperty.call(o, k);
+      if (!has(p.courses, courseId) && !lessonIds.some((l) => has(p.lessons, l)) && !cardKeys.some((k) => has(p.recap, k))) {
+        return null;
+      }
+      const courses = { ...p.courses };
+      delete courses[courseId];
+      const lessons = { ...p.lessons };
+      for (const l of lessonIds) delete lessons[l];
+      const recap = { ...p.recap };
+      for (const k of cardKeys) delete recap[k];
+      return { ...p, courses, lessons, recap };
+    });
   }
 
   /**

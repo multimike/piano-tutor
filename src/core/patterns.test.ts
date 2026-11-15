@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import type { ChordChart, NoteEvent, Step } from './types';
-import { chartFromSymbols, chordAtBeat, noteName, parseChordSymbol, pc } from './theory';
+import type { ChordChart, KeyName, NoteEvent, Step } from './types';
+import { chartFromSymbols, chordAtBeat, noteName, parseChordSymbol, pc, transposeChart } from './theory';
 import {
   STYLES,
   STYLE_LADDER,
@@ -17,7 +17,9 @@ import {
 const REQUIRED = [
   'whole', 'half', 'pulse', 'broken', 'pop8', 'ballad-push', 'arpeggio',
   'waltz', 'reggae', 'alberti', 'swing', 'bossa', 'gospel',
+  'shuffle', 'boogie-shuffle', 'boogie-walk', 'boogie-riff',
 ];
+const SWUNG = new Set(['swing', 'shuffle', 'boogie-shuffle', 'boogie-walk', 'boogie-riff']);
 
 const dbLoop = (): ChordChart => chartFromSymbols(['Db', 'Gb', 'Ab', 'Bbm'], { key: 'Db', bpm: 110 });
 const names = (ns: NoteEvent[]): string[] => ns.map((n) => noteName(n.midi, 'Db'));
@@ -40,7 +42,8 @@ function assertNoSameNoteOverlap(notes: NoteEvent[]): void {
 }
 
 describe('style library', () => {
-  it('defines all 13 required styles with sane metadata', () => {
+  it('defines all 17 required styles with sane metadata', () => {
+    expect(REQUIRED).toHaveLength(17);
     expect(STYLES.map((s) => s.id).sort()).toEqual([...REQUIRED].sort());
     for (const s of STYLES) {
       expect(s.difficulty).toBeGreaterThanOrEqual(1);
@@ -67,14 +70,19 @@ describe('style library', () => {
     expect(d).toEqual({
       whole: 1, half: 1, pulse: 2, broken: 2, pop8: 3, 'ballad-push': 3, arpeggio: 3,
       waltz: 2, reggae: 3, alberti: 3, swing: 4, bossa: 4, gospel: 5,
+      shuffle: 3, 'boogie-shuffle': 3, 'boogie-walk': 4, 'boogie-riff': 5,
     });
   });
 
-  it('waltz is 3/4, swing is swung, the rest straight', () => {
+  it('waltz is 3/4, swing and the shuffles are swung, the rest straight', () => {
     expect(getStyle('waltz').beatsPerBar).toBe(3);
-    expect(getStyle('swing').swing).toBeCloseTo(0.66, 2);
     for (const s of STYLES) if (s.id !== 'waltz') expect(s.beatsPerBar).toBe(4);
-    for (const s of STYLES) if (s.id !== 'swing') expect(s.swing).toBe(0.5);
+    for (const s of STYLES) {
+      if (SWUNG.has(s.id)) {
+        expect(s.swing).toBeCloseTo(0.66, 2);
+        expect(s.swing).toBeLessThan(0.75);
+      } else expect(s.swing).toBe(0.5);
+    }
   });
 
   it('STYLE_LADDER lists every style once, easiest first', () => {
@@ -83,6 +91,11 @@ describe('style library', () => {
     expect(STYLE_LADDER[STYLE_LADDER.length - 1]).toBe('gospel');
     const diffs = STYLE_LADDER.map((id) => getStyle(id).difficulty);
     for (let i = 1; i < diffs.length; i++) expect(diffs[i]).toBeGreaterThanOrEqual(diffs[i - 1]);
+    expect(STYLE_LADDER).toEqual([
+      'whole', 'half', 'pulse', 'broken', 'waltz', 'ballad-push', 'pop8', 'shuffle', 'arpeggio', 'reggae',
+      'alberti', 'boogie-shuffle', 'swing', 'bossa', 'boogie-walk', 'boogie-riff', 'gospel',
+    ]);
+    expect(diffs).toEqual([1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 5, 5]);
   });
 
   it('getStyle / hasStyle', () => {
@@ -631,5 +644,175 @@ describe('arrange: regressions (music review)', () => {
       expect(rh).toHaveLength(2);
       expect(rh).toEqual([c.root, third].sort((x, y) => x - y));
     });
+  });
+});
+
+describe('shuffle and boogie styles', () => {
+  const C = (ns: NoteEvent[]): string[] => ns.map((n) => noteName(n.midi, 'C'));
+  const NAMES: KeyName[] = ['C', 'Db', 'D', 'Eb', 'E', 'F', 'Gb', 'G', 'Ab', 'A', 'Bb', 'B'];
+  /** A 12-bar blues with dominant 7ths: I I I I / IV IV I I / V IV I V. */
+  const bluesC = (): ChordChart =>
+    chartFromSymbols(['C7', 'C7', 'C7', 'C7', 'F7', 'F7', 'C7', 'C7', 'G7', 'F7', 'C7', 'G7'], { key: 'C', bpm: 100 });
+  const bluesIn = (key: KeyName): ChordChart => transposeChart(bluesC(), key);
+  const r3 = (xs: number[]): number[] => xs.map((x) => Math.round(x * 1000) / 1000);
+  const bar = (ns: NoteEvent[], b: number, bpb = 4): NoteEvent[] =>
+    ns.filter((n) => n.startBeat >= b * bpb - 1e-9 && n.startBeat < (b + 1) * bpb - 1e-9);
+
+  it("'shuffle': swung 8th RH chords (long-short), LH octaves on 1 and 3", () => {
+    const a = arrange(dbLoop(), 'shuffle');
+    const rh = byHand(a.notes, 'R').filter((n) => n.startBeat < 4);
+    expect(r3([...new Set(rh.map((n) => n.startBeat))])).toEqual([0, 0.66, 1, 1.66, 2, 2.66, 3, 3.66]);
+    const long = rh.find((n) => n.startBeat === 0)!;
+    const short = rh.find((n) => n.startBeat === 0.66)!;
+    expect(long.beats).toBeGreaterThan(short.beats);
+    expect(long.velocity).toBeGreaterThan(short.velocity);
+    const lh = byHand(a.notes, 'L').filter((n) => n.startBeat < 4);
+    expect(names(lh)).toEqual(['Db2', 'Db3', 'Db2', 'Db3']);
+    expect(lh.map((n) => n.startBeat)).toEqual([0, 0, 2, 2]);
+    assertNoSameNoteOverlap(a.notes);
+  });
+
+  it("'boogie-shuffle': swung LH dyads root+5, root+5, root+6, root+6; RH on 2 and 4", () => {
+    const a = arrange(chartFromSymbols(['C7', 'F7'], { key: 'C' }), 'boogie-shuffle');
+    const lh = byHand(a.notes, 'L');
+    const starts = [...new Set(bar(lh, 0).map((n) => n.startBeat))];
+    expect(r3(starts)).toEqual([0, 0.66, 1, 1.66, 2, 2.66, 3, 3.66]);
+    const dyads = (b: number): string[] =>
+      [...new Set(bar(lh, b).map((n) => n.startBeat))].map((t) => C(lh.filter((n) => n.startBeat === t)).join('+'));
+    expect(dyads(0)).toEqual(['C2+G2', 'C2+G2', 'C2+A2', 'C2+A2', 'C2+G2', 'C2+G2', 'C2+A2', 'C2+A2']);
+    expect(dyads(1)).toEqual(['F2+C3', 'F2+C3', 'F2+D3', 'F2+D3', 'F2+C3', 'F2+C3', 'F2+D3', 'F2+D3']);
+    // the upper note alternates the 5th and the 6th of the chord
+    const tops = bar(lh, 0).filter((n) => pc(n.midi) !== 0).map((n) => n.midi - 36);
+    expect(tops).toEqual([7, 7, 9, 9, 7, 7, 9, 9]);
+    // on-beats accented
+    expect(lh.find((n) => n.startBeat === 0)!.velocity).toBeGreaterThan(lh.find((n) => n.startBeat === 0.66)!.velocity);
+    expect([...new Set(bar(byHand(a.notes, 'R'), 0).map((n) => n.startBeat))]).toEqual([1, 3]);
+    assertNoSameNoteOverlap(a.notes);
+  });
+
+  it("'boogie-walk': C7 walks C E G A B♭ A G E in every bar", () => {
+    const chart = chartFromSymbols(['C7', 'C7', 'C7', 'C7'], { key: 'C' });
+    const a = arrange(chart, 'boogie-walk');
+    const lh = byHand(a.notes, 'L');
+    for (let b = 0; b < 4; b++) {
+      expect(bar(lh, b).map((n) => noteName(n.midi, 'F').replace(/\d/, ''))).toEqual(['C', 'E', 'G', 'A', 'Bb', 'A', 'G', 'E']);
+    }
+    expect(C(bar(lh, 0))).toEqual(['C2', 'E2', 'G2', 'A2', 'Bb2', 'A2', 'G2', 'E2']);
+    expect(r3(bar(lh, 0).map((n) => n.startBeat))).toEqual([0, 0.66, 1, 1.66, 2, 2.66, 3, 3.66]);
+    // RH stabs on 2 and 4, with the whole C7 chord
+    const rh = bar(byHand(a.notes, 'R'), 0);
+    expect([...new Set(rh.map((n) => n.startBeat))]).toEqual([1, 3]);
+    expect(new Set(rh.map((n) => pc(n.midi)))).toEqual(new Set([0, 4, 7, 10]));
+    assertNoSameNoteOverlap(a.notes);
+  });
+
+  it("'boogie-walk' over Am7 uses the minor 3rd (C)", () => {
+    const a = arrange(chartFromSymbols(['Am7'], { key: 'C' }), 'boogie-walk');
+    const pcs = byHand(a.notes, 'L').map((n) => pc(n.midi));
+    expect(pcs).toEqual([9, 0, 4, 6, 7, 6, 4, 0]); // A C E F# G F# E C
+    expect(pcs).not.toContain(1);
+  });
+
+  it("'boogie-riff': over F7 the riff is A♭ A C | F E♭ C", () => {
+    const a = arrange(chartFromSymbols(['F7'], { key: 'F' }), 'boogie-riff');
+    const rh = byHand(a.notes, 'R');
+    expect(rh.map((n) => noteName(n.midi, 'Bb').replace(/\d/, ''))).toEqual(['Ab', 'A', 'C', 'F', 'Eb', 'C']);
+    expect(r3(rh.map((n) => n.startBeat))).toEqual([0, 0.66, 1, 2, 2.66, 3]);
+    const c = arrange(chartFromSymbols(['C7'], { key: 'C' }), 'boogie-riff');
+    expect(C(byHand(c.notes, 'R'))).toEqual(['Eb4', 'E4', 'G4', 'C5', 'Bb4', 'G4']);
+    // the LH is the boogie shuffle
+    expect(byHand(c.notes, 'L').filter((n) => n.startBeat === 0).map((n) => n.midi)).toEqual([36, 43]);
+  });
+
+  it('the boogie riff keeps its shape and stays in range on all 12 roots (blues in every key)', () => {
+    const contour = [0, 1, 4, 9, 7, 4];
+    for (const key of NAMES) {
+      const a = arrange(bluesIn(key), 'boogie-riff');
+      const rh = byHand(a.notes, 'R');
+      for (const n of rh) {
+        expect(n.midi).toBeGreaterThanOrEqual(53);
+        expect(n.midi).toBeLessThanOrEqual(79);
+      }
+      for (let b = 0; b < 12; b++) {
+        const ns = bar(rh, b);
+        expect(ns).toHaveLength(6);
+        expect(ns.map((n) => n.midi - ns[0].midi)).toEqual(contour);
+        // first note = flat 3rd of the bar's chord
+        const ev = chordAtBeat(a.chart, b * 4)!.event;
+        expect(pc(ns[0].midi)).toBe((ev.chord.root + 3) % 12);
+      }
+      // hands never share a key
+      for (const r of rh) {
+        expect(
+          a.notes.some((l) => l.hand === 'L' && l.midi === r.midi && l.startBeat < r.startBeat + r.beats && r.startBeat < l.startBeat + l.beats),
+        ).toBe(false);
+      }
+      assertNoSameNoteOverlap(a.notes);
+    }
+  });
+
+  it('every event of the C blues gets an RH voicing in boogie-walk, above the walking bass', () => {
+    const a = arrange(bluesC(), 'boogie-walk');
+    a.chart.events.forEach((ev, i) => {
+      const rh = byHand(a.notes, 'R').filter((n) => n.startBeat >= ev.startBeat && n.startBeat < ev.startBeat + ev.beats);
+      expect(rh.length, `event ${i}`).toBeGreaterThanOrEqual(2 * 3);
+      expect(new Set(rh.map((n) => pc(n.midi)))).toEqual(new Set([0, 4, 7, 10].map((x) => (x + ev.chord.root) % 12)));
+      const lhMax = Math.max(...byHand(a.notes, 'L').filter((n) => n.startBeat >= ev.startBeat && n.startBeat < ev.startBeat + ev.beats).map((n) => n.midi));
+      expect(Math.min(...rh.map((n) => n.midi))).toBeGreaterThan(lhMax);
+    });
+    // one event per bar → a chord change on every bar line, nowhere else
+    expect(a.steps.filter((s) => s.isChordChange).map((s) => s.startBeat)).toEqual([...Array(12).keys()].map((b) => b * 4));
+  });
+
+  it('the boogie styles stay on a 61-key keyboard in every key', () => {
+    for (const id of ['shuffle', 'boogie-shuffle', 'boogie-walk', 'boogie-riff']) {
+      for (const key of NAMES) {
+        const a = arrange(bluesIn(key), id);
+        for (const n of a.notes) {
+          expect(n.midi).toBeGreaterThanOrEqual(36);
+          if (n.hand === 'R') expect(n.midi).toBeLessThanOrEqual(79);
+          else expect(n.midi).toBeLessThan(65);
+        }
+        assertNoSameNoteOverlap(a.notes);
+      }
+    }
+  });
+
+  it('swing can be overridden to straight 8ths for the boogie styles', () => {
+    const a = arrange(chartFromSymbols(['C7'], { key: 'C' }), 'boogie-walk', { swing: 0.5 });
+    expect(byHand(a.notes, 'L').map((n) => n.startBeat)).toEqual([0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5]);
+  });
+
+  it('simplify keeps one LH note per step in the boogie dyads (the root)', () => {
+    const a = arrange(chartFromSymbols(['C7'], { key: 'C' }), 'boogie-shuffle', { simplify: true });
+    const lh = byHand(a.notes, 'L');
+    expect(lh.map((n) => n.midi)).toEqual([36, 36, 36, 36, 36, 36, 36, 36]);
+  });
+});
+
+describe('lhSimple', () => {
+  it("one LH note per cell for 'whole' and 'pulse' (the root), RH unchanged in size", () => {
+    for (const id of ['whole', 'pulse']) {
+      const full = arrange(dbLoop(), id);
+      const a = arrange(dbLoop(), id, { lhSimple: true });
+      const lhSteps = a.steps.filter((s) => byHand(s.notes, 'L').length > 0);
+      expect(lhSteps).toHaveLength(4);
+      for (const s of lhSteps) expect(byHand(s.notes, 'L')).toHaveLength(1);
+      expect(names(byHand(a.notes, 'L'))).toEqual(['Db2', 'Gb2', 'Ab2', 'Bb2']);
+      a.steps.forEach((s, i) => expect(byHand(s.notes, 'R')).toHaveLength(byHand(full.steps[i].notes, 'R').length));
+      assertNoSameNoteOverlap(a.notes);
+    }
+  });
+
+  it("'octave' cells play the root; other selectors are unchanged", () => {
+    const arp = byHand(arrange(dbLoop(), 'arpeggio', { lhSimple: true }).notes, 'L').filter((n) => n.startBeat < 4);
+    expect(names(arp)).toEqual(['Db2', 'Ab2', 'Db2']);
+    const walk = arrange(chartFromSymbols(['C7'], { key: 'C' }), 'boogie-walk', { lhSimple: true });
+    expect(byHand(walk.notes, 'L').map((n) => n.midi)).toEqual([36, 40, 43, 45, 46, 45, 43, 40]);
+  });
+
+  it('gives a different arrangement id', () => {
+    expect(arrange(dbLoop(), 'whole', { lhSimple: true }).id).not.toBe(arrange(dbLoop(), 'whole').id);
+    expect(arrange(dbLoop(), 'whole', { lhSimple: true }).id).not.toBe(arrange(dbLoop(), 'whole', { simplify: true }).id);
   });
 });

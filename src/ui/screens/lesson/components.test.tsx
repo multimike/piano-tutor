@@ -1,0 +1,106 @@
+// @vitest-environment jsdom
+import { act, fireEvent, screen } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createTestServices, renderWithApp, settle } from '../../testUtils';
+import { HearButton } from './HearButton';
+import { KeyboardDiagram } from './KeyboardDiagram';
+import { optionOrder } from './StepQuiz';
+import { dayText, onDayText } from './stepViews';
+import { fakeLights } from './testCourse';
+import { useSteadyLights } from './useSteadyLights';
+
+afterEach(() => { vi.restoreAllMocks(); });
+
+function Lit({ keys }: { keys: number[] }) {
+  useSteadyLights(keys);
+  return null;
+}
+
+describe('lesson components', () => {
+  it('KeyboardDiagram marks keys on the static colour layer only and never touches the lit keys', async () => {
+    const diagram = { from: 'C4', to: 'C5', keys: [{ note: 'C4', label: '1' }, { note: 'E4', label: '3' }] };
+    const r = renderWithApp(<KeyboardDiagram diagram={diagram} held={[]} />);
+    await settle();
+    const lights = fakeLights();
+    r.services.lights = lights.driver;
+    r.rerender(<KeyboardDiagram diagram={{ ...diagram }} held={[60]} />);
+    const marked = [...r.container.querySelectorAll('.pk-colour')].map(el => Number((el as HTMLElement).dataset.midi));
+    expect(marked.sort()).toEqual([60, 64]);
+    expect(r.container.querySelectorAll('.pk-now, .pk-next, .pk-flash').length).toBe(0);
+    expect(lights.renders).toHaveLength(0);
+  });
+
+  it('useSteadyLights renders now-only frames and clears when empty and on unmount', async () => {
+    const services = createTestServices();
+    const r = renderWithApp(<Lit keys={[]} />, { services });
+    await settle();
+    const lights = fakeLights();
+    services.lights = lights.driver;
+    r.rerender(<Lit keys={[60, 64]} />);
+    expect(lights.renders).toHaveLength(1);
+    expect(lights.renders[0]).toEqual({ now: [60, 64], next: [], colour: [], safe: [], flash: [] });
+    r.rerender(<Lit keys={[60, 64]} />);
+    expect(lights.renders).toHaveLength(1);
+    r.rerender(<Lit keys={[]} />);
+    const clears = lights.clears();
+    expect(clears).toBeGreaterThan(0);
+    r.unmount();
+    expect(lights.clears()).toBeGreaterThan(clears);
+    expect(lights.celebrates()).toBe(0);
+  });
+
+  it('KeyboardDiagram in a quiz never speaks the answer: hidden letters → hidden key names', async () => {
+    const diagram = { from: 'C4', to: 'C5', keys: [{ note: 'E4', label: '?' }], labels: 'none' as const };
+    const r = renderWithApp(<KeyboardDiagram diagram={diagram} held={[]} quiz />);
+    await settle();
+    const key = (m: number) => r.container.querySelector(`.pk-key[data-midi="${m}"]`)!.getAttribute('aria-label');
+    expect(key(64)).toBe('White key, marked');
+    expect(key(61)).toBe('Black key');
+    expect(r.container.textContent).not.toMatch(/E4/);
+    // Outside a quiz (a read step) the names help: "E4, marked" — never the jargon "colour note".
+    r.rerender(<KeyboardDiagram diagram={diagram} held={[]} />);
+    expect(key(64)).toBe('E4, marked');
+  });
+
+  it('HearButton plays once at a time (aria-busy) and stops phrases on unmount; never autoplays', async () => {
+    const services = createTestServices();
+    let finish: () => void = () => undefined;
+    const playNotes = vi.spyOn(services.audio, 'playNotes').mockImplementation(() => new Promise<void>(r => { finish = r; }));
+    const stop = vi.spyOn(services.audio, 'stopPhrases');
+    const r = renderWithApp(<HearButton sound={{ kind: 'notes', notes: ['C4', 'G4'] }} />, { services });
+    await settle();
+    expect(playNotes).not.toHaveBeenCalled();
+    const hear = screen.getByRole('button', { name: /Hear it/ }) as HTMLButtonElement;
+    hear.focus();
+    fireEvent.click(hear);
+    expect(playNotes).toHaveBeenCalledTimes(1);
+    const btn = screen.getByRole('button', { name: /Playing/ }) as HTMLButtonElement;
+    // aria-disabled (not disabled), so keyboard focus stays on the button while it plays.
+    expect(btn.getAttribute('aria-disabled')).toBe('true');
+    expect(btn.disabled).toBe(false);
+    expect(document.activeElement).toBe(btn);
+    expect(btn.getAttribute('aria-busy')).toBe('true');
+    fireEvent.click(btn);
+    expect(playNotes).toHaveBeenCalledTimes(1);
+    await act(async () => { finish(); });
+    expect(screen.getByRole('button', { name: /Hear it/ }).getAttribute('aria-disabled')).toBeNull();
+    r.unmount();
+    expect(stop).toHaveBeenCalled();
+  });
+
+  it('option order is seeded and a permutation', () => {
+    expect(optionOrder(4, false, 7)).toEqual([0, 1, 2, 3]);
+    const a = optionOrder(5, true, 1234);
+    expect(optionOrder(5, true, 1234)).toEqual(a);
+    expect([...a].sort()).toEqual([0, 1, 2, 3, 4]);
+  });
+
+  it('day text: today, tomorrow, weekday, then weekday and date', () => {
+    expect(dayText('2026-11-15', '2026-11-15')).toBe('today');
+    expect(dayText('2026-11-16', '2026-11-15')).toBe('tomorrow');
+    expect(dayText('2026-11-19', '2026-11-15')).toBe('Thursday');
+    expect(dayText('2026-12-03', '2026-11-15')).toBe('Thursday 3 December');
+    expect(onDayText('2026-11-16', '2026-11-15')).toBe('tomorrow');
+    expect(onDayText('2026-11-19', '2026-11-15')).toBe('on Thursday');
+  });
+});

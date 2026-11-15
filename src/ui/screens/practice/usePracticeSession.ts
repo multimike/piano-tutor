@@ -10,7 +10,7 @@ import { describePlayed } from '../../../core/colour';
 import { playerNotes } from '../../../core/patterns';
 import { chartSymbols, chordPitchClasses } from '../../../core/theory';
 import type {
-  Arrangement, GuideFrame, GuideLevel, HandsMode, Midi, NoteEvent, PracticeMode, Profile, SessionSummary, SongProgress, Struggle,
+  Arrangement, GuideFrame, GuideLevel, HandsMode, Midi, NoteEvent, NoteInput, PracticeMode, Profile, SessionSummary, SongProgress, Struggle,
 } from '../../../core/types';
 import { keysToPressOnly } from '../../../lights/drivers';
 import { computeGuide } from '../../../lights/guide';
@@ -20,7 +20,7 @@ import { hasPlayerNotes, PracticeEngine, playerChordChanges, type EngineEvent } 
 import { newId } from '../../../profile/store';
 import { useApp } from '../../AppContext';
 import { useAnimationFrame, useNoteInput } from '../../hooks';
-import { changeTrend, EMPTY, frameKey, guideView, LoopTracker, soundingChordAt, type GuideView } from './helpers';
+import { changeTrend, EMPTY, foldComputerKey, frameKey, guideView, LoopTracker, soundingChordAt, type GuideView } from './helpers';
 
 export interface SessionConfig {
   arrangement: Arrangement;
@@ -38,6 +38,12 @@ export interface SessionConfig {
    * Audio only — never part of the arrangement, the steps, the scoring or the lights.
    */
   tracks?: BackingOptions['tracks'];
+  /**
+   * Judge computer-keyboard notes (source 'keyboard') by letter, whatever octave Z/X left them in:
+   * each one counts as the nearest same-letter note the player needs now (see foldComputerKey).
+   * Course practice steps set it, so a beginner without a piano is never stuck in the wrong octave.
+   */
+  foldComputerKeys?: boolean;
 }
 
 export interface SessionResult {
@@ -128,9 +134,36 @@ interface Runtime {
   countIn: number | null;
   stopping: boolean;
   viewSig: string;
+  /** foldComputerKeys: computer key pressed → the note it counts as (so its note-off matches). */
+  folded: Map<Midi, Midi>;
+  /** foldComputerKeys: the middle of the player's notes. */
+  foldCenter: number;
 }
 
 interface ListenRun { token: number; notes: Arrangement['notes']; t0: number; msPerBeat: number; startBeat: number; frame: GuideFrame; frameKey: string }
+
+/** The middle of the notes the player plays (for folding computer keys into their register). */
+function playerCenter(arr: Arrangement, hands: HandsMode): number {
+  const notes = arr.steps.flatMap(st => playerNotes(st, hands).map(n => n.midi));
+  if (notes.length === 0) return 60;
+  return (Math.min(...notes) + Math.max(...notes)) / 2;
+}
+
+/** A computer-key note as it counts in this session (note-offs follow their note-on). */
+function foldInput(rt: Runtime, e: NoteInput): NoteInput {
+  if (e.type === 'on' && e.velocity > 0) {
+    const st = rt.engine.getState();
+    const step = rt.cfg.arrangement.steps[st.stepIndex];
+    const wanted = [...st.expected, ...(step ? playerNotes(step, rt.cfg.hands).map(n => n.midi) : [])];
+    const midi = foldComputerKey(e.midi, wanted, rt.foldCenter);
+    rt.folded.set(e.midi, midi);
+    return midi === e.midi ? e : { ...e, midi };
+  }
+  const midi = rt.folded.get(e.midi);
+  if (midi === undefined) return e;
+  rt.folded.delete(e.midi);
+  return midi === e.midi ? e : { ...e, midi };
+}
 
 function perf(): number {
   return typeof performance !== 'undefined' ? performance.now() : Date.now();
@@ -420,9 +453,10 @@ export function usePracticeSession(songId: string): PracticeSession {
 
   // ── Note input ──────────────────────────────────────────────────────────
 
-  useNoteInput(e => {
+  useNoteInput(raw => {
     const rt = rtRef.current;
     if (!rt || rt.stopping) return;
+    const e = rt.cfg.foldComputerKeys && raw.source === 'keyboard' ? foldInput(rt, raw) : raw;
     rt.recorder.record(e);
     // Any note wakes a resting wait-mode band (on the chord it was playing).
     if (e.type === 'on' && e.velocity > 0 && rt.cfg.mode === 'wait' && rt.pad.chordIndex !== null) {
@@ -492,6 +526,7 @@ export function usePracticeSession(songId: string): PracticeSession {
       pad: { chordIndex: null, timer: null, lastActivity: now },
       struggle: 'fine',
       frame: EMPTY, frameKey: '', countIn: null, stopping: false, viewSig: '',
+      folded: new Map(), foldCenter: playerCenter(cfg.arrangement, cfg.hands),
     };
     rtRef.current = rt;
     if (cfg.mode === 'wait') {

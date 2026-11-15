@@ -6,6 +6,7 @@ import type {
   Arrangement, BackingTrack, ChordChart, GuideFrame, HandsMode, Midi, PracticeMode, Song, SongProgress, SongStage,
 } from '../../../core/types';
 import type { RefLevel as ReferenceLevel } from '../../../midi/midiFile';
+import { isCourseSongId, isExerciseSongId } from '../../../core/songIds';
 import { median, STAGE_INFO } from '../../../practice/coach';
 import { playerChordChanges } from '../../../practice/engine';
 
@@ -93,6 +94,48 @@ export function keyboardRange(arr: Arrangement, lowest: Midi): { lo: Midi; hi: M
   return { lo: Math.max(0, lo), hi: Math.min(127, hi) };
 }
 
+/**
+ * Keys to draw for a lesson practice step: only the notes the learner plays (`hands`), from the C at
+ * or below the lowest to the next C above the highest (two octaves at least, growing upwards). At
+ * phone width (`narrow`) it ends on the B above the highest note and has no two-octave minimum, so
+ * the keys stay wide enough to tap. Falls back to keyboardRange when that hand has no notes.
+ */
+export function practiceRange(arr: Arrangement, hands: HandsMode, lowest: Midi, narrow: boolean): { lo: Midi; hi: Midi } {
+  const hand = hands === 'left' ? 'L' : hands === 'right' ? 'R' : null;
+  const notes = arr.notes.filter(n => hand === null || n.hand === hand).map(n => n.midi);
+  if (notes.length === 0) return keyboardRange(arr, lowest);
+  const min = Math.min(...notes);
+  const max = Math.max(...notes);
+  const lo = min - (((min % 12) + 12) % 12);
+  let hi: Midi;
+  if (narrow) {
+    hi = max + (11 - (((max % 12) + 12) % 12));
+    if (hi - lo < 11) hi = lo + 11;
+  } else {
+    hi = Math.ceil((max + 1) / 12) * 12;
+    while (hi - lo < 24) hi += 12;
+  }
+  return { lo: Math.max(0, lo), hi: Math.min(127, hi) };
+}
+
+/**
+ * Where a computer-keyboard note counts in a lesson practice step: the computer keys cover about an
+ * octave and a half, and the learner may have moved them with Z/X, so a note is judged by its letter
+ * (pitch class). It moves to the nearest note of the same letter among `wanted` (what the player needs
+ * now), else into the octave around `center` (the middle of the player's notes).
+ */
+export function foldComputerKey(midi: Midi, wanted: readonly Midi[], center: number): Midi {
+  const pcOf = (m: number) => ((m % 12) + 12) % 12;
+  let best: Midi | null = null;
+  for (const w of wanted) {
+    if (pcOf(w) !== pcOf(midi)) continue;
+    if (best === null || Math.abs(w - midi) < Math.abs(best - midi)) best = w;
+  }
+  if (best !== null) return best;
+  const folded = midi + 12 * Math.round((center - midi) / 12);
+  return Math.max(0, Math.min(127, folded));
+}
+
 export const EMPTY: GuideFrame = { now: [], next: [], colour: [], safe: [], flash: [] };
 
 export function frameKey(f: GuideFrame): string {
@@ -122,6 +165,16 @@ export function gapText(ms: number, mode: PracticeMode): string {
 /** Learning-path exercises are `path-<stepId>` songs: they live on the path, not among active songs. */
 export function isPathSong(songId: string): boolean {
   return songId.startsWith('path-');
+}
+
+/** Course lesson steps are `course-<lessonId>--<stepId>` songs: they live in their lesson, not among active songs. */
+export function isCourseSong(songId: string): boolean {
+  return isCourseSongId(songId);
+}
+
+/** Path or course exercise songs: never an active song, never offered for the repertoire. */
+export function isExerciseSong(songId: string): boolean {
+  return isExerciseSongId(songId);
 }
 
 /**

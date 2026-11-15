@@ -21,6 +21,8 @@ npm run build     # production build in dist/
 
 ## What's inside
 
+- **Courses**: short, plain-English lessons — First Steps (no music reading needed), Rhythm & Accompaniment Patterns, Music Theory Basics, Play by Ear, Colour Your Chords, Boogie-Woogie and a seasonal Christmas Carols course.
+  Each lesson mixes reading, playing (the lit keys show only what to press now), quick quizzes and a practice panel with the band. A short daily **Recap** brings back what you learned, a unit **Check** or a lesson **Quick check** lets you skip what you already know, and Home shows one **Today's tip**. Everything works with the on-screen keys or the computer keyboard.
 - **Learning path** of common progressions (I–V–vi–IV first, all white keys). Each step changes one thing at a time.
 - **Practice** in *wait mode* (the app waits for you while a soft band holds the chord) or *play along* (backing band with count-in).
   It measures how quickly you find each chord change ("G→Am 140 ms"), adjusts the tempo for you, and fades out the guide lights as you improve.
@@ -34,6 +36,9 @@ npm run build     # production build in dist/
 - **Profiles** are saved on this computer, in this browser (localStorage + IndexedDB). Export a profile to a JSON file as a backup.
 
 No copyrighted melodies, lyrics or signature parts are included. Built-in songs are chord charts only.
+The Christmas carols (Library → Songs → Christmas) are public-domain tunes, written as chord charts only, with no melody or words; each was checked bar by bar against a public-domain score.
+
+Adding a course: see [docs/COURSES.md](docs/COURSES.md).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design principles and module map, and
 [docs/INTEGRATION_NOTES.md](docs/INTEGRATION_NOTES.md) for module gotchas.

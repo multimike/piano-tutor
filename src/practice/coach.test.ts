@@ -82,6 +82,9 @@ function profile(p: Partial<Profile> = {}): Profile {
     sessions: [],
     importedSongs: [],
     memoryBest: {},
+    lessons: {},
+    courses: {},
+    recap: {},
     ...p,
   };
 }

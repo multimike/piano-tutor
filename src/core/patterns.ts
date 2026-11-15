@@ -8,14 +8,21 @@
  *   { hand, beat, beats, sel, velocity } generated for a given number of beats per bar.
  *   `beat`/`beats` are on a STRAIGHT grid; offbeat 8ths (x.5) are moved to x + swing when arranging
  *   (0.5 → straight, 0.66 → swung). Ends are mapped the same way, so swung 8ths last 0.66 / 0.34.
- * - RH `sel`: 'all' | 'top' | 'bottom' | 'middle' | index (clamped) | 'passing' | 'push'.
+ * - RH `sel`: 'all' | 'top' | 'bottom' | 'middle' | index (clamped) | 'passing' | 'push' | { deg }.
  *   'push' (ballad-push, "and" of 4) is an anticipation: when it ends exactly at a chord change it
  *   plays the NEXT chord's voicing an eighth early and is tied over the bar line (the next chord's
  *   RH strike on its first beat is left out and the push note lasts through it). Its step counts as
  *   the next chord (chordIndex / isChordChange). Elsewhere it re-strikes the current chord. The loop
  *   seam pushes into the first chord, but beat 1 of the chart keeps its strike (the song has to start).
  *   LH `sel`: 'bass' (root + octave; root only when simplified) | 'root' | 'fifth' | 'octave' |
- *   'approach'.
+ *   'approach' | { deg }.
+ * - `{ deg }` (the boogie styles) names one scale degree of the chord: R b3 3 5 b5 6 b7 8, where '3'
+ *   is the chord's own third (minor for the minor family) and '5' its own fifth (b5 for dim, #5 for
+ *   aug). In the LH it is that many semitones above the event's bass note (so C7 walks C E G A B♭ A G
+ *   E, and a dyad is two cells). In the RH the whole riff is built on ONE base per event (the chord
+ *   root nearest D4, from G3 up, with base + 12 inside the RH range), never shifted note by note, so
+ *   the riff keeps its shape on every chord. RH `{deg}` notes skip the voicing and leave the floors.
+ * - `lhSimple` (ArrangeOptions): 'bass' and 'octave' cells play the single root (one LH note).
  * - The pattern is laid on the chart's bar grid (bars at multiples of beatsPerBar from beat 0). Each
  *   chord event takes the cells that START inside it (cells are truncated to the event end), so
  *   events longer than a bar repeat the bar pattern and shorter ones take part of it. When an event
@@ -39,6 +46,7 @@ import type {
   Arrangement,
   Chord,
   ChordChart,
+  ChordQuality,
   ChordEvent,
   DrumPattern,
   Hand,
@@ -53,8 +61,10 @@ import { DEFAULT_BASS_LOWEST, DEFAULT_RH_RANGE, bassNotes, voiceChord, voiceSequ
 
 // ─── Cells ──────────────────────────────────────────────────────────────────
 
-type RhSel = 'all' | 'top' | 'bottom' | 'middle' | 'passing' | 'push' | number;
-type LhSel = 'bass' | 'root' | 'fifth' | 'octave' | 'approach';
+/** A chord degree: semitones above the root (see degSemis). */
+type Deg = 'R' | 'b3' | '3' | '5' | 'b5' | '6' | 'b7' | '8';
+type RhSel = 'all' | 'top' | 'bottom' | 'middle' | 'passing' | 'push' | number | { deg: Deg };
+type LhSel = 'bass' | 'root' | 'fifth' | 'octave' | 'approach' | { deg: Deg };
 
 type Cell =
   | { hand: 'R'; beat: number; beats: number; sel: RhSel; velocity: number }
@@ -94,6 +104,21 @@ function rootFifth(bpb: number, rootSel: LhSel, vRoot: number, vFifth: number, l
 }
 
 const STRAIGHT_8THS = [0, 0.5, 1, 1.5, 2, 2.5, 3, 3.5];
+
+/**
+ * The boogie shuffle left hand: an 8th-note dyad on every half beat, root plus the 5th on the first
+ * beat of each pair and the 6th on the second (C+G C+G C+A C+A C+G C+G C+A C+A), on-beats accented.
+ */
+function boogieShuffleLh(bpb: number): Cell[] {
+  return range(bpb, 0.5).flatMap((b) => {
+    const v = b % 1 === 0 ? 84 : 66;
+    const top: Deg = Math.floor(b + 1e-9) % 2 === 0 ? '5' : '6';
+    return [L(b, 0.5, { deg: 'R' }, v), L(b, 0.5, { deg: top }, v)];
+  });
+}
+
+/** Drums shared by the boogie styles (written straight; the backing track swings the x.5 hats). */
+const BOOGIE_DRUMS: DrumPattern = { kick: [0, 2], snare: [1, 3], hat: STRAIGHT_8THS };
 
 const DEFS: StyleDef[] = [
   {
@@ -200,6 +225,26 @@ const DEFS: StyleDef[] = [
         ...rootFifth(bpb, 'bass', 82, 72),
         ...range(bpb - 1).map((b) => R(b, 1, 'all', b === 0 ? 80 : 68)),
         R(bpb - 0.5, 0.5, 'push', 90),
+      ]),
+  },
+  {
+    info: {
+      id: 'shuffle',
+      name: 'Shuffle 8ths',
+      description: 'Swung 8th-note chords in the right hand (long-short, long-short) over left-hand octaves on 1 and 3.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.66,
+      newSkill: 'Swing your 8ths long-short: hump-ty dump-ty',
+      bpmRange: [70, 140],
+      drums: { kick: [0, 2], snare: [1, 3], hat: STRAIGHT_8THS },
+      singerFriendly: true,
+    },
+    cells: (bpb) =>
+      fit(bpb, [
+        L(0, 2, 'bass', 82),
+        L(2, 2, 'bass', 76),
+        ...range(bpb, 0.5).map((x) => R(x, 0.5, 'all', x % 1 === 0 ? 70 : 58)),
       ]),
   },
   {
@@ -319,6 +364,72 @@ const DEFS: StyleDef[] = [
   },
   {
     info: {
+      id: 'boogie-shuffle',
+      name: 'Boogie shuffle',
+      description: 'Swung left-hand boogie: the root with the 5th, then the 6th, in rocking 8ths; right-hand chords on 2 and 4.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.66,
+      newSkill: 'Rock the left hand between the 5th and 6th in a swung shuffle',
+      bpmRange: [80, 150],
+      drums: BOOGIE_DRUMS,
+      singerFriendly: true,
+    },
+    cells: (bpb) =>
+      fit(bpb, [
+        ...boogieShuffleLh(bpb),
+        ...range(bpb).filter((b) => b % 2 === 1).map((b) => R(b, 0.5, 'all', 72)),
+      ]),
+  },
+  {
+    info: {
+      id: 'boogie-walk',
+      name: 'Walking boogie bass',
+      description: 'A swung left-hand walk up and down the chord, 1 3 5 6 flat-7 6 5 3, with right-hand chords on 2 and 4.',
+      difficulty: 4,
+      beatsPerBar: 4,
+      swing: 0.66,
+      newSkill: 'Walk the boogie bass 1 3 5 6 ♭7 6 5 3',
+      bpmRange: [80, 150],
+      drums: BOOGIE_DRUMS,
+      singerFriendly: true,
+    },
+    cells: (bpb) => {
+      const degs: Deg[] = ['R', '3', '5', '6', 'b7', '6', '5', '3'];
+      const vel = [86, 66, 78, 66, 80, 66, 78, 66];
+      return fit(bpb, [
+        ...range(bpb, 0.5).map((b, i) => L(b, 0.5, { deg: degs[i % 8] }, vel[i % 8])),
+        ...range(bpb).filter((b) => b % 2 === 1).map((b) => R(b, 0.5, 'all', 70)),
+      ]);
+    },
+  },
+  {
+    info: {
+      id: 'boogie-riff',
+      name: 'Boogie riff',
+      description: 'The boogie shuffle left hand with a right-hand blues riff: slide from the flat 3rd to the 3rd, up to the 5th, then the octave, flat 7th and 5th.',
+      difficulty: 5,
+      beatsPerBar: 4,
+      swing: 0.66,
+      newSkill: 'Add a right-hand blues riff over the shuffle',
+      bpmRange: [80, 140],
+      drums: BOOGIE_DRUMS,
+      singerFriendly: false,
+    },
+    // Over C7: E♭ E G | C B♭ G (one shape, moved to each chord's root).
+    cells: (bpb) =>
+      fit(bpb, [
+        ...boogieShuffleLh(bpb),
+        R(0, 0.5, { deg: 'b3' }, 70),
+        R(0.5, 0.5, { deg: '3' }, 82),
+        R(1, 1, { deg: '5' }, 80),
+        R(2, 0.5, { deg: '8' }, 84),
+        R(2.5, 0.5, { deg: 'b7' }, 72),
+        R(3, 1, { deg: '5' }, 78),
+      ]),
+  },
+  {
+    info: {
       id: 'gospel',
       name: 'Gospel passing chords',
       description: 'Octave bass and syncopated right-hand chords, with a passing diminished chord on beat 4 leading into the next chord.',
@@ -364,14 +475,18 @@ const DEF_BY_ID = new Map<string, StyleDef>(DEFS.map((d) => [d.info.id, d]));
  *  'swing'        Swung 8ths, LH root-fifth on 1/3, RH comping on 2 and "and of 3" (4)
  *  'bossa'        Syncopated RH stabs (1, and-of-2, and-of-3...), LH root-fifth alternating (4)
  *  'gospel'       Octave bass, RH chords with passing approach chord on beat 4 (5)
+ *  'shuffle'        Swung 8th RH chords (long-short), LH octaves on 1 and 3 (3)
+ *  'boogie-shuffle' Swung LH dyads R+5 R+5 R+6 R+6 in 8ths, RH chords on 2 and 4 (3)
+ *  'boogie-walk'    Swung LH walk 1 3 5 6 b7 6 5 3 in 8ths, RH chords on 2 and 4 (4)
+ *  'boogie-riff'    Boogie-shuffle LH + RH riff b3 3 5 | 8 b7 5 on each chord's root (5)
  * Each style also defines a DrumPattern for the backing track.
  */
 export const STYLES: StyleInfo[] = DEFS.map((d) => d.info);
 
 /** Recommended learning order of style ids (easy → hard). */
 export const STYLE_LADDER: string[] = [
-  'whole', 'half', 'pulse', 'broken', 'waltz', 'ballad-push', 'pop8',
-  'arpeggio', 'reggae', 'alberti', 'swing', 'bossa', 'gospel',
+  'whole', 'half', 'pulse', 'broken', 'waltz', 'ballad-push', 'pop8', 'shuffle',
+  'arpeggio', 'reggae', 'alberti', 'boogie-shuffle', 'swing', 'bossa', 'boogie-walk', 'boogie-riff', 'gospel',
 ];
 
 export function hasStyle(id: string): boolean {
@@ -405,6 +520,8 @@ export interface ArrangeOptions {
   simplify?: boolean;
   /** Override the style's swing ratio (0.5 straight … ~0.66 swung). */
   swing?: number;
+  /** One LH note instead of octaves: 'bass' and 'octave' cells play the single root. RH unchanged. */
+  lhSimple?: boolean;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -518,8 +635,60 @@ function simplifyRh(v: Midi[], chord: Chord): Midi[] {
   return out.length === 2 ? out : v.slice(-2);
 }
 
+/** Qualities whose '3' is the minor third. */
+const MINOR_FAMILY = new Set<ChordQuality>(['min', 'm7', 'm6', 'madd9', 'm9', 'dim', 'dim7', 'm7b5']);
+
+/** Semitones above the root for a degree of this chord ('3' and '5' follow the chord's own quality). */
+function degSemis(deg: Deg, chord: Chord): number {
+  switch (deg) {
+    case 'R':
+      return 0;
+    case 'b3':
+      return 3;
+    case '3':
+      return MINOR_FAMILY.has(chord.quality) ? 3 : 4;
+    case '5':
+      return CHORD_INTERVALS[chord.quality][2];
+    case 'b5':
+      return 6;
+    case '6':
+      return 9;
+    case 'b7':
+      return 10;
+    case '8':
+      return 12;
+  }
+}
+
+/** Where RH riffs sit: the chord root nearest D4, at least G3, with its octave inside the RH range. */
+const RIFF_CENTRE: Midi = 62;
+const RIFF_LOWEST: Midi = 55;
+
+/**
+ * The one base note an RH `{deg}` riff is built on for a chord: the MIDI note of the chord root
+ * nearest RIFF_CENTRE with base ≥ RIFF_LOWEST and base + 12 ≤ the RH top (C4, F4, G4, A3, B♭3 …).
+ * When the range is too narrow for that, the root nearest the centre that still fits base + 12.
+ */
+function riffBase(chord: Chord, rhRange: [Midi, Midi]): Midi {
+  const candidates: Midi[] = [];
+  for (let m = chord.root % 12; m <= 127; m += 12) candidates.push(m);
+  const byCentre = (xs: Midi[]): Midi | undefined =>
+    [...xs].sort((a, b) => Math.abs(a - RIFF_CENTRE) - Math.abs(b - RIFF_CENTRE) || a - b)[0];
+  return (
+    byCentre(candidates.filter((m) => m >= RIFF_LOWEST && m + 12 <= rhRange[1])) ??
+    byCentre(candidates.filter((m) => m + 12 <= rhRange[1])) ??
+    byCentre(candidates)!
+  );
+}
+
+/** A stable key for a selector (object selectors by their degree). */
+const selKey = (sel: LhSel): string => (typeof sel === 'object' ? `deg:${sel.deg}` : sel);
+
 interface EventVoices {
+  chord: Chord;
   rh: Midi[];
+  /** Base note of RH `{deg}` riffs (see riffBase). */
+  riffBase: Midi;
   root: Midi;
   fifth: Midi;
   bass: Midi[];
@@ -527,7 +696,7 @@ interface EventVoices {
   approach?: { note: Midi; rh: Midi[] };
 }
 
-function pickRh(v: Midi[], sel: Exclude<RhSel, 'passing' | 'push'>): Midi[] {
+function pickRh(v: Midi[], sel: Exclude<RhSel, 'passing' | 'push' | { deg: Deg }>): Midi[] {
   if (v.length === 0) return [];
   switch (sel) {
     case 'all':
@@ -543,16 +712,18 @@ function pickRh(v: Midi[], sel: Exclude<RhSel, 'passing' | 'push'>): Midi[] {
   }
 }
 
-function lhFor(ev: EventVoices, sel: Exclude<LhSel, 'approach'>): Midi[] {
+/** LH notes of a selector; `lhSimple` turns 'bass' and 'octave' into the single root. */
+function lhFor(ev: EventVoices, sel: Exclude<LhSel, 'approach'>, lhSimple: boolean): Midi[] {
+  if (typeof sel === 'object') return [ev.root + degSemis(sel.deg, ev.chord)];
   switch (sel) {
     case 'bass':
-      return ev.bass;
+      return lhSimple ? [ev.root] : ev.bass;
     case 'root':
       return [ev.root];
     case 'fifth':
       return [ev.fifth];
     case 'octave':
-      return [ev.root + 12];
+      return lhSimple ? [ev.root] : [ev.root + 12];
   }
 }
 
@@ -595,6 +766,16 @@ function cleanNotes(notes: NoteEvent[]): NoteEvent[] {
 // ─── Arrange ────────────────────────────────────────────────────────────────
 
 /**
+ * `simplify` promises single LH notes. A boogie dyad is two LH `{deg}` cells starting together; keep
+ * only the root of the pair (the other LH cells already reduce to one note).
+ */
+function singleLhCells(cells: Cell[]): Cell[] {
+  const rootAt = (beat: number): boolean =>
+    cells.some((c) => c.hand === 'L' && typeof c.sel === 'object' && c.sel.deg === 'R' && Math.abs(c.beat - beat) < EPS);
+  return cells.filter((c) => !(c.hand === 'L' && typeof c.sel === 'object' && c.sel.deg !== 'R' && rootAt(c.beat)));
+}
+
+/**
  * Generate an arrangement: voice-led voicings (core/voicing) placed with the style's rhythm.
  * Always returns BOTH hands; the practice engine decides which hand the player plays.
  * Notes must not overlap identical MIDI numbers in the same hand (re-strikes end before the next start).
@@ -612,12 +793,15 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
   const bpb = work.beatsPerBar > 0 ? work.beatsPerBar : 4;
   const swing = opts.swing ?? style.swing;
   const simplify = opts.simplify ?? false;
+  const lhSimple = opts.lhSimple ?? false;
   const rhRange = opts.rhRange ?? DEFAULT_RH_RANGE;
   const lowest = opts.lhLowest ?? DEFAULT_BASS_LOWEST;
-  const cells = def.cells(bpb);
+  const cells = simplify ? singleLhCells(def.cells(bpb)) : def.cells(bpb);
 
   const events = work.events;
-  const usesLh = new Set<LhSel>(cells.flatMap((c) => (c.hand === 'L' ? [c.sel] : [])));
+  /** The LH selectors in use, keyed by selKey (object selectors would not dedupe in a Set). */
+  const usesLh = new Map<string, LhSel>();
+  for (const c of cells) if (c.hand === 'L') usesLh.set(selKey(c.sel), c.sel);
   const usesPassing = cells.some((c) => c.hand === 'R' && c.sel === 'passing');
 
   // One pass of the loop is voiced; every repeat reuses it (same shapes each time round).
@@ -639,7 +823,9 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
   }
   const roots = cyc(cycleRoots);
   const voices: EventVoices[] = events.map((ev, i) => ({
+    chord: ev.chord,
     rh: [],
+    riffBase: riffBase(ev.chord, rhRange),
     root: roots[i],
     fifth: fifthAbove(ev.chord, roots[i]),
     bass: simplify ? [roots[i]] : [roots[i], roots[i] + 12],
@@ -657,9 +843,9 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
   // Highest LH note per event → the RH stays above it.
   const lhMax = voices.map((v) => {
     const ns: Midi[] = [];
-    for (const sel of usesLh) {
-      if (sel === 'approach') ns.push(...(v.approach ? [v.approach.note] : v.bass));
-      else ns.push(...lhFor(v, sel));
+    for (const sel of usesLh.values()) {
+      if (sel === 'approach') ns.push(...(v.approach ? [v.approach.note] : lhFor(v, 'bass', lhSimple)));
+      else ns.push(...lhFor(v, sel, lhSimple));
     }
     return ns.length ? Math.max(...ns) : -Infinity;
   });
@@ -710,11 +896,13 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
         }
         midis = v.rh;
       } else if (cell.hand === 'R') {
-        midis = cell.sel === 'passing' ? (v.approach && inLastBeat ? v.approach.rh : v.rh) : cell.sel === 'push' ? v.rh : pickRh(v.rh, cell.sel);
+        const sel = cell.sel;
+        if (typeof sel === 'object') midis = [v.riffBase + degSemis(sel.deg, v.chord)];
+        else midis = sel === 'passing' ? (v.approach && inLastBeat ? v.approach.rh : v.rh) : sel === 'push' ? v.rh : pickRh(v.rh, sel);
       } else if (cell.sel === 'approach') {
-        midis = v.approach && inLastBeat ? [v.approach.note] : v.bass;
+        midis = v.approach && inLastBeat ? [v.approach.note] : lhFor(v, 'bass', lhSimple);
       } else {
-        midis = lhFor(v, cell.sel);
+        midis = lhFor(v, cell.sel, lhSimple);
       }
       const velocity = Math.max(1, Math.min(127, Math.round(cell.velocity)));
       for (const midi of midis) notes.push({ midi, startBeat: start, beats: end - start, hand: cell.hand, velocity });
@@ -745,9 +933,10 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
   });
 
   const cleaned = cleanNotes(notes);
+  // (lhSimple is appended only when set, so ids of existing option sets are unchanged.)
   const extra =
-    opts.simplify || opts.rhRange || opts.lhLowest !== undefined || opts.swing !== undefined
-      ? JSON.stringify([simplify, rhRange, lowest, swing])
+    opts.simplify || opts.rhRange || opts.lhLowest !== undefined || opts.swing !== undefined || lhSimple
+      ? JSON.stringify(lhSimple ? [simplify, rhRange, lowest, swing, 'lhSimple'] : [simplify, rhRange, lowest, swing])
       : '';
   const modeName = chart.mode === 'minor' ? 'minor' : 'major';
   return {

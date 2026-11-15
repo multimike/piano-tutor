@@ -49,6 +49,8 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
         </div>
         <div className="lib-card-badges">
           <span className={`chip ${source.cls}`}>{source.text}</span>
+          {song.tags.includes('christmas') && <span className="chip chip-teal">Christmas</span>}
+          {song.chart.beatsPerBar === 3 && <span className="chip" title="Counted in 3: 1 2 3">3/4</span>}
           {badges}
         </div>
       </header>

@@ -5,6 +5,7 @@ import { pressKey, readFixture, renderWithApp, settle } from '../testUtils';
 import { LibraryScreen } from './LibraryScreen';
 import { chordPreview, titleFromFileName } from './library/libraryUtils';
 import { BUILTIN_SONGS } from '../../core/curriculum';
+import { CHRISTMAS_SONGS } from '../../core/carols';
 
 function card(songId: string): HTMLElement {
   const el = document.querySelector<HTMLElement>(`[data-song-id="${songId}"]`);
@@ -163,6 +164,89 @@ describe('LibraryScreen', () => {
     fireEvent.click(within(c).getByRole('button', { name: /Remove from library/ }));
     const confirm = await screen.findByRole('dialog', { name: /Remove/ });
     expect(within(confirm).getByText(/record it again any time/)).toBeTruthy();
+  });
+});
+
+describe('LibraryScreen Christmas carols', () => {
+  const songCards = (root: ParentNode = document) =>
+    [...root.querySelectorAll<HTMLElement>('[data-song-id]')].map(el => el.dataset.songId!);
+  const carolIds = CHRISTMAS_SONGS.map(s => s.id);
+  const atDate = (iso: string) => {
+    vi.useFakeTimers({ toFake: ['Date'] });
+    vi.setSystemTime(new Date(`${iso}T12:00:00`));
+  };
+
+  it('shows regular songs first, then a "Christmas carols" group, by default', async () => {
+    atDate('2026-07-01');
+    renderWithApp(<LibraryScreen />);
+    await settle();
+    const filter = screen.getByRole('group', { name: 'Show songs' });
+    expect(within(filter).getByRole('button', { name: 'All songs' }).getAttribute('aria-pressed')).toBe('true');
+    const ids = songCards();
+    expect(ids).toContain('someone-you-loved-chords');
+    expect(ids).toEqual(expect.arrayContaining(carolIds));
+    // Every carol comes after every regular song.
+    const firstCarol = ids.findIndex(id => carolIds.includes(id));
+    expect(ids.slice(firstCarol).every(id => carolIds.includes(id))).toBe(true);
+    const group = screen.getByRole('heading', { level: 2, name: 'Christmas carols' }).closest('section')!;
+    expect(songCards(group).sort()).toEqual([...carolIds].sort());
+  });
+
+  it('the Christmas filter shows only carols', async () => {
+    atDate('2026-07-01');
+    renderWithApp(<LibraryScreen />);
+    await settle();
+    fireEvent.click(within(screen.getByRole('group', { name: 'Show songs' })).getByRole('button', { name: 'Christmas' }));
+    await settle();
+    expect(songCards().sort()).toEqual([...carolIds].sort());
+    expect(screen.queryByText('Got the real piano part?')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'All songs' }));
+    await settle();
+    expect(songCards()).toContain('someone-you-loved-chords');
+  });
+
+  it('marks carols with a Christmas chip, and 3/4 carols with a 3/4 chip', async () => {
+    atDate('2026-07-01');
+    renderWithApp(<LibraryScreen />);
+    await settle();
+    const silent = card('carol-silent-night');
+    expect(within(silent).getByText('Christmas')).toBeTruthy();
+    expect(within(silent).getByText('3/4')).toBeTruthy();
+    const jingle = card('carol-jingle-bells');
+    expect(within(jingle).getByText('Christmas')).toBeTruthy();
+    expect(within(jingle).queryByText('3/4')).toBeNull();
+    expect(within(card('someone-you-loved-chords')).queryByText('Christmas')).toBeNull();
+  });
+
+  it('shows the carol-season banner in season, and its button filters to carols', async () => {
+    atDate('2026-11-20');
+    renderWithApp(<LibraryScreen />);
+    await settle();
+    expect(screen.getByText(`It's carol season — ${carolIds.length} carols to accompany.`)).toBeTruthy();
+    // The default filter never depends on the date.
+    expect(screen.getByRole('button', { name: 'All songs' }).getAttribute('aria-pressed')).toBe('true');
+    const banner = screen.getByRole('button', { name: 'Show Christmas songs' });
+    banner.focus();
+    fireEvent.click(banner);
+    await settle();
+    expect(songCards().sort()).toEqual([...carolIds].sort());
+    expect(screen.getByRole('button', { name: 'Christmas' }).getAttribute('aria-pressed')).toBe('true');
+    // The banner went away with its button: focus lands on the "Christmas" choice, not <body>.
+    expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Christmas' }));
+  });
+
+  it('shows the banner across the year end and hides it out of season', async () => {
+    atDate('2027-01-06');
+    const first = renderWithApp(<LibraryScreen />);
+    await settle();
+    expect(screen.getByText(/It's carol season/)).toBeTruthy();
+    first.unmount();
+
+    atDate('2026-11-14');
+    renderWithApp(<LibraryScreen />);
+    await settle();
+    expect(screen.queryByText(/It's carol season/)).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show Christmas songs' })).toBeNull();
   });
 });
 

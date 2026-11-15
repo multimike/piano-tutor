@@ -55,8 +55,20 @@ Read the module source/JSDoc for details; these are the gotchas.
 ## Profiles
 - Profiles from the store are shared snapshots — never mutate; use store helpers/`update`.
 - add/setActiveSongs throw with a friendly message ('up to 3 active songs') — show err.message.
-- `findSong(id, profile)` resolves built-ins, imports, and `path-<stepId>` songs. `allSongs(profile)` excludes path songs.
-- Path exercises (`path-<stepId>`) never take an active-song slot: the store drops them from activeSongIds on load, and add/setActiveSongs ignore them (homeModel `activeSongIds(profile)` filters too).
+- `findSong(id, profile)` resolves built-ins (progressions, Someone You Loved, the Christmas carols `carol-*`), imports, `path-<stepId>` songs and `course-<lessonId>--<stepId>` course lesson songs (courses/songs `courseSong`; a step charted from a song resolves built-ins, then this profile's imports; anything unknown → undefined, never a throw). `allSongs(profile)` excludes path and course songs.
+- Exercise songs — `path-<stepId>` and `course-<lessonId>--<stepId>` (core/songIds: `isPathSongId`, `isCourseSongId`, `isExerciseSongId`, `courseSongId`, `parseCourseSongId`) — never take an active-song slot: the store drops them from activeSongIds on load, and add/setActiveSongs ignore them (homeModel `activeSongIds(profile)` filters too). Their sessions and songProgress are stored under that id like any song.
+- Course progress lives on Profile in three fields (content lives in src/courses; the store never imports the catalog, so ids it doesn't know are kept and the models ignore them):
+  - `lessons`: lessonId → `{done, score (best, 2 dp), attempts, via?: 'check' | 'screen'}` (flat; lesson ids are globally unique). Max 2000.
+  - `courses`: courseId → `{startedAt, lastActive, placement?, checks: {unitId → {passed, score}}, current?: {lessonId, stepId, results, screen?}}`. Max 100 courses, 50 checks, 50 results.
+  - `recap`: `${lessonId}:${cardId}` → `{box 1–5, due, lapses, reviews, lastSeen?}` (maths in courses/recap). Max 2000.
+  - All dates are local 'YYYY-MM-DD' (`useToday()` in the UI; `localDate(new Date())`). Loading is lenient (bad entries dropped, values clamped) and idempotent; import only requires the three to be objects when present. Backups need no change.
+- Course helpers on ProfileStore. Each takes `today` and throws `Error('Invalid date')` for anything but 'YYYY-MM-DD'; each makes one write, or none (no notification) when nothing changes:
+  - `startCourse(id, courseId, today)`: creates the entry or sets lastActive.
+  - `setCoursePlacement(id, courseId, lessonId | null, today)`.
+  - `saveLessonStep(id, courseId, lessonId, stepId, today, result?)`: one lesson in progress per course; results keep the best score; `result.screen` marks on-screen passing; switching lesson replaces `current`. Safe to call repeatedly (no write when unchanged) — but never call it on mount.
+  - `completeLesson(id, courseId, lessonId, score, today, cardKeys, opts?)`: attempts + 1 and best score; `{via: 'check'}` never overwrites an existing record (attempts 0); clears `current` for that lesson; schedules only cards not yet scheduled (box 1, or 2 for via 'check'; `opts.box` overrides).
+  - `passUnitCheck(id, courseId, unitId, score, today, lessons, placement)`: lessons without a record → done via 'check'; their missing cards → box 2; sets checks[unitId] and the placement (null clears); clears `current` when it is one of those lessons.
+  - `answerRecap(id, cardKey, correct, today)` (no-op for an unscheduled key), `scheduleCards(id, keys, today, box = 2)` (only missing keys; use with courses/model `missingCardKeys` for reconciliation), `resetCourse(id, courseId, lessonIds, cardKeys)`.
 - Backups: use `exportProfileBackup(profiles, recordings, id)` / `importProfileBackup` (profile/backup) everywhere — they include the recordings; `recordingsIncluded` false means they couldn't be read.
 - `profiles.persistent` false = changes aren't reaching storage. AppContext toasts once (app-wide) when it flips from true to false; the Profiles screen shows the details and offers export. Cross-tab changes arrive through the store's own 'storage' listener (subscribers are notified).
 - AppContext sweeps recordings of deleted profiles once at startup (only when `persistent && !recoveredFromCorruption`, i.e. the profile list is complete); the Profiles screen does it again when opened.

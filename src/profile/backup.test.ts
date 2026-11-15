@@ -134,3 +134,25 @@ describe('profile backups keep imported band / singer tracks and the mix', () =>
     expect(profile.songProgress[song.id].mix).toEqual({ backing: 0.5, singer: 0 });
   });
 });
+
+describe('profile backups carry course progress', () => {
+  it('round-trips lessons, courses and recap through export → delete → import', async () => {
+    const profiles = new ProfileStore(new MemoryStorage());
+    const recordings = recStore();
+    const p = profiles.create('Ana');
+    profiles.completeLesson(p.id, 'first-steps', 'fs-a', 0.8, '2026-11-14', ['fs-a:q1']);
+    profiles.answerRecap(p.id, 'fs-a:q1', false, '2026-11-15');
+    profiles.passUnitCheck(p.id, 'first-steps', 'fs-u1', 0.9, '2026-11-15', [{ lessonId: 'fs-b', cardKeys: ['fs-b:q1'] }], 'fs-c');
+    profiles.saveLessonStep(p.id, 'first-steps', 'fs-c', 'two', '2026-11-15', { stepId: 'one', score: 1 });
+    const before = profiles.get(p.id)!;
+
+    const backup = await exportProfileBackup(profiles, recordings, p.id);
+    profiles.remove(p.id);
+    const result = await importProfileBackup(profiles, recordings, backup.json);
+    expect(result.profile.lessons).toEqual(before.lessons);
+    expect(result.profile.courses).toEqual(before.courses);
+    expect(result.profile.recap).toEqual(before.recap);
+    expect(result.profile).toEqual(before);
+    expect(Object.keys(before.recap).sort()).toEqual(['fs-a:q1', 'fs-b:q1']);
+  });
+});

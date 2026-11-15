@@ -608,8 +608,20 @@ describe('export / import', () => {
     store.recordSession(p.id, summary(), ['C', 'G', 'Am', 'F']);
     store.completePathStep(p.id, 'step-1');
     store.setMemoryBest(p.id, 'song-1', 4);
+    // Course progress: a finished lesson with recap cards, a lesson in progress, a passed unit Check.
+    store.completeLesson(p.id, 'first-steps', 'fs-a', 0.9, '2026-11-09', ['fs-a:q1', 'fs-a:q2'], { via: 'screen' });
+    store.answerRecap(p.id, 'fs-a:q1', true, '2026-11-10');
+    store.passUnitCheck(p.id, 'first-steps', 'fs-u1', 1, '2026-11-10', [{ lessonId: 'fs-b', cardKeys: ['fs-b:q1'] }], 'fs-c');
+    store.saveLessonStep(p.id, 'first-steps', 'fs-c', 'two', '2026-11-10', { stepId: 'one', score: 0.7, screen: true });
     return store.addToRepertoire(p.id, 'song-1', new Date('2026-11-10T00:00:00.000Z'));
   }
+
+  it('the rich profile carries lessons, courses and recap', () => {
+    const p = richProfile(new ProfileStore(new MemoryStorage()));
+    expect(Object.keys(p.lessons).sort()).toEqual(['fs-a', 'fs-b']);
+    expect(p.courses['first-steps']).toMatchObject({ placement: 'fs-c', current: { lessonId: 'fs-c', stepId: 'two', screen: true } });
+    expect(Object.keys(p.recap).sort()).toEqual(['fs-a:q1', 'fs-a:q2', 'fs-b:q1']);
+  });
 
   it('exports pretty JSON with a format header', () => {
     const store = new ProfileStore(new MemoryStorage());
@@ -1065,5 +1077,367 @@ describe('song progress: band / singer mix', () => {
     store.update(p.id, (q) => ({ ...q, songProgress: { ...q.songProgress, 'song-1': { ...q.songProgress['song-1'], mix: { singer: 0.3 } } } }));
     const after = store.recordSession(p.id, summary(), []);
     expect(after.songProgress['song-1'].mix).toEqual({ singer: 0.3 });
+  });
+});
+
+// ─── Courses: progress, lessons and recap cards ──────────────────────────────
+
+describe('course progress: normalising old and odd saves', () => {
+  const load = (fields: Record<string, unknown>): Profile => {
+    const storage = new MemoryStorage();
+    storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, profiles: [{ id: 'p', name: 'Ana', ...fields }] }));
+    return new ProfileStore(storage).get('p') as Profile;
+  };
+
+  it('older saves get empty lessons, courses and recap', () => {
+    const p = load({});
+    expect(p.lessons).toEqual({});
+    expect(p.courses).toEqual({});
+    expect(p.recap).toEqual({});
+    expect(normalizeProfile({ id: 'x' })).toMatchObject({ lessons: {}, courses: {}, recap: {} });
+  });
+
+  it('fixes wrong types leniently', () => {
+    const p = load({
+      courses: 'first-steps',
+      lessons: {
+        'fs-a': { done: '2026-11-01', score: 3, attempts: 2.6, via: 'x' },
+        'fs-b': { done: 'yesterday', score: 1, attempts: 1 },
+        'fs-c': { done: '2026-11-02', score: -1, attempts: -4, via: 'check' },
+        'fs-d': { done: '2026-11-03', score: 0.456, via: 'screen' },
+        'fs-e': 'done',
+      },
+      recap: {
+        'fs-a:q1': { box: 9, due: '2026-11-20', lapses: -1, reviews: 2.4, lastSeen: 'never' },
+        'fs-a:q2': { box: 0, due: 'soon' },
+        'no-colon': { box: 2, due: '2026-11-20' },
+        'fs-a:q3': { due: '2026-11-21', lastSeen: '2026-11-10' },
+      },
+    });
+    expect(p.courses).toEqual({});
+    expect(p.lessons).toEqual({
+      'fs-a': { done: '2026-11-01', score: 1, attempts: 3 },
+      'fs-c': { done: '2026-11-02', score: 0, attempts: 0, via: 'check' },
+      'fs-d': { done: '2026-11-03', score: 0.46, attempts: 0, via: 'screen' },
+    });
+    expect(p.recap).toEqual({
+      'fs-a:q1': { box: 5, due: '2026-11-20', lapses: 0, reviews: 2 },
+      'fs-a:q3': { box: 1, due: '2026-11-21', lapses: 0, reviews: 0, lastSeen: '2026-11-10' },
+    });
+  });
+
+  it('normalises course entries: dates fall back, bad checks and in-progress lessons are dropped', () => {
+    const p = load({
+      courses: {
+        a: { startedAt: '2026-10-01', lastActive: '2026-11-01', placement: 'fs-b', checks: { u1: { passed: '2026-10-05', score: 0.9 } } },
+        b: { lastActive: '2026-11-02', placement: '', checks: 'none', current: { lessonId: 'x', stepId: '' } },
+        c: { startedAt: '2026-09-09', checks: { u1: { passed: 'no', score: 1 }, u2: { passed: '2026-09-10', score: 2 }, u3: 'yes' } },
+        d: {},
+        e: 7,
+        f: {
+          startedAt: '2026-11-01',
+          lastActive: '2026-11-03',
+          checks: {},
+          current: { lessonId: 'fs-c', stepId: 'two', results: { one: 1.5, two: 'x', three: 0.5 }, screen: 'yes' },
+        },
+        g: { startedAt: '2026-11-01', lastActive: '2026-11-03', current: { lessonId: 'fs-c', stepId: 'two', screen: true } },
+      },
+    });
+    expect(p.courses).toEqual({
+      a: { startedAt: '2026-10-01', lastActive: '2026-11-01', placement: 'fs-b', checks: { u1: { passed: '2026-10-05', score: 0.9 } } },
+      b: { startedAt: '2026-11-02', lastActive: '2026-11-02', checks: {} },
+      c: { startedAt: '2026-09-09', lastActive: '2026-09-09', checks: {} },
+      d: { startedAt: '1970-01-01', lastActive: '1970-01-01', checks: {} },
+      f: {
+        startedAt: '2026-11-01',
+        lastActive: '2026-11-03',
+        checks: {},
+        current: { lessonId: 'fs-c', stepId: 'two', results: { one: 1, three: 0.5 } },
+      },
+      g: { startedAt: '2026-11-01', lastActive: '2026-11-03', checks: {}, current: { lessonId: 'fs-c', stepId: 'two', results: {}, screen: true } },
+    });
+  });
+
+  it('caps hold, dropping the oldest first', () => {
+    const day = (i: number) => `2026-${String(1 + Math.floor(i / 28) % 12).padStart(2, '0')}-${String(1 + (i % 28)).padStart(2, '0')}`;
+    const lessons: Record<string, unknown> = {};
+    const recap: Record<string, unknown> = {};
+    const courses: Record<string, unknown> = {};
+    const checks: Record<string, unknown> = {};
+    const results: Record<string, number> = {};
+    for (let i = 0; i < 2100; i++) {
+      // Year 2025 for the first 100 (the oldest), 2026 for the rest.
+      const d = i < 100 ? `2025-01-${String(1 + (i % 28)).padStart(2, '0')}` : day(i);
+      lessons[`l-${i}`] = { done: d, score: 1, attempts: 1 };
+      recap[`l-${i}:q`] = i < 100 ? { box: 1, due: '2027-01-01', lastSeen: d } : { box: 1, due: d };
+    }
+    for (let i = 0; i < 110; i++) courses[`c-${i}`] = { startedAt: '2026-01-01', lastActive: i < 10 ? '2025-06-01' : '2026-06-01' };
+    for (let i = 0; i < 60; i++) {
+      checks[`u-${i}`] = { passed: i < 10 ? '2025-01-01' : '2026-01-01', score: 1 };
+      results[`s-${i}`] = 1;
+    }
+    courses['c-50'] = { startedAt: '2026-01-01', lastActive: '2026-07-01', checks, current: { lessonId: 'l', stepId: 's', results } };
+    const p = load({ lessons, recap, courses });
+    expect(Object.keys(p.lessons)).toHaveLength(2000);
+    expect(p.lessons['l-0']).toBeUndefined();
+    expect(p.lessons['l-99']).toBeUndefined();
+    expect(p.lessons['l-100']).toBeDefined();
+    expect(Object.keys(p.recap)).toHaveLength(2000);
+    expect(p.recap['l-0:q']).toBeUndefined(); // lastSeen counts before due
+    expect(p.recap['l-2099:q']).toBeDefined();
+    expect(Object.keys(p.courses)).toHaveLength(100);
+    expect(p.courses['c-0']).toBeUndefined();
+    expect(Object.keys(p.courses['c-50'].checks)).toHaveLength(50);
+    expect(p.courses['c-50'].checks['u-0']).toBeUndefined();
+    expect(Object.keys(p.courses['c-50'].current?.results ?? {})).toHaveLength(50);
+  });
+
+  it('keeps ids unknown to the course catalog and is idempotent', () => {
+    const raw = {
+      id: 'p',
+      name: 'Ana',
+      lessons: { 'gone-lesson': { done: '2026-01-01', score: 0.5, attempts: 1 }, 'fs-x': { done: '2026-02-02', score: 0.333, attempts: 2, via: 'screen' } },
+      courses: { 'old-course': { startedAt: '2026-01-01', lastActive: '2026-01-02', placement: 'gone', checks: { u: { passed: '2026-01-02', score: 1 } }, current: { lessonId: 'gone-lesson', stepId: 's', results: { s: 0.7 }, screen: true } } },
+      recap: { 'gone-lesson:q9': { box: 3, due: '2026-03-01', lapses: 1, reviews: 4, lastSeen: '2026-02-01' } },
+    };
+    const once = normalizeProfile(raw) as Profile;
+    expect(once.lessons['gone-lesson']).toBeDefined();
+    expect(once.courses['old-course'].placement).toBe('gone');
+    expect(once.recap['gone-lesson:q9']).toEqual({ box: 3, due: '2026-03-01', lapses: 1, reviews: 4, lastSeen: '2026-02-01' });
+    const twice = normalizeProfile(JSON.parse(JSON.stringify(once)));
+    expect(twice).toEqual(once);
+  });
+
+  it('import rejects course fields of the wrong type', () => {
+    const store = new ProfileStore(new MemoryStorage());
+    const wrap = (profile: unknown) => JSON.stringify({ app: 'piano-tutor', version: 1, profile });
+    expect(() => store.importProfile(wrap({ id: 'a', name: 'A', courses: 5 }))).toThrow(/"courses" must be an object/);
+    expect(() => store.importProfile(wrap({ id: 'a', name: 'A', lessons: [] }))).toThrow(/"lessons" must be an object/);
+    expect(() => store.importProfile(wrap({ id: 'a', name: 'A', recap: 'soon' }))).toThrow(/"recap" must be an object/);
+    expect(store.list()).toEqual([]);
+  });
+});
+
+describe('course progress helpers', () => {
+  const TODAY = '2026-11-15';
+  const setup = () => {
+    const store = new ProfileStore(new MemoryStorage());
+    const p = store.create('Ana');
+    return { store, id: p.id };
+  };
+
+  it('startCourse creates the entry once and only touches lastActive', () => {
+    const { store, id } = setup();
+    const cb = vi.fn();
+    store.subscribe(cb);
+    expect(store.startCourse(id, 'first-steps', TODAY).courses).toEqual({
+      'first-steps': { startedAt: TODAY, lastActive: TODAY, checks: {} },
+    });
+    expect(cb).toHaveBeenCalledTimes(1);
+    store.startCourse(id, 'first-steps', TODAY);
+    expect(cb).toHaveBeenCalledTimes(1);
+    const later = store.startCourse(id, 'first-steps', '2026-11-20');
+    expect(later.courses['first-steps']).toEqual({ startedAt: TODAY, lastActive: '2026-11-20', checks: {} });
+    expect(cb).toHaveBeenCalledTimes(2);
+  });
+
+  it('setCoursePlacement sets and clears the placement', () => {
+    const { store, id } = setup();
+    expect(store.setCoursePlacement(id, 'c', null, TODAY).courses).toEqual({}); // nothing to clear
+    expect(store.setCoursePlacement(id, 'c', 'fs-b', TODAY).courses.c.placement).toBe('fs-b');
+    const cb = vi.fn();
+    store.subscribe(cb);
+    store.setCoursePlacement(id, 'c', 'fs-b', TODAY);
+    expect(cb).not.toHaveBeenCalled();
+    expect('placement' in store.setCoursePlacement(id, 'c', null, TODAY).courses.c).toBe(false);
+  });
+
+  it('saveLessonStep merges results with the best score, switching lesson replaces current', () => {
+    const { store, id } = setup();
+    let p = store.saveLessonStep(id, 'c', 'l1', 'a', TODAY);
+    expect(p.courses.c).toEqual({ startedAt: TODAY, lastActive: TODAY, checks: {}, current: { lessonId: 'l1', stepId: 'a', results: {} } });
+    p = store.saveLessonStep(id, 'c', 'l1', 'b', TODAY, { stepId: 'a', score: 0.7 });
+    expect(p.courses.c.current).toEqual({ lessonId: 'l1', stepId: 'b', results: { a: 0.7 } });
+    p = store.saveLessonStep(id, 'c', 'l1', 'b', TODAY, { stepId: 'a', score: 0.4 });
+    expect(p.courses.c.current?.results).toEqual({ a: 0.7 });
+    p = store.saveLessonStep(id, 'c', 'l1', 'c', TODAY, { stepId: 'b', score: 1, screen: true });
+    expect(p.courses.c.current).toEqual({ lessonId: 'l1', stepId: 'c', results: { a: 0.7, b: 1 }, screen: true });
+    p = store.saveLessonStep(id, 'c', 'l1', 'c', TODAY, { stepId: 'a', score: 0.9 });
+    expect(p.courses.c.current).toEqual({ lessonId: 'l1', stepId: 'c', results: { a: 0.9, b: 1 }, screen: true });
+    p = store.saveLessonStep(id, 'c', 'l2', 'x', TODAY, { stepId: 'x', score: 0.5 });
+    expect(p.courses.c.current).toEqual({ lessonId: 'l2', stepId: 'x', results: { x: 0.5 } });
+    p = store.saveLessonStep(id, 'c', 'l2', 'y', '2026-11-16');
+    expect(p.courses.c.lastActive).toBe('2026-11-16');
+    expect(p.courses.c.startedAt).toBe(TODAY);
+  });
+
+  it('an unchanged saveLessonStep does not write or notify subscribers', () => {
+    const { store, id } = setup();
+    store.saveLessonStep(id, 'c', 'l1', 'b', TODAY, { stepId: 'a', score: 0.8 });
+    const before = store.get(id);
+    const cb = vi.fn();
+    store.subscribe(cb);
+    expect(store.saveLessonStep(id, 'c', 'l1', 'b', TODAY)).toBe(before);
+    expect(store.saveLessonStep(id, 'c', 'l1', 'b', TODAY, { stepId: 'a', score: 0.8 })).toBe(before);
+    expect(store.saveLessonStep(id, 'c', 'l1', 'b', TODAY, { stepId: 'a', score: 0.5 })).toBe(before);
+    expect(cb).not.toHaveBeenCalled();
+    store.saveLessonStep(id, 'c', 'l1', 'b', TODAY, { stepId: 'a', score: 0.8, screen: true });
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+
+  it('completeLesson records the lesson, clears current and schedules only new cards', () => {
+    const { store, id } = setup();
+    store.saveLessonStep(id, 'c', 'l1', 'b', TODAY, { stepId: 'a', score: 1 });
+    store.scheduleCards(id, ['l1:q2'], '2026-11-01', 3);
+    const kept = store.get(id)?.recap['l1:q2'];
+    let p = store.completeLesson(id, 'c', 'l1', 0.756, TODAY, ['l1:q1', 'l1:q2']);
+    expect(p.lessons.l1).toEqual({ done: TODAY, score: 0.76, attempts: 1 });
+    expect(p.courses.c.current).toBeUndefined();
+    expect('current' in p.courses.c).toBe(false);
+    expect(p.recap['l1:q1']).toEqual({ box: 1, due: '2026-11-16', lapses: 0, reviews: 0 });
+    expect(p.recap['l1:q2']).toEqual(kept);
+
+    // Again (later, worse score, on-screen keys): attempts + 1, best score kept, via set.
+    p = store.completeLesson(id, 'c', 'l1', 0.5, '2026-11-20', ['l1:q1', 'l1:q2'], { via: 'screen' });
+    expect(p.lessons.l1).toEqual({ done: '2026-11-20', score: 0.76, attempts: 2, via: 'screen' });
+    expect(p.recap['l1:q1'].due).toBe('2026-11-16'); // already scheduled: unchanged
+    // Played normally: the old via is dropped.
+    p = store.completeLesson(id, 'c', 'l1', 0.9, '2026-11-21', []);
+    expect(p.lessons.l1).toEqual({ done: '2026-11-21', score: 0.9, attempts: 3 });
+    expect(p.courses.c.lastActive).toBe('2026-11-21');
+  });
+
+  it('completeLesson keeps another lesson in progress', () => {
+    const { store, id } = setup();
+    store.saveLessonStep(id, 'c', 'l2', 'b', TODAY);
+    const p = store.completeLesson(id, 'c', 'l1', 1, TODAY, []);
+    expect(p.courses.c.current?.lessonId).toBe('l2');
+  });
+
+  it("completeLesson via 'check' never overwrites a record and schedules in box 2", () => {
+    const { store, id } = setup();
+    let p = store.completeLesson(id, 'c', 'l1', 0.8, TODAY, ['l1:q1'], { via: 'check' });
+    expect(p.lessons.l1).toEqual({ done: TODAY, score: 0.8, attempts: 0, via: 'check' });
+    expect(p.recap['l1:q1']).toEqual({ box: 2, due: '2026-11-18', lapses: 0, reviews: 0 });
+    p = store.completeLesson(id, 'c', 'l2', 0.6, TODAY, []);
+    const played = p.lessons.l2;
+    p = store.completeLesson(id, 'c', 'l2', 1, '2026-11-20', ['l2:q1'], { via: 'check' });
+    expect(p.lessons.l2).toEqual(played);
+    expect(p.recap['l2:q1'].box).toBe(2);
+    // An explicit box wins.
+    p = store.completeLesson(id, 'c', 'l3', 1, TODAY, ['l3:q1'], { box: 2 });
+    expect(p.recap['l3:q1'].box).toBe(2);
+  });
+
+  it("passUnitCheck marks untouched lessons done via 'check', box 2 cards and the placement", () => {
+    const { store, id } = setup();
+    store.completeLesson(id, 'c', 'l1', 0.95, '2026-11-01', ['l1:q1']);
+    store.saveLessonStep(id, 'c', 'l2', 'b', TODAY);
+    const p = store.passUnitCheck(
+      id,
+      'c',
+      'u1',
+      0.834,
+      TODAY,
+      [
+        { lessonId: 'l1', cardKeys: ['l1:q1'] },
+        { lessonId: 'l2', cardKeys: ['l2:q1', 'l2:q2'] },
+      ],
+      'l3',
+    );
+    expect(p.lessons.l1).toEqual({ done: '2026-11-01', score: 0.95, attempts: 1 });
+    expect(p.lessons.l2).toEqual({ done: TODAY, score: 0.83, attempts: 0, via: 'check' });
+    expect(p.recap['l1:q1']).toEqual({ box: 1, due: '2026-11-02', lapses: 0, reviews: 0 });
+    expect(p.recap['l2:q1']).toEqual({ box: 2, due: '2026-11-18', lapses: 0, reviews: 0 });
+    expect(p.recap['l2:q2'].box).toBe(2);
+    expect(p.courses.c.checks).toEqual({ u1: { passed: TODAY, score: 0.83 } });
+    expect(p.courses.c.placement).toBe('l3');
+    expect(p.courses.c.current).toBeUndefined();
+    const cleared = store.passUnitCheck(id, 'c', 'u2', 1, TODAY, [], null);
+    expect('placement' in cleared.courses.c).toBe(false);
+    expect(Object.keys(cleared.courses.c.checks)).toEqual(['u1', 'u2']);
+  });
+
+  it('answerRecap promotes and demotes (box 5 graduates to +90 days)', () => {
+    const { store, id } = setup();
+    const key = 'l1:q1';
+    expect(store.answerRecap(id, key, true, TODAY).recap).toEqual({}); // not scheduled: no-op
+    store.scheduleCards(id, [key], TODAY, 1);
+    let p = store.answerRecap(id, key, true, TODAY);
+    expect(p.recap[key]).toEqual({ box: 2, due: '2026-11-18', lapses: 0, reviews: 1, lastSeen: TODAY });
+    p = store.answerRecap(id, key, false, '2026-11-18');
+    expect(p.recap[key]).toEqual({ box: 1, due: '2026-11-19', lapses: 1, reviews: 2, lastSeen: '2026-11-18' });
+    store.update(id, (q) => ({ ...q, recap: { ...q.recap, [key]: { box: 5, due: TODAY, lapses: 0, reviews: 9 } } }));
+    p = store.answerRecap(id, key, true, TODAY);
+    expect(p.recap[key]).toEqual({ box: 5, due: '2027-02-13', lapses: 0, reviews: 10, lastSeen: TODAY });
+    store.update(id, (q) => ({ ...q, recap: { ...q.recap, [key]: { box: 4, due: TODAY, lapses: 0, reviews: 9 } } }));
+    expect(store.answerRecap(id, key, true, TODAY).recap[key]).toMatchObject({ box: 5, due: '2026-12-20' });
+  });
+
+  it('scheduleCards adds only absent keys (default box 2) and is a no-op when nothing is missing', () => {
+    const { store, id } = setup();
+    let p = store.scheduleCards(id, ['l1:q1', 'l1:q2'], TODAY);
+    expect(p.recap).toEqual({
+      'l1:q1': { box: 2, due: '2026-11-18', lapses: 0, reviews: 0 },
+      'l1:q2': { box: 2, due: '2026-11-18', lapses: 0, reviews: 0 },
+    });
+    const cb = vi.fn();
+    store.subscribe(cb);
+    p = store.scheduleCards(id, ['l1:q1'], '2026-11-20');
+    expect(p.recap['l1:q1'].due).toBe('2026-11-18');
+    store.scheduleCards(id, [], TODAY);
+    expect(cb).not.toHaveBeenCalled();
+  });
+
+  it('resetCourse removes the course, its lessons and its recap keys', () => {
+    const { store, id } = setup();
+    store.completeLesson(id, 'c', 'l1', 1, TODAY, ['l1:q1']);
+    store.completeLesson(id, 'other', 'o1', 1, TODAY, ['o1:q1']);
+    const p = store.resetCourse(id, 'c', ['l1', 'l2'], ['l1:q1', 'l2:q1']);
+    expect(p.courses).toEqual({ other: { startedAt: TODAY, lastActive: TODAY, checks: {} } });
+    expect(Object.keys(p.lessons)).toEqual(['o1']);
+    expect(Object.keys(p.recap)).toEqual(['o1:q1']);
+    const cb = vi.fn();
+    store.subscribe(cb);
+    store.resetCourse(id, 'c', ['l1'], ['l1:q1']);
+    expect(cb).not.toHaveBeenCalled();
+  });
+
+  it('throws on an invalid date and leaves the profile alone', () => {
+    const { store, id } = setup();
+    const before = store.get(id);
+    expect(() => store.startCourse(id, 'c', '15/11/2026')).toThrow('Invalid date');
+    expect(() => store.setCoursePlacement(id, 'c', 'l1', '')).toThrow('Invalid date');
+    expect(() => store.saveLessonStep(id, 'c', 'l1', 's', '2026-11-5')).toThrow('Invalid date');
+    expect(() => store.completeLesson(id, 'c', 'l1', 1, 'today', [])).toThrow('Invalid date');
+    expect(() => store.passUnitCheck(id, 'c', 'u', 1, 'x', [], null)).toThrow('Invalid date');
+    expect(() => store.answerRecap(id, 'l1:q', true, '2026-1-01')).toThrow('Invalid date');
+    expect(() => store.scheduleCards(id, ['l1:q'], 'never')).toThrow('Invalid date');
+    expect(() => store.completeLesson(id, 'c', 'l1', Number.NaN, TODAY, [])).toThrow();
+    expect(store.get(id)).toBe(before);
+  });
+
+  it('course progress persists and survives a reload unchanged', () => {
+    const storage = new MemoryStorage();
+    const store = new ProfileStore(storage);
+    const p = store.create('Ana');
+    store.saveLessonStep(p.id, 'c', 'l2', 's', TODAY, { stepId: 's', score: 0.66666, screen: true });
+    store.completeLesson(p.id, 'c', 'l1', 0.9, TODAY, ['l1:q1']);
+    store.passUnitCheck(p.id, 'c', 'u1', 1, TODAY, [{ lessonId: 'l3', cardKeys: ['l3:q1'] }], 'l4');
+    store.answerRecap(p.id, 'l1:q1', true, TODAY);
+    const saved = store.get(p.id);
+    expect(new ProfileStore(storage).get(p.id)).toEqual(saved);
+  });
+});
+
+describe('exercise songs never take an active-song slot (path- and course-)', () => {
+  it('strips course- and path- ids on load and in add/setActiveSongs', () => {
+    const store = new ProfileStore(new MemoryStorage());
+    const p = store.create('Ana');
+    store.addActiveSong(p.id, 'course-fs-a--loop');
+    expect(store.get(p.id)?.activeSongIds).toEqual([]);
+    expect(store.setActiveSongs(p.id, ['course-fs-a--loop', 'a', 'path-first-loop']).activeSongIds).toEqual(['a']);
+    const legacy = normalizeProfile({ ...p, activeSongIds: ['course-fs-a--loop', 'path-first-loop', 'a', 'b', 'c'] });
+    expect(legacy?.activeSongIds).toEqual(['a', 'b', 'c']);
   });
 });

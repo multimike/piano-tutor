@@ -1,13 +1,16 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { LEARNING_PATH } from '../../core/curriculum';
 import type { Profile, SessionSummary, SongProgress } from '../../core/types';
 import { localDate } from '../../practice/coach';
 import { useApp } from '../AppContext';
 import { createTestServices, renderWithApp } from '../testUtils';
 import { HomeScreen } from './HomeScreen';
-import { chordPreview, continueTarget, songRoles, weekDays } from './home/homeModel';
+import { activeSongIds, chordPreview, continueTarget, songRoles, weekDays } from './home/homeModel';
+
+// Courses come from a small fixture so the tip card does not depend on the real (growing) content.
+vi.mock('../../courses/registry', async () => (await import('./courses/testCourses')).testRegistry());
 
 function ScreenProbe(): JSX.Element {
   const { screen: s } = useApp();
@@ -120,6 +123,55 @@ describe('HomeScreen', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'See the whole path' }));
     expect(current()).toEqual({ name: 'path' });
+  });
+});
+
+describe('HomeScreen: today\'s tip and First Steps', () => {
+  const tipCard = () => screen.getByRole('region', { name: "Today's tip" });
+
+  it('renders the tip card first on the board; a newcomer is pointed to First Steps', () => {
+    renderWithApp(ui);
+    const tip = tipCard();
+    expect(tip.classList.contains('hm-tip')).toBe(true);
+    expect(tip.parentElement?.classList.contains('hm-board')).toBe(true);
+    expect(tip.parentElement?.firstElementChild).toBe(tip);
+    expect(within(tip).getByText('Course')).toBeTruthy();
+    expect(within(tip).getByText('New here? Start with First Steps')).toBeTruthy();
+    fireEvent.click(within(tip).getByRole('button', { name: 'Open First Steps' }));
+    expect(current()).toEqual({ name: 'course', courseId: 'first-steps' });
+  });
+
+  it('shows a recap tip when a card is due and starts the recap', () => {
+    const services = createTestServices();
+    const p = services.profiles.create('Robin');
+    services.profiles.setLastProfileId(p.id);
+    const today = localDate(new Date());
+    services.profiles.update(p.id, q => ({
+      ...q,
+      lessons: { 'fs-setup': { done: today, score: 1, attempts: 1 } },
+      recap: { 'fs-setup:c1': { box: 1, due: today, lapses: 0, reviews: 0 } },
+    }));
+    renderWithApp(ui, { services, withProfile: false });
+    const tip = tipCard();
+    expect(within(tip).getByText('Recap')).toBeTruthy();
+    expect(within(tip).getByText('Quick recap')).toBeTruthy();
+    expect(within(tip).getByText(/^1 card ready/)).toBeTruthy();
+    fireEvent.click(within(tip).getByRole('button', { name: 'Start recap' }));
+    expect(current()).toEqual({ name: 'recap' });
+  });
+
+  it('the first-time hero also offers the First Steps course', () => {
+    renderWithApp(ui);
+    const hero = screen.getByRole('heading', { name: 'Play your first chord loop — takes a minute' }).closest('section') as HTMLElement;
+    fireEvent.click(within(hero).getByRole('button', { name: 'Or start the First Steps course' }));
+    expect(current()).toEqual({ name: 'course', courseId: 'first-steps' });
+  });
+
+  it('never shows course songs as active songs', () => {
+    const services = createTestServices();
+    const base = services.profiles.create('T');
+    const p: Profile = { ...base, activeSongIds: ['course-fs-setup--q1', 'prog-pop-axis', 'path-x'] };
+    expect(activeSongIds(p)).toEqual(['prog-pop-axis']);
   });
 });
 

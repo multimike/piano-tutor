@@ -8,7 +8,6 @@
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { applyColour, COLOUR_TECHNIQUES, getTechnique, techniqueForKey } from '../../core/colour';
-import { findSong } from '../../core/curriculum';
 import { arrange, getStyle, hasStyle } from '../../core/patterns';
 import { chordAtBeat, chordSymbol } from '../../core/theory';
 import type { BackingHandle } from '../../audio/audioEngine';
@@ -16,10 +15,12 @@ import type { Arrangement, GuideFrame, Midi, Song } from '../../core/types';
 import { voiceSequence } from '../../core/voicing';
 import { EMPTY_FRAME } from '../../lights/guide';
 import { useApp, useProfile } from '../AppContext';
+import type { LessonLink } from '../services';
 import { ChordStrip } from '../components/ChordStrip';
 import { EmptyState, Segmented } from '../components/common';
 import { PianoKeyboard } from '../components/PianoKeyboard';
-import { useHeldNotes, useScreenKeys } from '../hooks';
+import { useHeldNotes, useScreenKeys, useStableSong } from '../hooks';
+import { LessonTaskBanner, useLessonTask } from './lesson/LessonTaskBanner';
 import {
   chartsEqual, colourFrameParts, firstDifferenceBeat, liveFeedback, notesInWindow, phraseWindow, plainIndexFor,
   type LiveFeedback,
@@ -55,10 +56,23 @@ function safeArrange(chart: Song['chart'], styleId: string): Arrangement {
   }
 }
 
-export function ColourLabScreen({ songId }: { songId: string }): JSX.Element {
+export interface ColourLabScreenProps {
+  songId: string;
+  /** Set when a course lesson step launched this screen: a task banner and the step's technique. */
+  lesson?: LessonLink;
+}
+
+function knownTechnique(id: string | undefined): string | undefined {
+  if (!id) return undefined;
+  try { getTechnique(id); return id; } catch { return undefined; }
+}
+
+export function ColourLabScreen({ songId, lesson }: ColourLabScreenProps): JSX.Element {
   const { navigate, back } = useApp();
   const profile = useProfile();
-  const song = useMemo(() => findSong(songId, profile), [songId, profile]);
+  // Stable across profile writes: a course song is rebuilt on each lookup (see useStableSong).
+  const song = useStableSong(songId, profile);
+  const task = useLessonTask(lesson, 'colour');
   if (!song) {
     return (
       <EmptyState
@@ -69,17 +83,41 @@ export function ColourLabScreen({ songId }: { songId: string }): JSX.Element {
       />
     );
   }
-  return <ColourLab song={song} onBack={back} />;
+  if (!task) return <ColourLab song={song} onBack={back} />;
+  const technique = task.step.technique;
+  const bump = task.bump;
+  return (
+    <div className="stack">
+      <LessonTaskBanner {...task.banner} />
+      <ColourLab
+        song={song}
+        onBack={back}
+        initialTechnique={knownTechnique(technique)}
+        onTried={id => { if (id === technique) bump(); }}
+      />
+    </div>
+  );
 }
 
-function ColourLab({ song, onBack }: { song: Song; onBack: () => void }): JSX.Element {
+interface ColourLabProps {
+  song: Song;
+  onBack: () => void;
+  /** Technique to open with (overrides the default pick). */
+  initialTechnique?: string;
+  /** Called each time the learner plays a technique (where markColourTried runs). */
+  onTried?: (id: string) => void;
+}
+
+function ColourLab({ song, onBack, initialTechnique, onTried }: ColourLabProps): JSX.Element {
   const { services, navigate, unlockAudio } = useApp();
   const profile = useProfile();
   const { audio, profiles } = services;
   const tried = profile.colourTechniquesTried;
 
   // ── Technique & feel ──
-  const [techniqueId, setTechniqueId] = useState(() => pickDefaultTechnique(song, tried));
+  const [techniqueId, setTechniqueId] = useState(() => initialTechnique ?? pickDefaultTechnique(song, tried));
+  const onTriedRef = useRef(onTried);
+  onTriedRef.current = onTried;
   // Descriptions and tips are worded for the song's key ("On D♭ just add E♭" in Db).
   const songKey = song.chart.key;
   const songMode = song.chart.mode;
@@ -244,7 +282,10 @@ function ColourLab({ song, onBack }: { song: Song; onBack: () => void }): JSX.El
     if (new Set(held.map(m => m % 12)).size >= 3) previousHeld.current = held;
     if (!fb) return;
     const fresh = fb.tried.filter(id => !ctx.tried.includes(id));
-    for (const id of fb.tried) profiles.markColourTried(profile.id, id);
+    for (const id of fb.tried) {
+      profiles.markColourTried(profile.id, id);
+      onTriedRef.current?.(id);
+    }
     if (fb.tone !== 'hint') advanceOnRelease.current = true;
     setFeedback({ ...fb, fresh: fresh.map(id => getTechnique(id).name) });
   }, [heldKey]); // eslint-disable-line react-hooks/exhaustive-deps

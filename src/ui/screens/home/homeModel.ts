@@ -3,6 +3,7 @@
  */
 import { LEARNING_PATH, findSong, nextPathStep } from '../../../core/curriculum';
 import type { PathStep, Profile, Song, SongStage } from '../../../core/types';
+import { isExerciseSongId } from '../../../core/songIds';
 import { localDate } from '../../../practice/coach';
 
 // ─── Continue target ─────────────────────────────────────────────────────────
@@ -15,9 +16,9 @@ export type ContinueTarget =
 
 export const pathSongId = (step: PathStep): string => `path-${step.id}`;
 
-/** Active song ids without learning-path exercises (those live on the path, never in an active slot). */
+/** Active song ids without exercise songs (`path-` and `course-` ids never take an active slot). */
 export function activeSongIds(profile: Profile): string[] {
-  return profile.activeSongIds.filter(id => !id.startsWith('path-'));
+  return profile.activeSongIds.filter(id => !isExerciseSongId(id));
 }
 
 /**

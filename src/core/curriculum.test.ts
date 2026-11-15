@@ -1,7 +1,11 @@
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi } from 'vitest';
 import type { KeyName, PathStep, Profile, Song } from './types';
+import type { Course } from '../courses/types';
 import { chartFromSymbols, chartSymbols, keyToPc } from './theory';
 import { STYLES, getStyle } from './patterns';
+import { CHRISTMAS_SONGS } from './carols';
+import { courseSongId, isExerciseSongId } from './songIds';
+import { CATALOG } from '../courses/registry';
 import {
   BUILTIN_SONGS,
   LEARNING_PATH,
@@ -18,6 +22,60 @@ import {
   songForPathStep,
   songNumerals,
 } from './curriculum';
+
+// The real registry plus one small test-only course (ids prefixed 'zz-test-', never shipped), so the
+// course-song lookup is tested independently of the real course content.
+vi.mock('../courses/registry', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../courses/registry')>();
+  const { makeCatalog } = await import('../courses/catalog');
+  const testCourse: Course = {
+    id: 'zz-test-course',
+    title: 'Test course',
+    tagline: 'Test',
+    description: 'Only used by curriculum.test.ts.',
+    icon: 'keys',
+    units: [
+      {
+        id: 'zz-test-unit',
+        title: 'Unit',
+        summary: 'Unit',
+        lessons: [
+          {
+            id: 'zz-test-lesson',
+            title: 'Test lesson',
+            level: 1,
+            minutes: 5,
+            summary: 'A lesson',
+            steps: [
+              { id: 'intro', kind: 'read', title: 'Intro', text: ['Hello.'] },
+              {
+                id: 'loop',
+                kind: 'practice',
+                title: 'Play the loop',
+                text: 'Play C, G, Am and F.',
+                chart: { from: 'numerals', numerals: ['I', 'V', 'vi', 'IV'], key: 'C' },
+                styleId: 'pulse',
+                hands: 'both',
+                goal: { accuracy: 0.8 },
+              },
+              {
+                id: 'mine',
+                kind: 'memory',
+                title: 'From my song',
+                text: 'Remember the chords of your song.',
+                chart: { from: 'song', songId: 'imp-course' },
+                goal: { roundsWon: 2 },
+              },
+            ],
+            recap: [{ id: 'q1', kind: 'drill', gen: { gen: 'high-low' } }],
+          },
+        ],
+      },
+    ],
+  };
+  const courses = [...real.COURSES, testCourse];
+  return { ...real, COURSES: courses, CATALOG: makeCatalog(courses) };
+});
 
 function makeProfile(over: Partial<Profile> = {}): Profile {
   return {
@@ -54,6 +112,9 @@ function makeProfile(over: Partial<Profile> = {}): Profile {
     sessions: [],
     importedSongs: [],
     memoryBest: {},
+    lessons: {},
+    courses: {},
+    recap: {},
     ...over,
   };
 }
@@ -142,7 +203,23 @@ describe('BUILTIN_SONGS', () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const p of PROGRESSIONS) expect(ids).toContain(`prog-${p.id}`);
     expect(ids).toContain('someone-you-loved-chords');
-    expect(BUILTIN_SONGS).toHaveLength(PROGRESSIONS.length + 1);
+    expect(BUILTIN_SONGS).toHaveLength(PROGRESSIONS.length + 1 + CHRISTMAS_SONGS.length);
+  });
+
+  it('includes every Christmas carol (carol-* ids, tagged christmas), findable and in the Library list', () => {
+    const ids = BUILTIN_SONGS.map((s) => s.id);
+    for (const carol of CHRISTMAS_SONGS) {
+      expect(carol.id.startsWith('carol-')).toBe(true);
+      expect(carol.tags).toContain('christmas');
+      expect(ids).toContain(carol.id);
+      expect(findSong(carol.id)).toBe(carol);
+      expect(allSongs()).toContain(carol);
+    }
+    expect(BUILTIN_SONGS.slice(PROGRESSIONS.length + 1)).toEqual(CHRISTMAS_SONGS);
+  });
+
+  it('never lists generated exercise songs (path / course) as built-ins', () => {
+    expect(BUILTIN_SONGS.filter((s) => isExerciseSongId(s.id))).toEqual([]);
   });
 
   it('progression songs are chord charts in C (A minor for minor) with concrete chords', () => {
@@ -391,6 +468,43 @@ describe('findSong / allSongs', () => {
     const s = findSong(`path-${step.id}`);
     expect(s?.defaultStyleId).toBe(step.styleId);
     expect(findSong('path-does-not-exist')).toBeUndefined();
+  });
+
+  it('resolves course-<lessonId>--<stepId> ids to the lesson step song', () => {
+    const s = findSong(courseSongId('zz-test-lesson', 'loop'));
+    expect(s?.id).toBe('course-zz-test-lesson--loop');
+    expect(s?.defaultStyleId).toBe('pulse');
+    expect(s?.tags).toContain('course');
+    expect(s?.tags).toContain('zz-test-course');
+    expect(s && chartSymbols(s.chart).slice(0, 4)).toEqual(['C', 'G', 'Am', 'F']);
+    // Course songs never show up in the Library list.
+    expect(allSongs(makeProfile()).some((x) => x.id === s?.id)).toBe(false);
+  });
+
+  it("a course step charted from a song resolves it through the profile's imported songs", () => {
+    const imp = importedSong('imp-course', ['D', 'A', 'Bm', 'G'], 'D');
+    const id = courseSongId('zz-test-lesson', 'mine');
+    const s = findSong(id, makeProfile({ importedSongs: [imp] }));
+    expect(s && chartSymbols(s.chart).slice(0, 4)).toEqual(['D', 'A', 'Bm', 'G']);
+    // Without that song (another profile) the lookup quietly finds nothing.
+    expect(findSong(id, makeProfile())).toBeUndefined();
+    expect(findSong(id)).toBeUndefined();
+  });
+
+  it('unknown or malformed course song ids → undefined', () => {
+    for (const id of ['course-x--y', 'course-zz-test-lesson--nope', 'course-zz-test-lesson--intro', 'course-zz-test-lesson', 'course-a--b--c', 'course---loop']) {
+      expect(findSong(id, makeProfile())).toBeUndefined();
+    }
+  });
+
+  it('every song step of the real course catalog resolves', () => {
+    for (const ref of CATALOG.allLessons()) {
+      for (const step of ref.lesson.steps) {
+        if (step.kind !== 'practice' && step.kind !== 'memory' && step.kind !== 'colour') continue;
+        if (step.chart.from === 'song' && step.chart.songId === 'imp-course') continue; // test course: needs the profile
+        expect(findSong(courseSongId(ref.lesson.id, step.id)), `${ref.lesson.id}/${step.id}`).toBeDefined();
+      }
+    }
   });
 
   it('built-ins win over an imported song with the same id', () => {

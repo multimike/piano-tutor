@@ -1,0 +1,118 @@
+/* Lesson player, Check and the lesson step components. Prefix: .ls- */
+
+.ls { max-width: 920px; margin: 0 auto; width: 100%; min-width: 0; }
+.ls-sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.ls-head { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.ls-back { align-self: flex-start; margin-left: -10px; }
+.ls-eyebrow {
+  margin: 0; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent-ink); overflow-wrap: anywhere;
+}
+.ls-title { margin: 0; overflow-wrap: anywhere; }
+.ls-summary { margin: 0; max-width: 60ch; overflow-wrap: anywhere; }
+
+.ls-step { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.ls-step-head { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.ls-step-head h2 { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+.ls-step-head h2:focus { outline: none; }
+.ls-step-head h2:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+
+.ls-para, .ls-prompt { margin: 0; max-width: 62ch; overflow-wrap: anywhere; line-height: 1.55; }
+.ls-prompt { font-size: 1.08rem; font-weight: 600; }
+.ls-label { font-size: 0.8rem; font-weight: 700; color: var(--ink-2); text-transform: uppercase; letter-spacing: 0.05em; }
+
+.ls-chords { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px; }
+.ls-chord { font-family: var(--font-mono); font-size: 1rem; padding: 4px 12px; }
+
+.ls-diagram, .ls-keys { min-width: 0; width: 100%; }
+.ls-sounds, .ls-refs { gap: 8px; }
+.ls-nomidi { margin: 0; overflow-wrap: anywhere; }
+
+/* Play items */
+.ls-feedback { margin: 0; min-height: 1.5em; font-weight: 600; overflow-wrap: anywhere; }
+.ls-feedback.is-good { color: var(--good); }
+.ls-feedback.is-warn { color: var(--warn); }
+.ls-hint { margin: 0; padding: 8px 12px; border-radius: var(--radius-sm); background: var(--accent-soft); color: var(--accent-ink); overflow-wrap: anywhere; }
+.ls-dots { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.ls-dot {
+  width: 30px; height: 30px; border-radius: 50%; display: grid; place-items: center;
+  font-size: 0.82rem; font-weight: 700; font-variant-numeric: tabular-nums;
+  background: var(--surface-2); color: var(--muted); border: 2px solid var(--line);
+}
+.ls-dot.is-done { background: var(--good-soft); color: var(--good); border-color: var(--good); }
+.ls-play-actions { gap: 8px; }
+
+/* Quiz items */
+.ls-quiz { border: 0; margin: 0; padding: 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+.ls-question { padding: 0; font-size: 1.08rem; font-weight: 650; display: flex; flex-direction: column; gap: 2px; overflow-wrap: anywhere; max-width: 100%; }
+.ls-counter { font-weight: 600; }
+.ls-opts { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 180px), 1fr)); gap: 8px; }
+.ls-opt { justify-content: flex-start; text-align: left; white-space: normal; border-radius: var(--radius-sm); min-height: 44px; overflow-wrap: anywhere; }
+.ls-opt.is-right { border-color: var(--good); background: var(--good-soft); color: var(--good); }
+.ls-opt.is-wrong { border-color: var(--warn); color: var(--warn); }
+.ls-opt:disabled, .ls-opt[aria-disabled='true'] { opacity: 1; cursor: default; }
+.ls-opt.is-wrong:disabled, .ls-opt.is-wrong[aria-disabled='true'] { opacity: 0.75; }
+.ls-quiz:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.ls .btn[aria-busy='true'], .rc .btn[aria-busy='true'] { cursor: progress; }
+/* Always mounted so screen readers announce new hints; takes no room while empty. */
+.ls-hint-live:empty { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); }
+.ls-drill-sum { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.ls-drill-sum p { margin: 0; }
+
+/* Practice items */
+.ls-goal, .ls-hands { margin: 0; overflow-wrap: anywhere; }
+.ls-settings { display: flex; flex-wrap: wrap; gap: 12px 24px; align-items: flex-end; }
+.ls-setting { display: flex; flex-direction: column; gap: 6px; min-width: 0; max-width: 100%; }
+.ls-setting .seg { align-self: flex-start; max-width: 100%; flex-wrap: wrap; }
+.ls-tempo { max-width: 140px; }
+.ls-strip { min-width: 0; }
+.ls-practice-actions { gap: 10px; }
+.ls-practice-result:empty { display: none; }
+.ls-error { margin: 0; color: var(--warn); }
+
+/* Memory / colour launches and their banner */
+.ls-task { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; }
+.ls-task-goal { margin: 0; display: flex; gap: 8px; flex-wrap: wrap; align-items: baseline; }
+.ls-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; border-color: var(--accent); }
+.ls-banner.is-done { border-color: var(--good); background: var(--good-soft); }
+.ls-banner-text { min-width: 0; flex: 1 1 240px; }
+.ls-banner-text p { margin: 0; overflow-wrap: anywhere; }
+.ls-banner-goal { font-size: 1.05rem; }
+
+/* Footer */
+.ls-nav { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+
+/* Completion and results */
+.ls-done { display: flex; flex-direction: column; gap: 10px; align-items: flex-start; border-color: var(--good); }
+.ls-done.is-plain { border-color: var(--line); }
+.ls-done h2 { margin: 0; }
+.ls-done h2:focus { outline: none; }
+.ls-done-mark {
+  margin: 0; width: 44px; height: 44px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--good-soft); color: var(--good); font-size: 1.4rem; font-weight: 800;
+}
+.ls-done-line { margin: 0; font-size: 1.05rem; }
+.ls-done-actions { gap: 8px; }
+.ls-done-actions .btn { white-space: normal; text-align: center; }
+.ls-pointer { margin: 0; display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+
+/* Check screen */
+.ls-check-intro { margin: 0; max-width: 62ch; overflow-wrap: anywhere; }
+.ls-check-count { margin: 0; font-variant-numeric: tabular-nums; }
+
+@media (max-width: 480px) {
+  .ls-nav .btn, .ls-done-actions .btn, .ls-practice-actions .btn { width: 100%; }
+  .ls-nav .spacer { display: none; }
+  .ls-banner .btn { width: 100%; }
+  /* A wrapped pill reads badly; soften the corners so two rows still look like one control. */
+  .ls-setting .seg { border-radius: 16px; }
+  .ls-setting .seg button { padding-inline: 9px; font-size: 0.875rem; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ls * { transition: none !important; animation: none !important; }
+}

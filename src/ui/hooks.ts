@@ -1,7 +1,36 @@
 /** Shared React hooks. */
 import { useEffect, useRef, useState } from 'react';
-import type { Midi, NoteInput } from '../core/types';
+import { findSong } from '../core/curriculum';
+import type { Midi, NoteInput, Profile, Song } from '../core/types';
+import { localDate } from '../profile/store';
 import { useApp } from './AppContext';
+
+/** Today's local date ('YYYY-MM-DD'), recomputed on every render (tests use vi.setSystemTime). */
+export function useToday(): string {
+  return localDate(new Date());
+}
+
+/**
+ * findSong(songId, profile), but the SAME object while the song's content is unchanged. Course songs
+ * are rebuilt on every call, and the profile changes on every store write (a step saved, a technique
+ * tried), so a plain useMemo would hand screens a new chart at exactly those moments — restarting a
+ * running backing loop. A new object is returned only when the song really differs.
+ */
+export function useStableSong(songId: string, profile: Profile | null | undefined): Song | undefined {
+  const last = useRef<{ song: Song; sig: string } | null>(null);
+  let song: Song | undefined;
+  try {
+    song = findSong(songId, profile ?? undefined);
+  } catch {
+    song = undefined;
+  }
+  if (!song) { last.current = null; return undefined; }
+  if (last.current && last.current.song === song) return song;
+  const sig = JSON.stringify(song);
+  if (last.current && last.current.sig === sig) return last.current.song;
+  last.current = { song, sig };
+  return song;
+}
 
 /** Subscribe to every note input (MIDI, computer keyboard, screen). The latest callback is always used. */
 export function useNoteInput(cb: (e: NoteInput) => void): void {

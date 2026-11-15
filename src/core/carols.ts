@@ -1,0 +1,145 @@
+/**
+ * Built-in Christmas carols: public-domain traditional carols, CHORD CHARTS ONLY. No melody and no
+ * lyrics, ever — the only words here are the titles.
+ *
+ * Charts start at the first full bar (a pickup note is the singer's, not a chord). Uneven chord
+ * lengths use `:beats` (see core/chartText). Silent Night is written in 3/4 (each 6/8 bar = two 3/4
+ * bars). All charts are in C so they sit under beginner hands.
+ *
+ * Ship policy (courses spec §7): HIGH ships; MEDIUM and DRAFT ship only when every bar has been checked
+ * against a public-domain score (`verified: true`). The check: the chord contains the beat-1 melody
+ * note, apart from obvious passing notes; mid-bar changes follow the melody the same way.
+ *
+ * Sources checked (Nov 2026), all public-domain lead sheets:
+ *  - "Public Domain Christmas Fake Book" (Stephen Cox, FreeMusicEd.org, CC BY-NC-SA lead sheets of
+ *    public-domain tunes): Jingle Bells, Silent Night, We Wish You a Merry Christmas, Deck the Halls,
+ *    O Tannenbaum, Jolly Old Saint Nicholas. Its chords are jazz reharmonisations, so the melody was
+ *    checked from it and the plain triad / dominant-7th harmony below follows the beat-1 rule (the
+ *    harmonic function matches the sheet's at every change).
+ *  - flutetunes.com "Up on the Housetop" (B. R. Hanby, 1864): melody and chord symbols.
+ *
+ * Changes from the spec table after checking:
+ *  - Jingle Bells verse bar 15 is F G7 (beat-1 melody is A, not in G7).
+ *  - Deck the Halls: bars 3/7 are G7 C (beat 3 holds E), bars 4/8 end C:1 G7:1 C:2 (beat 1 holds C),
+ *    bar 11 is Am D7 (E on beat 1, then the run to G), bar 15 is F G7.
+ *  - O Christmas Tree is AABA = 16 bars (not 12), with a pickup; each A phrase ends G7:1 C:2.
+ *  - Up on the Housetop has NO pickup (the tune starts on beat 1) and changes mid-bar in bars 3, 7, 8
+ *    and 16 (the score's own chords).
+ */
+import { chartFromBars } from './chartText';
+import type { KeyName, Mode, Song } from './types';
+
+export interface CarolInfo {
+  id: string;
+  confidence: 'high' | 'medium' | 'draft';
+  verified: boolean;
+  pickup: boolean;
+}
+
+/** Carol season (inclusive 'MM-DD', wraps the year end): mid-November to Twelfth Night. */
+export const CAROL_SEASON: { readonly from: string; readonly to: string } = { from: '11-15', to: '01-06' };
+
+export const CAROL_NOTES = "Chord chart only (traditional, public domain). The melody isn't included — sing or hum along.";
+export const CAROL_PICKUP_NOTE = ' Singers start with a short pickup note before the first chord.';
+
+interface CarolDef {
+  id: string;
+  title: string;
+  key: KeyName;
+  mode?: Mode;
+  beatsPerBar: 3 | 4;
+  bpm: number;
+  styleId: string;
+  bars: string;
+  repeats?: number;
+}
+
+/**
+ * Every carol considered, shipped or not. A carol ships when it is HIGH or verified AND has a chart
+ * below. Unverified drafts are listed so the gap is visible (and tested) rather than silently missing.
+ */
+export const CAROL_INFO: CarolInfo[] = [
+  { id: 'carol-jingle-bells', confidence: 'high', verified: true, pickup: false },
+  { id: 'carol-silent-night', confidence: 'high', verified: true, pickup: false },
+  { id: 'carol-we-wish', confidence: 'high', verified: true, pickup: true },
+  { id: 'carol-deck-halls', confidence: 'medium', verified: true, pickup: false },
+  { id: 'carol-christmas-tree', confidence: 'medium', verified: true, pickup: true },
+  { id: 'carol-housetop', confidence: 'medium', verified: true, pickup: false },
+  { id: 'carol-jolly-old', confidence: 'draft', verified: true, pickup: false },
+  // Not transcribed and verified yet: not shipped.
+  { id: 'carol-wenceslas', confidence: 'draft', verified: false, pickup: false },
+  { id: 'carol-joy-world', confidence: 'draft', verified: false, pickup: false },
+  { id: 'carol-first-noel', confidence: 'draft', verified: false, pickup: true },
+  { id: 'carol-away-manger', confidence: 'draft', verified: false, pickup: true },
+  { id: 'carol-come-faithful', confidence: 'draft', verified: false, pickup: false },
+  { id: 'carol-hark-herald', confidence: 'draft', verified: false, pickup: false },
+  { id: 'carol-god-rest', confidence: 'draft', verified: false, pickup: true },
+  { id: 'carol-royal-david', confidence: 'draft', verified: false, pickup: false },
+  { id: 'carol-shepherds', confidence: 'draft', verified: false, pickup: true },
+  { id: 'carol-angels-high', confidence: 'draft', verified: false, pickup: false },
+  { id: 'carol-three-kings', confidence: 'draft', verified: false, pickup: false },
+  { id: 'carol-bleak-midwinter', confidence: 'draft', verified: false, pickup: false },
+];
+
+const DEFS: CarolDef[] = [
+  {
+    // Pierpont, 1857. Verse (16) + chorus (16).
+    id: 'carol-jingle-bells', title: 'Jingle Bells', key: 'C', beatsPerBar: 4, bpm: 112, styleId: 'pulse',
+    bars: 'C|C|C|F|F|G|G7|C|C|C|C|F|F|G7|F G7|C|' + 'C|C|C|C|F|C|D7|G7|C|C|C|C|F|C|G7|C',
+  },
+  {
+    // Gruber, 1818. 12 bars of 6/8 written as 24 bars of 3/4.
+    id: 'carol-silent-night', title: 'Silent Night', key: 'C', beatsPerBar: 3, bpm: 100, styleId: 'arpeggio',
+    bars: 'C|C|C|C|G7|G7|C|C|F|F|C|C|F|F|C|C|G7|G7|C|C|C|G7|C|C',
+  },
+  {
+    // English traditional. The opening 8-bar section, played three times.
+    id: 'carol-we-wish', title: 'We Wish You a Merry Christmas', key: 'C', beatsPerBar: 3, bpm: 112, styleId: 'waltz',
+    bars: 'C|F|D7|G7|E7|Am|F:1 G7:2|C', repeats: 3,
+  },
+  {
+    // Welsh traditional (Nos Galan). A A B A, 4 bars each.
+    id: 'carol-deck-halls', title: 'Deck the Halls', key: 'C', beatsPerBar: 4, bpm: 108, styleId: 'pulse',
+    bars: 'C|C|G7 C|C:1 G7:1 C:2|C|C|G7 C|C:1 G7:1 C:2|G7|C|Am D7|G|C|C|F G7|C:1 G7:1 C:2',
+  },
+  {
+    // German traditional (O Tannenbaum). A A B A, 4 bars each.
+    id: 'carol-christmas-tree', title: 'O Christmas Tree', key: 'C', beatsPerBar: 3, bpm: 96, styleId: 'whole',
+    bars: 'C|C|G7|G7:1 C:2|C|C|G7|G7:1 C:2|C|G7|G7|C|C|C|G7|G7:1 C:2',
+  },
+  {
+    // Hanby, 1864. Verse (8) + chorus (8).
+    id: 'carol-housetop', title: 'Up on the Housetop', key: 'C', beatsPerBar: 4, bpm: 108, styleId: 'pulse',
+    bars: 'C|C|F C|G7|C|C|F C|G7 C|F|C|G7|C|C|F|C|G7 C',
+  },
+  {
+    // 19th-century American. Four 4-bar phrases.
+    id: 'carol-jolly-old', title: 'Jolly Old Saint Nicholas', key: 'C', beatsPerBar: 4, bpm: 96, styleId: 'pulse',
+    bars: 'C|G7|C|C|F|C|G7|G7|C|G7|C|C|F|C|F G7|C',
+  },
+];
+
+const INFO_BY_ID = new Map(CAROL_INFO.map((c) => [c.id, c]));
+
+/** HIGH ships; MEDIUM and DRAFT only when verified. */
+export function carolShips(info: CarolInfo): boolean {
+  return info.confidence === 'high' || info.verified;
+}
+
+function carolSong(def: CarolDef, info: CarolInfo): Song {
+  return {
+    id: def.id,
+    title: def.title,
+    artist: 'Traditional',
+    source: 'builtin',
+    chart: chartFromBars(def.bars, { key: def.key, mode: def.mode, beatsPerBar: def.beatsPerBar, bpm: def.bpm, repeats: def.repeats }),
+    defaultStyleId: def.styleId,
+    tags: ['christmas', 'carol', def.beatsPerBar === 3 ? 'three-four' : 'four-four'],
+    notes: CAROL_NOTES + (info.pickup ? CAROL_PICKUP_NOTE : ''),
+  };
+}
+
+export const CHRISTMAS_SONGS: Song[] = DEFS.flatMap((def) => {
+  const info = INFO_BY_ID.get(def.id);
+  return info && carolShips(info) ? [carolSong(def, info)] : [];
+});

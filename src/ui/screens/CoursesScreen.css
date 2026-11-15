@@ -1,0 +1,163 @@
+/* Courses list + one course page. Prefix: .co- (shared by CoursesScreen and CourseScreen). */
+
+.co-sr {
+  position: absolute; width: 1px; height: 1px; margin: -1px; padding: 0;
+  overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0;
+}
+
+.co-eyebrow {
+  margin: 0 0 4px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
+  color: var(--accent-ink);
+}
+.co-page-head h1 { margin-bottom: 6px; }
+.co-page-sub { margin: 0; max-width: 60ch; }
+.co-section { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.co-section > h2 { margin: 0; }
+.co .btn { white-space: normal; text-align: center; }
+
+/* Level card */
+.co-level { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.co-level-title { margin: 0; font-family: var(--font-display); font-size: 1.12rem; font-weight: 650; overflow-wrap: anywhere; }
+.co-level-title strong { color: var(--accent-ink); }
+.co-level-sub { margin: 0; }
+.co-reasons { margin: 0; padding-left: 1.2em; color: var(--ink-2); }
+
+/* Recap strip */
+.co-recap { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; }
+.co-recap-text { margin: 0; min-width: 0; overflow-wrap: anywhere; }
+
+/* Course cards */
+.co-grid {
+  list-style: none; margin: 0; padding: 0;
+  display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(min(100%, 280px), 1fr));
+}
+.co-grid > li { display: flex; min-width: 0; }
+.co-card { flex: 1; display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.co-rec { cursor: pointer; }
+.co-card-top { display: flex; gap: 12px; align-items: flex-start; min-width: 0; }
+.co-icon {
+  flex: none; width: 44px; height: 44px; border-radius: 12px;
+  display: grid; place-items: center; font-size: 1.45rem;
+  background: var(--surface-2); border: 1px solid var(--line);
+}
+.co-card-titles { min-width: 0; }
+.co-card-title { margin: 0; overflow-wrap: anywhere; }
+.co-rec .co-card-title { font-size: 1.35rem; }
+.co-tagline { margin: 2px 0 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.co-desc { margin: 0; color: var(--ink-2); max-width: 70ch; overflow-wrap: anywhere; }
+.co-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.co-chips .chip { overflow-wrap: anywhere; }
+.co-card-foot { margin-top: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* ─── One course ─────────────────────────────────────────────────────────── */
+
+.co-head { display: grid; gap: 18px; grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr); align-items: end; }
+.co-head-text { min-width: 0; }
+.co-head h1 { margin-bottom: 6px; overflow-wrap: anywhere; }
+.co-back { margin: 0 0 8px -10px; }
+.co-head-sub { margin: 0; max-width: 60ch; }
+.co-head-progress { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.co-rec-line { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.co-head-actions { flex-wrap: wrap; }
+.co-finished { margin: 0; font-weight: 600; color: var(--good); }
+
+/* Units */
+.co-units, .co-lessons { list-style: none; margin: 0; padding: 0; }
+.co-units { display: flex; flex-direction: column; gap: 28px; }
+.co-unit-head { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 12px; flex-wrap: wrap; }
+.co-unit-no {
+  flex: none; width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-family: var(--font-display); font-weight: 750; font-size: 1.05rem;
+  background: var(--surface-2); color: var(--ink-2); border: 1px solid var(--line);
+}
+.co-unit-text { flex: 1; min-width: 0; }
+.co-unit-text h2 { margin: 4px 0 2px; overflow-wrap: anywhere; }
+.co-unit-sum { margin: 0; }
+.co-unit-count { flex: none; margin-top: 6px; font-variant-numeric: tabular-nums; }
+.co-unit-check { flex-basis: 100%; display: flex; justify-content: flex-start; padding-left: 48px; }
+
+/* The journey line (same shape as the Path screen) */
+.co-lessons { position: relative; display: flex; flex-direction: column; gap: 10px; }
+.co-lessons::before {
+  content: ''; position: absolute; left: 17px; top: 18px; bottom: 18px; width: 2px;
+  background: var(--line); border-radius: 2px;
+}
+.co-lesson { position: relative; display: flex; gap: 12px; align-items: flex-start; cursor: pointer; }
+.co-dot {
+  position: relative; z-index: 1; flex: none; margin-top: 14px;
+  width: 36px; height: 36px; border-radius: 50%;
+  display: grid; place-items: center;
+  font-weight: 700; font-size: 0.9rem; font-variant-numeric: tabular-nums;
+  background: var(--surface); color: var(--muted); border: 2px solid var(--line);
+  transition: transform 0.15s;
+}
+.co-done .co-dot { background: var(--good-soft); color: var(--good); border-color: var(--good); }
+.co-recommended .co-dot, .co-current .co-dot {
+  background: var(--accent-soft); color: var(--accent-ink); border-color: var(--accent-strong);
+}
+
+.co-lesson-card {
+  flex: 1; min-width: 0;
+  background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
+  padding: 12px 14px; box-shadow: var(--shadow);
+  transition: border-color 0.12s;
+}
+.co-lesson:hover .co-lesson-card { border-color: var(--accent); }
+.co-lesson:hover .co-dot { transform: scale(1.06); }
+.co-done .co-lesson-card { box-shadow: none; background: var(--surface-2); border-color: transparent; }
+.co-open .co-lesson-card, .co-known .co-lesson-card { box-shadow: none; }
+.co-recommended .co-lesson-card, .co-current .co-lesson-card {
+  border-color: var(--accent);
+  background: linear-gradient(135deg, var(--accent-soft), var(--surface) 65%);
+  padding: 16px 18px;
+}
+
+.co-lesson-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.co-lesson-titles { min-width: 0; }
+.co-state { display: block; color: var(--muted); font-weight: 600; }
+.co-recommended .co-state, .co-current .co-state { color: var(--accent-ink); }
+.co-done .co-state { color: var(--good); }
+.co-known .co-state { color: var(--teal); }
+.co-lesson-title { margin: 2px 0 0; overflow-wrap: anywhere; }
+.co-recommended .co-lesson-title, .co-current .co-lesson-title { font-size: 1.2rem; }
+.co-go { flex: none; }
+.co-lesson-sum { margin: 8px 0 6px; color: var(--ink-2); overflow-wrap: anywhere; }
+.co-lesson-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.co-helpful { margin: 6px 0 0; color: var(--muted); overflow-wrap: anywhere; }
+.co-link {
+  border: 0; background: none; padding: 0; font: inherit; color: var(--accent-ink);
+  text-decoration: underline; text-underline-offset: 2px; cursor: pointer;
+}
+.co-lesson-extra { margin-top: 8px; }
+.co-lesson-extra .btn, .co-unit-check .btn-ghost { text-align: left; justify-content: flex-start; }
+
+.co-foot { display: flex; justify-content: flex-start; border-top: 1px solid var(--line); padding-top: 16px; }
+
+@media (max-width: 760px) {
+  .co-head { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 480px) {
+  .co-lessons::before { left: 13px; }
+  .co-dot { width: 28px; height: 28px; font-size: 0.8rem; margin-top: 12px; }
+  .co-lesson { gap: 8px; }
+  .co-lesson-card { padding: 10px 12px; }
+  .co-recommended .co-lesson-card, .co-current .co-lesson-card { padding: 12px 14px; }
+  .co-lesson-top { flex-direction: column; align-items: stretch; }
+  .co-go { align-self: flex-start; }
+  .co-recommended .co-go, .co-current .co-go { width: 100%; align-self: stretch; }
+  .co-unit-no { width: 30px; height: 30px; font-size: 0.95rem; }
+  .co-unit-check { padding-left: 0; }
+  .co-head-actions .btn-primary { width: 100%; }
+  .co-rec .btn-primary { width: 100%; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .co-dot, .co-lesson-card { transition: none; }
+  .co-lesson:hover .co-dot { transform: none; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .co-card.card.interactive, .co-card.card.interactive:hover { transition: none; transform: none; }
+}

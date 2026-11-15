@@ -52,6 +52,7 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `practice/memoryGame.ts` | Memory game generator + state machine |
 | `profile/store.ts` | Profiles (localStorage), export/import |
 | `profile/recordings.ts` | Recordings (IndexedDB) |
+| `courses/` | Course content (data, one file per course in `content/`), the catalog, and pure models: level estimate, recommended start, recap schedule, tips, play checks, quiz generators (see `docs/COURSES.md`) |
 | `ui/` | React screens and components |
 
 Core/practice/profile modules are pure TypeScript with unit tests (Vitest). Only `audio`, `midi/midiIO`,
@@ -87,5 +88,36 @@ Single-page app, no router library: `Screen` union in `ui/services.ts`, state in
   Imports and snippets are practised alike: the level ladder, with the app playing what the level
   leaves out (heard only — never lit or scored).
 - **Path** — the learning path with completed / next steps.
+- **Courses** — see the Courses section below.
 - **Settings** — MIDI input/output, keyboard range, lit-keys setup with channel probe wizard, volumes,
   session length, computer-keyboard help.
+
+## Courses
+
+Short, plain-English lessons for learning to accompany songs (First Steps, rhythm patterns, theory, play
+by ear, colour, boogie-woogie, Christmas carols). A complete beginner can follow them with no music
+reading and no MIDI piano (on-screen keys or the computer keyboard work everywhere).
+
+- **Content is data.** `src/courses/content/<id>.ts` holds one `Course` (units → lessons → steps and
+  recap cards; types in `courses/types.ts`). `courses/registry.ts` lists them in display order and builds
+  the `CATALOG`. Ids are forever (an ids snapshot test guards them); `docs/COURSES.md` is the authoring guide.
+- **Progress** lives on `Profile`: `lessons` (flat, by lesson id), `courses` (per-course meta: current
+  lesson, placement, passed Checks) and `recap` (Leitner boxes). Store helpers do every write; nothing is
+  written just by opening a screen.
+- **Screens** (`Screen` names in `ui/services.ts`; the header's Courses item stays current on all of them):
+  - `courses` — the estimated level (with its reasons), recap cards ready, a recommended course and all
+    courses with fit / season chips and lesson progress. On arrival it schedules any missing recap cards.
+  - `course` — header with the recommended start and why, units and lessons as a vertical journey (never
+    locked), a unit Check or a lesson Quick check to skip what you know, and "Reset this course".
+  - `lesson` — the lesson player (read, play, quiz and practice steps; memory and colour steps open
+    those screens with a task banner and "Back to lesson").
+  - `check` — a unit Check or a lesson's Quick check. `recap` — today's due cards.
+- **Level only suggests.** It orders courses, sets fit chips, practice starting settings, the tip pool and
+  offers to skip; skipping itself needs evidence (`knownIf`, a passed Check or Quick check).
+- **Home** shows one "Today's tip" card (`courses/tipModel.todaysTip`: recap → First Steps for newcomers →
+  pick up a course → carol season → freshen up a song or a technique tip), deterministic per day.
+  Onboarding's last step and the first-time Home hero also offer First Steps.
+- **Lights.** Courses light only the keys to press now, steadily, and only in play and practice steps.
+  Read, quiz, Home, Courses and Course screens light nothing; diagrams use the on-screen static colour layer.
+- **Audio.** Lesson, Check, Recap, practice, memory and colour screens make sound, so every button that
+  opens one calls `unlockAudio()` first (`ui/screens/courses/courseNav.needsAudio`).

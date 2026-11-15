@@ -16,13 +16,21 @@ export interface Services {
   lights: LightDriver | null;
 }
 
+/** The course lesson step that launched a memory or colour screen (for its task banner and "Back to lesson"). */
+export interface LessonLink { courseId: string; lessonId: string; stepId: string }
+
 export type Screen =
   | { name: 'profiles' }
   | { name: 'onboarding' }
   | { name: 'home' }
   | { name: 'practice'; songId: string; styleId?: string; level?: number }
-  | { name: 'memory'; songId: string }
-  | { name: 'colour'; songId: string }
+  | { name: 'memory'; songId: string; lesson?: LessonLink }
+  | { name: 'colour'; songId: string; lesson?: LessonLink }
   | { name: 'library' }
   | { name: 'path' }
-  | { name: 'settings' };
+  | { name: 'settings' }
+  | { name: 'courses' }
+  | { name: 'course'; courseId: string }
+  | { name: 'lesson'; courseId: string; lessonId: string; stepId?: string; run?: number }
+  | { name: 'check'; courseId: string; unitId?: string; lessonId?: string }   // exactly one of unitId / lessonId
+  | { name: 'recap'; courseId?: string };

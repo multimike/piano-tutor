@@ -38,6 +38,13 @@ export interface PianoKeyboardProps {
   className?: string;
   /** Accessible name (default "Piano keyboard"). */
   ariaLabel?: string;
+  /**
+   * Key names for screen readers: 'notes' (default, e.g. "E4, colour note") or 'hidden' ("White key",
+   * "Black key, marked") when the picture must not give the answer away (a "name this key" quiz).
+   */
+  keyNames?: 'notes' | 'hidden';
+  /** Spoken word for keys on the colour layer (default "colour note"; diagrams say "marked"). */
+  colourWord?: string;
 }
 
 type Light = 'now' | 'next' | 'colour' | 'safe' | 'flash' | '';
@@ -109,6 +116,7 @@ function buildLayout(lowest: Midi, highest: Midi, keyName: KeyName): { keys: Key
 interface KeyProps {
   layout: KeyLayout;
   light: Light;
+  aria: string;
   held: boolean;
   label: string | undefined;
   annotation: string | undefined;
@@ -116,9 +124,8 @@ interface KeyProps {
   interactive: boolean;
 }
 
-const Key = memo(function Key({ layout, light, held, label, annotation, focusable, interactive }: KeyProps) {
+const Key = memo(function Key({ layout, light, aria, held, label, annotation, focusable, interactive }: KeyProps) {
   const cls = `pk-key ${layout.black ? 'pk-black' : 'pk-white'}${light ? ` pk-${light}` : ''}${held ? ' pk-held' : ''}${layout.isC ? ' pk-c' : ''}`;
-  const aria = light ? `${layout.name}, ${LIGHT_WORDS[light]}` : layout.name;
   return (
     <button
       type="button"
@@ -147,6 +154,7 @@ function midiFromTarget(target: EventTarget | null): Midi | null {
 
 export function PianoKeyboard({
   lowest, highest, held, frame, onNote, labels = 'c', keyName = 'C', annotations, className, ariaLabel,
+  keyNames = 'notes', colourWord,
 }: PianoKeyboardProps): JSX.Element {
   const { keys, whites } = useMemo(() => buildLayout(lowest, highest, keyName), [lowest, highest, keyName]);
 
@@ -327,11 +335,14 @@ export function PianoKeyboard({
           else if (labels === 'all') label = k.black ? undefined : k.shortName;
           else if (labels === 'lit') label = light ? (k.black ? k.shortName : k.name) : undefined;
           const anno = light && annotations ? annotations[k.midi] : undefined;
+          const name = keyNames === 'hidden' ? (k.black ? 'Black key' : 'White key') : k.name;
+          const word = light ? (light === 'colour' && colourWord ? colourWord : LIGHT_WORDS[light]) : '';
           return (
             <Key
               key={k.midi}
               layout={k}
               light={light}
+              aria={word ? `${name}, ${word}` : name}
               held={heldSet.has(k.midi)}
               label={label}
               annotation={anno}

@@ -7,7 +7,11 @@ import { useApp } from '../AppContext';
 import { createTestServices, pressKey, renderWithApp, settle } from '../testUtils';
 import { OnboardingScreen } from './OnboardingScreen';
 import { ProfilesScreen } from './ProfilesScreen';
+import { PlayStep } from './onboarding/steps';
 import { exportFileName, readFileText } from './profiles/profileFiles';
+
+// Courses come from a small fixture (it has a First Steps course) so this test does not depend on real content.
+vi.mock('../../courses/registry', async () => (await import('./courses/testCourses')).testRegistry());
 
 /** Mirrors App.tsx routing for the two screens under test and exposes the current screen. */
 function Harness(): JSX.Element {
@@ -203,5 +207,18 @@ describe('ProfilesScreen + OnboardingScreen', () => {
     expect(exportFileName('Sam')).toBe('piano-tutor-sam.json');
     expect(exportFileName('Zoë & Max!')).toBe('piano-tutor-zoe-max.json');
     expect(exportFileName('🎹')).toBe('piano-tutor-profile.json');
+  });
+
+  it('the last onboarding step also offers the First Steps course (and keeps the first-loop button)', () => {
+    function Probe(): JSX.Element {
+      const { screen: s } = useApp();
+      return <output data-testid="screen">{JSON.stringify(s)}</output>;
+    }
+    const { services } = renderWithApp(<><PlayStep headingId="ob-h" /><Probe /></>);
+    expect(screen.getByRole('button', { name: /Play my first chord loop/ }).className).toContain('btn-primary');
+    const resume = vi.spyOn(services.audio, 'resume');
+    fireEvent.click(screen.getByRole('button', { name: 'Start First Steps (no music reading)' }));
+    expect(resume).toHaveBeenCalled();
+    expect(currentScreen()).toEqual({ name: 'course', courseId: 'first-steps' });
   });
 });

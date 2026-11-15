@@ -8,7 +8,7 @@ import {
 } from '../../../practice/coach';
 import { useApp, useProfile } from '../../AppContext';
 import { StageBadge, StatTile } from '../../components/common';
-import { formatMs, gapText, isPathSong, pct, transitionAdvice } from './helpers';
+import { formatMs, gapText, isExerciseSong, isPathSong, pct, transitionAdvice } from './helpers';
 import type { SessionResult } from './usePracticeSession';
 
 export interface SummaryProps {
@@ -100,9 +100,10 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
 
   const isActive = profile.activeSongIds.includes(songId);
   const inRepertoire = profile.repertoire.some(r => r.songId === songId);
-  // Path exercises live on the learning path: they never take an active-song slot or join the repertoire.
-  const offerActive = !isPath && meaningful && !isActive && !inRepertoire && progressAfter.stage !== 'done';
-  const offerRepertoire = !isPath && progressAfter.stage === 'done' && !inRepertoire;
+  // Path and course exercises live on the path / in their lesson: they never take an active-song slot or join the repertoire.
+  const isExercise = isExerciseSong(songId);
+  const offerActive = !isExercise && meaningful && !isActive && !inRepertoire && progressAfter.stage !== 'done';
+  const offerRepertoire = !isExercise && progressAfter.stage === 'done' && !inRepertoire;
 
   const addActive = () => {
     try {

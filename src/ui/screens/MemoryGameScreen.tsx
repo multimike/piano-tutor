@@ -7,15 +7,16 @@
  * After ~3 minutes the screen suggests moving on to practice.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { findSong } from '../../core/curriculum';
 import { noteName } from '../../core/theory';
 import type { ChordChart, GuideFrame, KeyName, Midi } from '../../core/types';
 import { EMPTY_FRAME } from '../../lights/guide';
 import { MAX_LEVEL, MemoryGame, type MemoryRound, type MemoryState } from '../../practice/memoryGame';
 import { useApp, useProfile } from '../AppContext';
+import type { LessonLink } from '../services';
 import { EmptyState } from '../components/common';
 import { PianoKeyboard } from '../components/PianoKeyboard';
-import { useHeldNotes, useNoteInput, useScreenKeys } from '../hooks';
+import { useHeldNotes, useNoteInput, useScreenKeys, useStableSong } from '../hooks';
+import { LessonTaskBanner, useLessonTask } from './lesson/LessonTaskBanner';
 import './MemoryGameScreen.css';
 
 // ─── Constants & copy ────────────────────────────────────────────────────────
@@ -81,10 +82,18 @@ interface Outcome {
 
 // ─── Screen ──────────────────────────────────────────────────────────────────
 
-export function MemoryGameScreen({ songId }: { songId: string }): JSX.Element {
+export interface MemoryGameScreenProps {
+  songId: string;
+  /** Set when a course lesson step launched this screen: a task banner, the step's start level, no celebration lights. */
+  lesson?: LessonLink;
+}
+
+export function MemoryGameScreen({ songId, lesson }: MemoryGameScreenProps): JSX.Element {
   const profile = useProfile();
   const { navigate } = useApp();
-  const song = useMemo(() => findSong(songId, profile), [songId, profile]);
+  // Stable across profile writes: a course song is rebuilt on each lookup (see useStableSong).
+  const song = useStableSong(songId, profile);
+  const task = useLessonTask(lesson, 'memory');
 
   if (!song) {
     return (
@@ -98,7 +107,25 @@ export function MemoryGameScreen({ songId }: { songId: string }): JSX.Element {
       </div>
     );
   }
-  return <MemoryGameBody songId={songId} songTitle={song.title} chart={song.chart} keyName={song.chart.key} />;
+  const body = (
+    <MemoryGameBody
+      songId={songId}
+      songTitle={song.title}
+      chart={song.chart}
+      keyName={song.chart.key}
+      inLesson={!!task}
+      onRoundWon={task?.bump}
+      startLevel={task ? task.step.startLevel ?? 1 : undefined}
+      listenLights={task ? !task.step.byEar : true}
+    />
+  );
+  if (!task) return body;
+  return (
+    <div className="stack">
+      <LessonTaskBanner {...task.banner} />
+      {body}
+    </div>
+  );
 }
 
 interface BodyProps {
@@ -106,17 +133,27 @@ interface BodyProps {
   songTitle: string;
   chart: ChordChart;
   keyName: KeyName;
+  /** Called once per round won. */
+  onRoundWon?: () => void;
+  /** Level to start at (default: the best level reached on this song, else 1). */
+  startLevel?: number;
+  /** Light each shape while the phrase plays (default true; false = by ear: screen and lit keys stay dark). */
+  listenLights?: boolean;
+  /** Launched from a course lesson: no celebration lights, no "practise the song" detour. */
+  inLesson?: boolean;
 }
 
-function MemoryGameBody({ songId, songTitle, chart, keyName }: BodyProps): JSX.Element {
+function MemoryGameBody({ songId, songTitle, chart, keyName, onRoundWon, startLevel, listenLights = true, inLesson = false }: BodyProps): JSX.Element {
   const profile = useProfile();
   const { services, navigate, back, unlockAudio } = useApp();
   const { audio, profiles } = services;
+  const onRoundWonRef = useRef(onRoundWon);
+  onRoundWonRef.current = onRoundWon;
 
   const [game] = useState(() => {
     gamesStarted += 1;
     const seed = profile.sessions.length * 7919 + gamesStarted;
-    return new MemoryGame(chart, profile.memoryBest[songId] ?? 1, seed);
+    return new MemoryGame(chart, startLevel ?? profile.memoryBest[songId] ?? 1, seed);
   });
   const [gs, setGs] = useState<MemoryState>(() => game.getState());
   const [playing, setPlaying] = useState(false);
@@ -124,7 +161,7 @@ function MemoryGameBody({ songId, songTitle, chart, keyName }: BodyProps): JSX.E
   const [revealItem, setRevealItem] = useState<number | null>(null);
   const [revealDone, setRevealDone] = useState(false);
   const [celebrating, setCelebrating] = useState(false);
-  const [earsOnly, setEarsOnly] = useState(false);
+  const [earsOnly, setEarsOnly] = useState(!listenLights);
   const [message, setMessage] = useState('');
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const [roundsWon, setRoundsWon] = useState(0);
@@ -216,10 +253,12 @@ function MemoryGameBody({ songId, songTitle, chart, keyName }: BodyProps): JSX.E
       };
       setOutcome(out);
       setRoundsWon(r => r + 1);
+      onRoundWonRef.current?.();
       setCelebrating(true);
       later(() => setCelebrating(false), CELEBRATE_MS);
       audio.celebrate();
-      services.lights?.celebrate();
+      // Course lessons never sweep the lit keys (steady keys-to-press only).
+      if (!inLesson) services.lights?.celebrate();
       if (levelUp) {
         try { profiles.setMemoryBest(profile.id, songId, after.level); } catch { /* keep playing */ }
       }
@@ -251,7 +290,7 @@ function MemoryGameBody({ songId, songTitle, chart, keyName }: BodyProps): JSX.E
     } else if (after.position > before.position) {
       setMessage(`${after.position} of ${n} — keep going.`);
     }
-  }, [audio, clearTimers, later, profile.id, profiles, services, songId]);
+  }, [audio, clearTimers, inLesson, later, profile.id, profiles, services, songId]);
 
   useNoteInput(e => {
     if (e.type !== 'on') return;
@@ -288,11 +327,11 @@ function MemoryGameBody({ songId, songTitle, chart, keyName }: BodyProps): JSX.E
 
   // ── Lights (screen + lit keys) ──
   const frame = useMemo<GuideFrame>(() => {
-    if (celebrating) return frameOf([], true);
-    if (view === 'playing' && !earsOnly && activeItem !== null) return frameOf(round.items[activeItem]?.midis ?? []);
+    if (celebrating && !inLesson) return frameOf([], true);
+    if (view === 'playing' && !earsOnly && listenLights && activeItem !== null) return frameOf(round.items[activeItem]?.midis ?? []);
     if (view === 'fail' && revealItem !== null) return frameOf(round.items[revealItem]?.midis ?? []);
     return EMPTY_FRAME;
-  }, [activeItem, celebrating, earsOnly, revealItem, round, view]);
+  }, [activeItem, celebrating, earsOnly, inLesson, listenLights, revealItem, round, view]);
 
   useEffect(() => {
     const lights = services.lights;
@@ -327,7 +366,7 @@ function MemoryGameBody({ songId, songTitle, chart, keyName }: BodyProps): JSX.E
       break;
     case 'playing':
       title = 'Listening…';
-      text = earsOnly ? 'Ears only — no lights. Picture the shapes as they go by.' : 'Watch the lit keys as each shape sounds.';
+      text = earsOnly || !listenLights ? 'Ears only — no lights. Picture the shapes as they go by.' : 'Watch the lit keys as each shape sounds.';
       break;
     case 'yourTurn':
       title = 'Your turn';
@@ -343,7 +382,7 @@ function MemoryGameBody({ songId, songTitle, chart, keyName }: BodyProps): JSX.E
       break;
   }
 
-  const showEarsHint = !earsOnly && level >= EARS_ONLY_SUGGEST_LEVEL && (view === 'ready' || view === 'success');
+  const showEarsHint = listenLights && !earsOnly && level >= EARS_ONLY_SUGGEST_LEVEL && (view === 'ready' || view === 'success');
 
   return (
     <div className="mg">
@@ -361,7 +400,7 @@ function MemoryGameBody({ songId, songTitle, chart, keyName }: BodyProps): JSX.E
         </div>
       </header>
 
-      {warmedUp && (
+      {warmedUp && !inLesson && (
         <section className="mg-warm card" aria-label="Warm-up done">
           <div>
             <h2 className="mg-warm-title">Warmed up — let's practise</h2>
@@ -491,7 +530,8 @@ function MemoryGameBody({ songId, songTitle, chart, keyName }: BodyProps): JSX.E
             <input
               type="checkbox"
               role="switch"
-              checked={earsOnly}
+              checked={earsOnly || !listenLights}
+              disabled={!listenLights}
               onChange={e => setEarsOnly(e.target.checked)}
               aria-describedby="mg-ears-desc"
             />

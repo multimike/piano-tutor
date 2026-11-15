@@ -816,3 +816,53 @@ export function detectKeyFromChords(chords: Chord[], weights?: number[]): { key:
   });
   return detectKey(pcs, w);
 }
+
+// ─── Intervals and extra scales (courses) ───────────────────────────────────
+
+/** Interval names by size in half steps, 0..12 (12 = octave). `name` is the plain learner-facing name. */
+export const INTERVAL_NAMES: readonly { semitones: number; short: string; name: string }[] = [
+  { semitones: 0, short: 'P1', name: 'unison' },
+  { semitones: 1, short: 'm2', name: 'minor 2nd (half step)' },
+  { semitones: 2, short: 'M2', name: 'major 2nd (whole step)' },
+  { semitones: 3, short: 'm3', name: 'minor 3rd' },
+  { semitones: 4, short: 'M3', name: 'major 3rd' },
+  { semitones: 5, short: 'P4', name: '4th' },
+  { semitones: 6, short: 'TT', name: 'tritone' },
+  { semitones: 7, short: 'P5', name: '5th' },
+  { semitones: 8, short: 'm6', name: 'minor 6th' },
+  { semitones: 9, short: 'M6', name: 'major 6th' },
+  { semitones: 10, short: 'm7', name: 'minor 7th' },
+  { semitones: 11, short: 'M7', name: 'major 7th' },
+  { semitones: 12, short: 'P8', name: 'octave' },
+];
+
+/**
+ * Plain name of an interval: |n| mod 12 ('unison', 'major 3rd', …), except that any non-zero
+ * multiple of 12 is 'octave'. Throws on a non-finite input.
+ */
+export function intervalName(semitones: number): string {
+  if (!Number.isFinite(semitones)) throw new Error(`Invalid interval: ${semitones}`);
+  const n = Math.abs(Math.round(semitones));
+  if (n !== 0 && n % 12 === 0) return INTERVAL_NAMES[12].name;
+  return INTERVAL_NAMES[n % 12].name;
+}
+
+function scaleFrom(key: KeyName, steps: readonly number[]): PitchClass[] {
+  const t = keyToPc(key);
+  return steps.map((s) => mod12(t + s));
+}
+
+/** Blues scale pitch classes: root, ♭3, 4, ♭5, 5, ♭7 (C → C E♭ F G♭ G B♭). */
+export function bluesScale(key: KeyName): PitchClass[] {
+  return scaleFrom(key, [0, 3, 5, 6, 7, 10]);
+}
+
+/** Major pentatonic pitch classes: 1 2 3 5 6 (C → C D E G A). */
+export function majorPentatonic(key: KeyName): PitchClass[] {
+  return scaleFrom(key, [0, 2, 4, 7, 9]);
+}
+
+/** Minor pentatonic pitch classes: 1 ♭3 4 5 ♭7 (C → C E♭ F G B♭). */
+export function minorPentatonic(key: KeyName): PitchClass[] {
+  return scaleFrom(key, [0, 3, 5, 7, 10]);
+}

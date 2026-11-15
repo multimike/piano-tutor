@@ -34,7 +34,9 @@
 .hm-hero-title { font-size: 1.7rem; margin: 0 0 8px; overflow-wrap: anywhere; }
 .hm-hero-badge { margin-bottom: 8px; }
 .hm-hero-body { margin: 0; color: var(--ink-2); max-width: 58ch; }
+.hm-hero-actions { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
 .hm-hero-btn { position: relative; z-index: 1; }
+.hm-hero-alt { white-space: normal; text-align: center; }
 
 /* A few soft key-lights in the corner of the hero. */
 .hm-hero-keys {
@@ -130,7 +132,13 @@
   margin: 0; color: var(--ink-2);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
-.hm-path .row, .hm-progs > div:last-child, .hm-warm > div:last-child { margin-top: auto; }
+.hm-path .row, .hm-progs > div:last-child, .hm-warm > div:last-child, .hm-tip > div:last-child { margin-top: auto; }
+
+/* Today's tip */
+.hm-tip-head { gap: 8px; flex-wrap: wrap; }
+.hm-tip-title { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
+.hm-tip-text { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
+.hm-tip .btn { white-space: normal; text-align: center; }
 
 /* Warm-up */
 .hm-warm-text { margin: 0; color: var(--ink-2); }
@@ -155,6 +163,7 @@
   .hm-hero { grid-template-columns: minmax(0, 1fr); padding: 20px 18px; }
   .hm-hero-title { font-size: 1.4rem; }
   .hm-hero-keys { display: none; }
+  .hm-hero-actions { align-items: stretch; }
   .hm-avatar { width: 46px; height: 46px; font-size: 1.45rem; }
 }
 
