@@ -132,3 +132,10 @@
   .ob-detector-pulse { animation: none; }
   .ob-progress li, .ob-detector { transition: none; }
 }
+
+/* Keyboard size by pressing the lowest and highest keys */
+.ob-range { margin: 0; font-weight: 600; }
+.ob-finder { display: grid; gap: 8px; justify-items: start; }
+.ob-finder .ob-detector { width: 100%; }
+.ob-finder-problem { display: block; margin-top: 4px; }
+.ob-finder-actions { display: flex; gap: 8px; }

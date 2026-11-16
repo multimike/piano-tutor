@@ -7,7 +7,9 @@ import { CATALOG } from '../../../courses/registry';
 import { useApp, useProfile } from '../../AppContext';
 import { Segmented } from '../../components/common';
 import { useHeldNotes, useNoteInput } from '../../hooks';
+import { describeRange } from '../settings/presets';
 import { KeyMap } from './KeyMap';
+import { KeyRangeFinder } from './KeyRangeFinder';
 
 interface Heard { midi: Midi; source: InputSource; inputId?: string }
 
@@ -156,9 +158,7 @@ export function KeyboardStep({ headingId, onNext, onBack, lit: litProp, onLitCha
   const setLit = (a: LitAnswer) => { setLitLocal(a); onLitChange?.(a); };
   const size = SIZES.find(s => s.lowest === keyboardLowest && s.highest === keyboardHighest)?.keys ?? 0;
 
-  const chooseSize = (keys: number) => {
-    const s = SIZES.find(x => x.keys === keys);
-    if (!s) return;
+  const setRange = (lowest: Midi, highest: Midi) => {
     updateProfile(p => {
       const l = p.settings.lights;
       // Lit keys aren't set up yet: their range is simply the keyboard's (Settings can change it later).
@@ -167,12 +167,16 @@ export function KeyboardStep({ headingId, onNext, onBack, lit: litProp, onLitCha
         ...p,
         settings: {
           ...p.settings,
-          keyboardLowest: s.lowest,
-          keyboardHighest: s.highest,
-          lights: follow ? { ...l, lowest: s.lowest, highest: s.highest } : l,
+          keyboardLowest: lowest,
+          keyboardHighest: highest,
+          lights: follow ? { ...l, lowest, highest } : l,
         },
       };
     });
+  };
+  const chooseSize = (keys: number) => {
+    const s = SIZES.find(x => x.keys === keys);
+    if (s) setRange(s.lowest, s.highest);
   };
 
   /** Pick the output the lit keys will use, so Settings → Lit keys is ready to go (lights stay off for now). */
@@ -209,7 +213,13 @@ export function KeyboardStep({ headingId, onNext, onBack, lit: litProp, onLitCha
           onChange={chooseSize}
           options={SIZES.map(s => ({ value: s.keys, label: `${s.keys} keys` }))}
         />
-        <p className="small muted ob-hint">Not sure? A full-size piano has 88. You can change this any time in Settings.</p>
+        {size === 0 && (
+          <p className="small ob-range" aria-live="polite">Your keyboard: {describeRange(keyboardLowest, keyboardHighest)}</p>
+        )}
+        <p className="small muted ob-hint">
+          Not sure? Press its lowest and highest keys and we'll work it out. You can change this any time in Settings.
+        </p>
+        <KeyRangeFinder onFound={r => setRange(r.lowest, r.highest)} />
       </div>
 
       <div className="ob-q">
