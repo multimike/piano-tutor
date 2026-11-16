@@ -193,7 +193,8 @@ export function AppProvider({ services, children }: { services: Services; childr
   }, [midi]);
 
   // React cleanups don't run when the tab closes or reloads: leave the piano dark and its light
-  // channel audible again. Back/forward-cache restores re-mute on the next render (resync for safety).
+  // channel audible again. release() keeps the driver's frame, so a back/forward-cache restore
+  // re-mutes and re-lights the keys the screen showed (resync) without waiting for its next frame.
   useEffect(() => {
     const onHide = () => lightsRef.current?.release();
     const onShow = (e: PageTransitionEvent) => { if (e.persisted) lightsRef.current?.resync(); };

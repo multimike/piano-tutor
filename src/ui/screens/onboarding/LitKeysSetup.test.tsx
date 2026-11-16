@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { useEffect } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MidiManager } from '../../../midi/midiIO';
@@ -331,5 +331,180 @@ describe('Onboarding: lit keys set up right away', () => {
     sent();
     fake.plug(PIANO);
     expect(sent()).toEqual([[0x81, 60, 0]]);
+  });
+});
+
+describe('Onboarding: leaving the Casio check forward means "Yes"', () => {
+  const PRESET = { enabled: true, outputId: 'casio', channel: 4, muteChannel: true, lowest: 36, highest: 96 };
+  const CHORD_OFF_THEN_MUTE = [[0x83, 60, 0], [0x83, 64, 0], [0x83, 67, 0], [0xb3, 123, 0], [0xb3, 7, 100], [0xb3, 7, 0]];
+  const playLine = () => document.querySelector('.ob-play-lit') as HTMLElement | null;
+
+  it('C E G lit, then Next: lit keys are on with the preset, the chord is cleaned up first, and "Let\'s play" says so', async () => {
+    const { services, sent, lights, yesLit } = await start([CASIO]);
+    await yesLit();
+    expect(ons(sent())).toHaveLength(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(lights()).toMatchObject(PRESET);
+    // Same order as "Yes, they lit up": the check's driver turns its chord off and gives the volume
+    // back, then the app's own driver mutes the channel.
+    expect(sent()).toEqual(CHORD_OFF_THEN_MUTE);
+    await settle();
+    expect(screen.getByRole('heading', { level: 1, name: "Let's play" })).toBeTruthy();
+    expect(services.lights).not.toBeNull();
+    expect(within(playLine()!).getByText('Lit keys are on — channel 4.')).toBeTruthy();
+    services.lights!.render({ now: [60], next: [], colour: [], safe: [], flash: [] });
+    expect(sent()).toEqual([[0x93, 60, 100]]);
+  });
+
+  it('C E G lit, then "Skip setup": lit keys are on with the preset when the learner gets home', async () => {
+    const { services, sent, lights, yesLit } = await start([CASIO]);
+    await yesLit();
+    sent();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip setup' }));
+    expect(screen.getByTestId('screen').textContent).toBe('home');
+    expect(lights()).toMatchObject(PRESET);
+    expect(sent()).toEqual(CHORD_OFF_THEN_MUTE);
+    await settle();
+    expect(services.lights).not.toBeNull();
+  });
+
+  it('the chord went dark after the safety timeout, then Next: still "Yes" (they saw it light)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { lights, yesLit } = await start([CASIO]);
+    await yesLit();
+    act(() => { vi.advanceTimersByTime(10_000); });
+    expect(within(litStatus()).getByText(/They went dark to be safe/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(lights()).toMatchObject(PRESET);
+  });
+
+  it('Back does not mean "Yes": lit keys stay off and the check is asked again', async () => {
+    const { sent, lights, yesLit } = await start([CASIO]);
+    await yesLit();
+    sent();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(lights().enabled).toBe(false);
+    expect(sent()).toEqual(CHORD_OFF_THEN_MUTE.slice(0, -1)); // off, volume back, no mute
+    fireEvent.click(screen.getByRole('button', { name: /^Next/ }));
+    await appear();
+    expect(within(litStatus()).getByText('Did C, E and G light up?')).toBeTruthy();
+    expect(lights().enabled).toBe(false);
+  });
+
+  it('C E G lit, then "No" (no lit keys) and Next: the set-up is gone, so lit keys stay off', async () => {
+    const { lights, yesLit } = await start([CASIO]);
+    await yesLit();
+    expect(within(litStatus()).getByText('Did C, E and G light up?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('heading', { level: 1, name: "Let's play" })).toBeTruthy();
+    expect(lights().enabled).toBe(false);
+  });
+
+  it('C E G lit, then Back and "Skip setup" from the first step: lit keys stay off', async () => {
+    const { lights, yesLit } = await start([CASIO]);
+    await yesLit();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Skip setup' }));
+    expect(screen.getByTestId('screen').textContent).toBe('home');
+    expect(lights().enabled).toBe(false);
+  });
+
+  it('nothing was lit yet (the first light waits a moment), then Next: lit keys stay off', async () => {
+    const { sent, lights } = await start([CASIO]);
+    fireEvent.click(screen.getByRole('button', { name: 'Yes, it lights up' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    await appear();
+    expect(lights().enabled).toBe(false);
+    expect(ons(sent())).toEqual([]);
+  });
+
+  it('Next during the channel search, after the Casio hint, while waiting or after "Set up later": lit keys stay off', async () => {
+    // Channel search (unknown keyboard).
+    let s = await start([PIANO]);
+    await s.yesLit();
+    expect(within(litStatus()).getByText('Is middle C lit?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(s.lights().enabled).toBe(false);
+    cleanup();
+
+    // Casio "No" → the hint.
+    s = await start([CASIO]);
+    await s.yesLit();
+    fireEvent.click(screen.getByRole('button', { name: "No, they didn't" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(s.lights().enabled).toBe(false);
+    cleanup();
+
+    // Casio "No" → hint → search every channel.
+    s = await start([CASIO]);
+    await s.yesLit();
+    fireEvent.click(screen.getByRole('button', { name: "No, they didn't" }));
+    fireEvent.click(screen.getByRole('button', { name: 'Search every channel' }));
+    expect(within(litStatus()).getByText('Is middle C lit?')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Skip setup' }));
+    expect(s.lights().enabled).toBe(false);
+    cleanup();
+
+    // No keyboard yet ('waiting').
+    s = await start([]);
+    await s.yesLit();
+    expect(screen.getByText(/Plug your keyboard in/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(s.lights().enabled).toBe(false);
+    cleanup();
+
+    // "Set up later" on the Casio check.
+    s = await start([CASIO]);
+    await s.yesLit();
+    fireEvent.click(screen.getByRole('button', { name: 'Set up later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(s.lights()).toMatchObject({ enabled: false, outputId: 'casio' });
+  });
+
+  it('"Let\'s play" after "Yes, it lights up" but lit keys still off: "Set them up" goes back to the Keyboard step', async () => {
+    const { lights, yesLit } = await start([PIANO]);
+    await yesLit();
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(lights().enabled).toBe(false);
+    const line = playLine()!;
+    expect(line.textContent).toBe("Lit keys aren't on yet. Set them up — or any time in Settings → Lit keys.");
+    fireEvent.click(within(line).getByRole('button', { name: 'Set them up' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Your keyboard' })).toBeTruthy();
+    await appear();
+    expect(within(litStatus()).getByText('Is middle C lit?')).toBeTruthy();
+  });
+
+  it('"Let\'s play" after "Set up later": "Set them up" goes back to the Casio check itself, not the "later" note', async () => {
+    const { lights, yesLit } = await start([CASIO]);
+    await yesLit();
+    fireEvent.click(screen.getByRole('button', { name: 'Set up later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    const line = playLine()!;
+    expect(line.textContent).toBe("Lit keys aren't on yet. Set them up — or any time in Settings → Lit keys.");
+    fireEvent.click(within(line).getByRole('button', { name: 'Set them up' }));
+    expect(screen.getByRole('heading', { level: 1, name: 'Your keyboard' })).toBeTruthy();
+    await appear();
+    expect(within(litStatus()).getByText('Did C, E and G light up?')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Set them up now' })).toBeNull();
+    // Back from "Let's play" still keeps the "later" choice.
+    fireEvent.click(screen.getByRole('button', { name: 'Set up later' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    expect(screen.getByRole('button', { name: 'Set them up now' })).toBeTruthy();
+    expect(lights().enabled).toBe(false);
+  });
+
+  it('"Let\'s play" says nothing about lit keys after "No" or without an answer', async () => {
+    await start([CASIO]);
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('heading', { level: 1, name: "Let's play" })).toBeTruthy();
+    expect(playLine()).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    fireEvent.click(screen.getByRole('button', { name: 'No' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }));
+    expect(screen.getByRole('heading', { level: 1, name: "Let's play" })).toBeTruthy();
+    expect(playLine()).toBeNull();
+    expect(screen.queryByText(/Lit keys/)).toBeNull();
   });
 });

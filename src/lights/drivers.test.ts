@@ -37,6 +37,7 @@ const cfg = (over: Partial<LightConfig> = {}): LightConfig => ({
 });
 
 const frame = (over: Partial<GuideFrame> = {}): GuideFrame => ({ now: [], next: [], colour: [], safe: [], flash: [], ...over });
+const ons = (bytes: number[][]) => bytes.filter(b => (b[0] & 0xf0) === 0x90 && b[2] > 0);
 
 /** Like MidiManager.send: drops (returns false) while the output is not reachable. */
 function unpluggableMidi(): { send: (bytes: number[], outputId?: string) => boolean; sent: number[][]; online: boolean } {
@@ -371,6 +372,58 @@ describe('MidiChannelLightDriver when the output is not reachable yet', () => {
     expect(m.take()).toEqual([[0xb1, 7, 0], [0x91, 62, 100]]);
     d.dispose();
     expect(m.take()).toEqual([[0x81, 62, 0], [0xb1, 123, 0], [0xb1, 7, 100]]);
+  });
+
+  it('release() then resync() (back/forward-cache restore) mutes and re-lights the last frame', () => {
+    const m = fakeMidi();
+    const d = new MidiChannelLightDriver(m, cfg({ muteChannel: true, channel: 4 }));
+    d.render(frame({ now: [60, 64, 67] }));
+    m.take();
+    d.release();
+    expect(m.take()).toEqual([[0x83, 60, 0], [0x83, 64, 0], [0x83, 67, 0], [0xb3, 123, 0], [0xb3, 7, 100]]);
+    d.resync();
+    expect(m.take()).toEqual([[0xb3, 7, 0], [0x93, 60, 100], [0x93, 64, 100], [0x93, 67, 100]]);
+    // The same frame rendered again afterwards changes nothing.
+    d.render(frame({ now: [60, 64, 67] }));
+    expect(m.take()).toEqual([]);
+  });
+
+  it('clear() then resync() stays dark (a screen that cleared its lights), also across release()', () => {
+    const m = fakeMidi();
+    const d = new MidiChannelLightDriver(m, cfg({ muteChannel: true, channel: 4 }));
+    d.render(frame({ now: [60] }));
+    d.clear();
+    m.take();
+    d.resync();
+    expect(ons(m.take())).toEqual([]);
+    d.release();
+    m.take();
+    d.resync();
+    expect(m.take()).toEqual([[0xb3, 7, 0]]); // muted again, nothing lit
+  });
+
+  it('a disposed driver stays dark: resync() after release() or dispose() sends nothing', () => {
+    const m = fakeMidi();
+    const d = new MidiChannelLightDriver(m, cfg({ muteChannel: true, channel: 4 }));
+    d.render(frame({ now: [60] }));
+    d.release();
+    d.dispose();
+    m.take();
+    d.resync();
+    d.release();
+    expect(m.take()).toEqual([]);
+  });
+
+  it('release() stops a celebration sweep; resync() lights only the keys to press', () => {
+    const m = fakeMidi();
+    const d = new MidiChannelLightDriver(m, cfg({ lowest: 60, highest: 72 }));
+    d.render(frame({ now: [64], celebrate: true }));
+    d.release();
+    m.take();
+    vi.runAllTimers();
+    expect(m.take()).toEqual([]); // no sweep steps after release
+    d.resync();
+    expect(ons(m.take())).toEqual([[0x90, 64, 100]]);
   });
 });
 

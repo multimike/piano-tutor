@@ -1,5 +1,5 @@
 /** The three onboarding steps: connect, keyboard, play. */
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { LEARNING_PATH } from '../../../core/curriculum';
 import { noteName } from '../../../core/theory';
 import type { InputSource, Midi } from '../../../core/types';
@@ -10,7 +10,7 @@ import { useHeldNotes, useNoteInput } from '../../hooks';
 import { describeRange, likelyLightOutput } from '../settings/presets';
 import { KeyMap } from './KeyMap';
 import { KeyRangeFinder } from './KeyRangeFinder';
-import { LitKeysSetup } from './LitKeysSetup';
+import { LitKeysSetup, type CommitOnLeave } from './LitKeysSetup';
 
 interface Heard { midi: Midi; source: InputSource; inputId?: string }
 
@@ -147,7 +147,7 @@ const SIZES = [
 export type LitAnswer = 'yes' | 'no' | '';
 
 export function KeyboardStep({
-  headingId, onNext, onBack, lit: litProp, onLitChange, litLater: litLaterProp, onLitLaterChange,
+  headingId, onNext, onBack, lit: litProp, onLitChange, litLater: litLaterProp, onLitLaterChange, commitOnLeave: commitProp,
 }: StepProps & {
   /** The lit-keys answer, kept by the onboarding screen so Back/Next doesn't forget it. */
   lit?: LitAnswer;
@@ -155,8 +155,15 @@ export function KeyboardStep({
   /** "Set up later" for the lit keys, kept by the onboarding screen too. */
   litLater?: boolean;
   onLitLaterChange?: (later: boolean) => void;
+  /**
+   * Filled by the lit-keys set-up: what leaving forward means for it (C E G shown → "Yes"). Pass one
+   * when something outside the step also leaves forward (the onboarding screen's "Skip setup").
+   */
+  commitOnLeave?: CommitOnLeave;
 }): JSX.Element {
   const { updateProfile, midiStatus } = useApp();
+  const ownCommit: CommitOnLeave = useRef(null);
+  const commitOnLeave = commitProp ?? ownCommit;
   const profile = useProfile();
   const { keyboardLowest, keyboardHighest, lights } = profile.settings;
   const [litLocal, setLitLocal] = useState<LitAnswer>(() => (lights.enabled || lights.outputId ? 'yes' : ''));
@@ -239,13 +246,13 @@ export function KeyboardStep({
           {lit === 'yes' && <p className="small">Lovely — they make great guides. Let's get them working.</p>}
           {lit === 'no' && <p className="small">No problem — the keyboard on screen will show you where to play.</p>}
         </div>
-        {lit === 'yes' && <LitKeysSetup later={litLater} onLaterChange={setLitLater} />}
+        {lit === 'yes' && <LitKeysSetup later={litLater} onLaterChange={setLitLater} commitOnLeave={commitOnLeave} />}
       </div>
 
       <div className="ob-actions">
         {onBack && <button type="button" className="btn btn-ghost" onClick={onBack}>Back</button>}
         <span className="spacer" />
-        <button type="button" className="btn btn-primary" onClick={onNext}>Next</button>
+        <button type="button" className="btn btn-primary" onClick={() => { commitOnLeave.current?.(); onNext(); }}>Next</button>
       </div>
     </div>
   );
@@ -253,8 +260,19 @@ export function KeyboardStep({
 
 // ─── 3. Let's play ───────────────────────────────────────────────────────────
 
-export function PlayStep({ headingId, onBack }: Omit<StepProps, 'onNext'>): JSX.Element {
+export function PlayStep({ headingId, onBack, lit, onSetUpLights }: Omit<StepProps, 'onNext'> & {
+  /** The Keyboard step's lit-keys answer: after "Yes, it lights up" this step says where they stand. */
+  lit?: LitAnswer;
+  /**
+   * "Set them up": back to the Keyboard step's lit-keys set-up itself (not its "Set up later" note).
+   * Defaults to onBack.
+   */
+  onSetUpLights?: () => void;
+}): JSX.Element {
   const { unlockAudio, navigate } = useApp();
+  const lights = useProfile().settings.lights;
+  const litOn = lights.enabled && !!lights.outputId;
+  const setUpLights = onSetUpLights ?? onBack;
   const first = LEARNING_PATH[0];
   // One sentence is plenty here: the first sentence of the step's goal.
   const sentence = first ? (first.goal.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? first.goal) : 'Play four chords in a loop while the band plays along.';
@@ -285,6 +303,22 @@ export function PlayStep({ headingId, onBack }: Omit<StepProps, 'onNext'>): JSX.
           </button>
         )}
       </div>
+      {lit === 'yes' && (
+        <p className="small ob-play-lit">
+          {litOn ? (
+            <>
+              <span className="ob-play-lit-mark" aria-hidden="true">✓</span>
+              <span>Lit keys are on — channel {lights.channel}.</span>
+            </>
+          ) : (
+            <span>
+              Lit keys aren't on yet.
+              {setUpLights && <> <button type="button" className="btn btn-sm" onClick={setUpLights}>Set them up</button></>}
+              {' '}— or any time in Settings → Lit keys.
+            </span>
+          )}
+        </p>
+      )}
       <div className="ob-actions">
         {onBack && <button type="button" className="btn btn-ghost" onClick={onBack}>Back</button>}
       </div>

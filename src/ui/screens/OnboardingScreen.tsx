@@ -4,6 +4,7 @@
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { useApp, useProfile } from '../AppContext';
+import type { CommitOnLeave } from './onboarding/LitKeysSetup';
 import { ConnectStep, KeyboardStep, PlayStep, type LitAnswer } from './onboarding/steps';
 import './OnboardingScreen.css';
 
@@ -16,6 +17,8 @@ export function OnboardingScreen(): JSX.Element {
   const [step, setStep] = useState(0);
   const [lit, setLit] = useState<LitAnswer>(() => (profile.settings.lights.enabled || profile.settings.lights.outputId ? 'yes' : ''));
   const [litLater, setLitLater] = useState(false);
+  /** Filled by the Keyboard step's lit-keys set-up while it is shown ("Skip setup" leaves forward too). */
+  const commitOnLeave: CommitOnLeave = useRef(null);
   const firstRender = useRef(true);
 
   // Move focus to the new step's heading so screen-reader and keyboard users land in the right place.
@@ -41,7 +44,11 @@ export function OnboardingScreen(): JSX.Element {
           <span className="ob-avatar" aria-hidden="true">{profile.avatar}</span>
           <span className="small muted">Hi {profile.name} — let's get you playing.</span>
         </div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate({ name: 'home' })}>
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm"
+          onClick={() => { commitOnLeave.current?.(); navigate({ name: 'home' }); }}
+        >
           Skip setup
         </button>
       </div>
@@ -64,8 +71,8 @@ export function OnboardingScreen(): JSX.Element {
 
       <div className="card ob-card">
         {step === 0 && <ConnectStep headingId={headingId} onNext={next} />}
-        {step === 1 && <KeyboardStep headingId={headingId} onNext={next} onBack={prev} lit={lit} onLitChange={setLit} litLater={litLater} onLitLaterChange={setLitLater} />}
-        {step === 2 && <PlayStep headingId={headingId} onBack={prev} />}
+        {step === 1 && <KeyboardStep headingId={headingId} onNext={next} onBack={prev} lit={lit} onLitChange={setLit} litLater={litLater} onLitLaterChange={setLitLater} commitOnLeave={commitOnLeave} />}
+        {step === 2 && <PlayStep headingId={headingId} onBack={prev} lit={lit} onSetUpLights={() => { setLitLater(false); prev(); }} />}
       </div>
     </section>
   );

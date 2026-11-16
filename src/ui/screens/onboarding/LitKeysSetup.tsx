@@ -13,8 +13,13 @@
  * "Set up later", page hide and after a safety timeout. Lit keys are switched on through the
  * profile, so the app's own driver (services.lights) picks them up exactly as after Settings.
  * The lights are steady — only the keys to look at, never blinking.
+ *
+ * Leaving forward (Next, Skip setup) while the preset's C E G was shown counts as "Yes": the keys lit
+ * in front of the learner. The step calls `commitOnLeave` before it moves on; this component fills it
+ * with what its current view means (only the 'check' view, after the chord was sent, saves anything).
+ * Back doesn't call it, and nothing is ever saved from an unmount cleanup.
  */
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState, type MutableRefObject } from 'react';
 import type { LightConfig } from '../../../core/types';
 import { useApp, useProfile } from '../../AppContext';
 import { likelyLightOutput, suggestLightDevice, TEST_CHORD, TEST_LIGHTS_MS } from '../settings/presets';
@@ -29,10 +34,18 @@ type Stage = 'check' | 'hint' | 'find';
 export const LIT_STATUS_DELAY_MS = 100;
 type View = 'later' | 'done' | 'waiting' | 'choose' | Stage | 'exhausted';
 
-export function LitKeysSetup({ later, onLaterChange }: {
+/**
+ * Filled by LitKeysSetup while it is shown: what leaving the step forward (Next, Skip setup) means for
+ * its current view. Null when nothing is shown. Call it right before moving on, never on Back.
+ */
+export type CommitOnLeave = MutableRefObject<(() => void) | null>;
+
+export function LitKeysSetup({ later, onLaterChange, commitOnLeave }: {
   /** "Set up later" was chosen (kept by the onboarding screen so Back/Next doesn't forget it). */
   later: boolean;
   onLaterChange(later: boolean): void;
+  /** See CommitOnLeave. */
+  commitOnLeave?: CommitOnLeave;
 }): JSX.Element {
   const { services, midiStatus, updateProfile } = useApp();
   const profile = useProfile();
@@ -144,6 +157,18 @@ export function LitKeysSetup({ later, onLaterChange }: {
     }));
     setConfirming(true);
   };
+
+  // ─── leaving forward ────────────────────────────────────────────────────────
+  // C E G was sent on the known keyboard's preset (lit now, or dark again after the safety timeout):
+  // the learner saw it light, so moving on means "Yes". Anywhere else we can't know the channel.
+  const onLeave = useRef<() => void>(() => undefined);
+  onLeave.current = view === 'check' && chord.sent > 0 ? presetYes : () => undefined;
+  useEffect(() => {
+    if (!commitOnLeave) return undefined;
+    const commit = () => onLeave.current();
+    commitOnLeave.current = commit;
+    return () => { if (commitOnLeave.current === commit) commitOnLeave.current = null; };
+  }, [commitOnLeave]);
 
   const setUpLater = () => {
     setConfirming(false);

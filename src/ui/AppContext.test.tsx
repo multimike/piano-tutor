@@ -90,6 +90,18 @@ describe('AppProvider', () => {
     piano.output.sent.length = 0;
     act(() => { window.dispatchEvent(new Event('pagehide')); });
     expect(piano.output.sent).toEqual([[0x83, 60, 0], [0xb3, 123, 0], [0xb3, 7, 100]]);
+
+    // Back from the back/forward cache: muted and lit again without waiting for a new frame.
+    piano.output.sent.length = 0;
+    act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+    expect(piano.output.sent).toEqual([[0xb3, 7, 0], [0x93, 60, 100]]);
+
+    // A screen that cleared its lights stays dark after the same round trip.
+    act(() => services.lights?.clear());
+    act(() => { window.dispatchEvent(new Event('pagehide')); });
+    piano.output.sent.length = 0;
+    act(() => { window.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true })); });
+    expect(piano.output.sent).toEqual([[0xb3, 7, 0]]);
   });
 
   it('reports "pending" (not unsupported) until the MIDI permission prompt is answered', async () => {

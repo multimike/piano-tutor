@@ -94,7 +94,8 @@ function sameRoute(a: Route | null, b: Route | null): boolean {
  * - If muteChannel: sends CC7=0 on the channel on start; a mute that could not be delivered (MIDI not
  *   ready yet, piano switched off) is retried before the next lights go out, and resync() re-sends it
  *   (plus the lit keys) after the piano is plugged back in or switched on.
- * - clear(): note-off for everything it lit, and CC123 (all notes off) on the channel.
+ * - clear(): note-off for everything it lit, and CC123 (all notes off) on the channel; the frame is
+ *   forgotten. release() (page hidden) turns the keys off the same way but keeps the frame for resync().
  * Uses an injectable clock (setTimeout/clearTimeout) for testability.
  *
  * Interpretation details:
@@ -229,26 +230,32 @@ export class MidiChannelLightDriver implements LightDriver {
   }
 
   /**
-   * The output may have (re)appeared — MIDI access granted, piano switched on or re-plugged. A
-   * re-powered piano forgets the channel mute and its lit keys, so send the mute again (when muting)
-   * and re-light what should be lit. Harmless when nothing changed (same messages again).
+   * The output may have (re)appeared — MIDI access granted, piano switched on or re-plugged — or the
+   * page is back from the back/forward cache after release(). A re-powered piano forgets the channel
+   * mute and its lit keys, so send the mute again (when muting) and re-light the current frame
+   * (nothing after clear(); nothing once disposed). Harmless when nothing changed (same messages again).
    */
   resync(): void {
     if (this.disposed || !this.config.enabled) return;
     this.mutedRoute = null;
     this.syncMute();
     this.lit.clear();
+    this.updateBlink();
     this.apply();
   }
 
   /**
    * Leave the keyboard as we found it without disposing (page hidden / unloading): lights off and
-   * the channel volume restored. The next render() mutes and lights again, e.g. when the page is
-   * restored from the back/forward cache.
+   * the channel volume restored. Unlike clear(), the frame is kept: when the page comes back from
+   * the back/forward cache, resync() mutes and lights it again (the screen may not render a new
+   * frame until its step changes). A screen that cleared its lights stays dark (its frame is empty).
    */
   release(): void {
     if (this.disposed) return;
-    this.clear();
+    this.stopBlink();
+    this.stopFlashes();
+    this.stopSweep();
+    this.offAll(this.config);
     if (this.mutedRoute) {
       const r = this.mutedRoute;
       this.sendTo(r, [0xb0 | (r.channel - 1), 7, DEFAULT_CHANNEL_VOLUME]);
