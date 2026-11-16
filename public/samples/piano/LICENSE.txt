@@ -1,0 +1,14 @@
+Piano samples (A0.mp3 … C8.mp3 in this folder)
+
+Salamander Grand Piano V3
+by Alexander Holm (a Yamaha C5 grand piano)
+
+Licensed under the Creative Commons Attribution 3.0 Unported license (CC BY 3.0):
+https://creativecommons.org/licenses/by/3.0/
+
+Obtained via Tone.js (the MP3 set of the Tone.js audio repository,
+https://tonejs.github.io/audio/salamander/).
+
+Changes: trimmed (no re-encode) — each file was cut to 4–10 seconds at an MP3
+frame boundary with a stream copy; the audio itself was not altered or re-encoded.
+The app fades out the cut end when it plays a note.

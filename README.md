@@ -35,8 +35,10 @@ npm run build     # production build in dist/
 - **MIDI import**: bring the real part of a song from your own MIDI file. You learn it in three levels: the right-hand pattern, then the bass, then the full part. At every level the app plays the notes you leave out, so it always sounds like the whole song.
 - **Record a snippet**: play a melody or some chords (freely, or with a click) and the app works out the key, tempo, beats per bar, chords and rhythm. Check what it heard, fix half or double time if needed, and save it to practise like an import.
 - **Profiles** are saved on this computer, in this browser (localStorage + IndexedDB). Export a profile to a JSON file as a backup.
+- **Sound**: the app's piano is a recorded grand piano (1.1 MB of samples, loaded once and then cached by the browser) with a little room sound. Until it has loaded, or if it can't load, the app uses its built-in synth piano, which you can also pick in Settings → Sound ("Classic synth").
 
 No copyrighted melodies, lyrics or signature parts are included. Built-in songs are chord charts only.
+Piano samples: Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0), via Tone.js — see `public/samples/piano/LICENSE.txt`.
 The Christmas carols (Library → Songs → Christmas) are public-domain tunes, written as chord charts only, with no melody or words; each was checked bar by bar against a public-domain score.
 
 Adding a course: see [docs/COURSES.md](docs/COURSES.md). Adding a progression or a pattern to Jam: see [docs/JAM.md](docs/JAM.md).

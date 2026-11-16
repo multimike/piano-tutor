@@ -4,6 +4,8 @@ import { chartFromSymbols } from '../core/theory';
 import type { NoteEvent, Recording, Song, Step } from '../core/types';
 import { reduceReference } from '../midi/midiFile';
 import { AudioEngine, MAX_VOICES, type BackingOptions, type DrumKind } from './audioEngine';
+import { PIANO_SAMPLE_END_FADE_SEC, PianoSampleBank, pianoSampleGain, pianoSampleReleaseTau } from './pianoSamples';
+import { ROOM_SEND_BACKING_DB, ROOM_SEND_PIANO_DB } from './room';
 
 const arrangement = arrange(chartFromSymbols(['C', 'G', 'Am', 'F'], { key: 'C' }), 'pulse');
 const PARTS = { drums: true, bass: true, accompaniment: true, guide: true, click: true };
@@ -291,6 +293,17 @@ class FakePeriodicWave {
 }
 class FakeBufferSource extends FakeSource {
   buffer: unknown = null;
+  playbackRate = new FakeParam(1);
+  /** The offset into the buffer start() was given. */
+  offset: number | null = null;
+  start(t = 0, offset?: number): void {
+    super.start(t);
+    this.offset = offset ?? 0;
+  }
+}
+class FakeConvolver extends FakeNode {
+  normalize = true;
+  buffer: unknown = null;
 }
 
 class FakeContext {
@@ -333,6 +346,9 @@ class FakeContext {
   }
   createBufferSource(): FakeBufferSource {
     return new FakeBufferSource(this);
+  }
+  createConvolver(): FakeConvolver {
+    return new FakeConvolver(this);
   }
   periodicWaves: FakePeriodicWave[] = [];
   createPeriodicWave(real: Float32Array, imag: Float32Array, options?: { disableNormalization?: boolean }): FakePeriodicWave {
@@ -1024,6 +1040,257 @@ describe('AudioEngine with a (fake) AudioContext', () => {
       const later = ctxOf().sources().filter((x): x is FakeOsc => x instanceof FakeOsc && x.startedAt! > 0.1);
       expect(later.length).toBeGreaterThan(0);
       expect(later.every((o) => o.stoppedAt! <= o.startedAt!)).toBe(true);
+    });
+  });
+
+  describe('room (reverb send)', () => {
+    it('a parallel send: notes + live at ROOM_SEND_PIANO_DB, backing at ROOM_SEND_BACKING_DB (drier), through one convolver into the mix; the dry path is untouched', () => {
+      FakeContext.initialState = 'running';
+      const e = new AudioEngine();
+      e.playNote(60, 90, 1);
+      const c = ctxOf();
+      const convs = c.nodes.filter((n): n is FakeConvolver => n instanceof FakeConvolver);
+      expect(convs).toHaveLength(1);
+      const room = convs[0];
+      expect(room.normalize).toBe(false);
+      expect(room.buffer).not.toBeNull();
+      const gains = c.nodes.filter((n): n is FakeGain => n instanceof FakeGain);
+      const sends = gains.filter((g) => g.connections.includes(room));
+      expect(sends.map((g) => Math.round(20 * Math.log10(g.gain.value))).sort()).toEqual([ROOM_SEND_PIANO_DB, ROOM_SEND_BACKING_DB].sort());
+      const comp = c.nodes.find((n): n is FakeCompressor => n instanceof FakeCompressor)!;
+      const mix = gains.find((g) => g.connections.includes(comp))!;
+      expect(room.connections).toEqual([mix]);
+      // Every bus feeds the mix directly (dry) and one send (wet).
+      const buses = gains.filter((g) => g.connections.includes(mix) && g.connections.some((x) => sends.includes(x as FakeGain)));
+      expect(buses).toHaveLength(3);
+      const pianoSend = sends.find((g) => Math.round(20 * Math.log10(g.gain.value)) === ROOM_SEND_PIANO_DB)!;
+      expect(buses.filter((b) => b.connections.includes(pianoSend))).toHaveLength(2);
+    });
+
+    it('without ConvolverNode the engine plays dry', () => {
+      FakeContext.initialState = 'running';
+      class NoConvolver extends FakeContext {
+        createConvolver = undefined as unknown as () => FakeConvolver;
+      }
+      vi.stubGlobal('AudioContext', NoConvolver);
+      const e = new AudioEngine();
+      expect(() => e.playNote(60, 90, 1)).not.toThrow();
+      expect(e.activeVoices()).toBe(1);
+    });
+  });
+
+  describe('recorded piano (samples injected)', () => {
+    /** A stereo decoded-buffer stand-in, `sec` long, its sound starting at `onsetSec`. */
+    const fakeBuffer = (sec = 8, onsetSec = 0.04, sampleRate = 8000): AudioBuffer => {
+      const len = Math.round(sec * sampleRate);
+      const data = new Float32Array(len);
+      for (let i = Math.round(onsetSec * sampleRate); i < len; i++) data[i] = 0.3 * Math.sin(i * 0.3);
+      return { duration: len / sampleRate, length: len, sampleRate, numberOfChannels: 2, getChannelData: () => data } as unknown as AudioBuffer;
+    };
+    const bankWith = (...midis: number[]): { bank: PianoSampleBank; buffers: Map<number, AudioBuffer> } => {
+      const bank = new PianoSampleBank({ fetch: () => Promise.reject(new Error('no network in tests')), warn: () => undefined });
+      const buffers = new Map<number, AudioBuffer>();
+      for (const m of midis) {
+        const b = fakeBuffer();
+        buffers.set(m, b);
+        bank.set(m, b);
+      }
+      return { bank, buffers };
+    };
+    const bufferSources = (c: FakeContext): FakeBufferSource[] => c.nodes.filter((n): n is FakeBufferSource => n instanceof FakeBufferSource);
+    /** src → lowpass → end fade → out. */
+    const chain = (src: FakeBufferSource): { lp: FakeFilter; fade: FakeGain; out: FakeGain } => {
+      const lp = src.connections[0] as FakeFilter;
+      const fade = lp.connections[0] as FakeGain;
+      return { lp, fade, out: fade.connections[0] as FakeGain };
+    };
+
+    it('a piano note plays its recording from the onset, at the right rate, through ≤ 4 nodes', () => {
+      FakeContext.initialState = 'running';
+      const { bank, buffers } = bankWith(60, 63);
+      const e = new AudioEngine({ pianoSamples: bank });
+      e.playNote(60, 127, 0.1, { when: 0.05 }); // builds the graph
+      const c = ctxOf();
+      const before = c.nodes.length;
+      e.playNote(61, 127, 1, { when: 0.2 });
+      const nodes = c.nodes.slice(before);
+      expect(nodes.length).toBeLessThanOrEqual(4);
+      expect(nodes.some((n) => n instanceof FakeOsc)).toBe(false); // no synth
+      const [src] = nodes.filter((n): n is FakeBufferSource => n instanceof FakeBufferSource);
+      expect(src.buffer).toBe(buffers.get(60));
+      expect(src.playbackRate.value).toBeCloseTo(Math.pow(2, 1 / 12), 9);
+      expect(src.startedAt).toBe(0.2); // sounds exactly when scheduled...
+      expect(src.offset!).toBeCloseTo(0.04 - 0.0015, 3); // ...from the recording's onset, not its priming silence
+      const { lp, fade, out } = chain(src);
+      expect(lp.type).toBe('lowpass');
+      expect(lp.Q.value).toBeLessThan(-3);
+      expect(lp.frequency.value).toBe(4000); // v127: fully open (Nyquist of the 8 kHz fake)
+      expect(out.gain.events).toEqual(['set', 'lin', 'target']); // attack ramp, then the damper at release
+      expect(out.gain.ramps[0]).toBeCloseTo(pianoSampleGain(60), 9);
+      // durSec 1 → release at 1.2, then 6 damper time constants.
+      expect(src.stoppedAt!).toBeCloseTo(1.2 + 6 * pianoSampleReleaseTau(61), 9);
+      expect(fade.gain.events).toEqual([]); // released long before the recording's end: no end fade needed
+      // Key 62 plays D♯4 a semitone down.
+      e.playNote(62, 127, 1, { when: 0.3 });
+      const s62 = bufferSources(c).at(-1)!;
+      expect(s62.buffer).toBe(buffers.get(63));
+      expect(s62.playbackRate.value).toBeCloseTo(Math.pow(2, -1 / 12), 9);
+    });
+
+    it('a soft note is quieter and darker; the p.gain multiplier is honoured', () => {
+      FakeContext.initialState = 'running';
+      const { bank } = bankWith(60);
+      const e = new AudioEngine({ pianoSamples: bank });
+      e.playNote(60, 127, 1);
+      e.playNote(60, 30, 1);
+      const [loud, soft] = bufferSources(ctxOf()).map(chain);
+      expect(soft.out.gain.ramps[0]).toBeLessThan(loud.out.gain.ramps[0] * 0.3);
+      expect(soft.out.gain.ramps[0]).toBeGreaterThan(loud.out.gain.ramps[0] * 0.05);
+      expect(soft.lp.frequency.value).toBeLessThan(loud.lp.frequency.value * 0.6);
+      // Backing notes (gain < 1) sit under the learner's at the same key and velocity.
+      void e.playNotes([{ midi: 60, startBeat: 1, beats: 1, hand: 'R', velocity: 80 }], 120, { backing: [{ midi: 60, startBeat: 0, beats: 1, hand: 'L', velocity: 80 }] });
+      ctxOf().currentTime = 0.4;
+      vi.advanceTimersByTime(100);
+      const [back, mine] = bufferSources(ctxOf()).slice(2).map(chain);
+      expect(back.out.gain.ramps[0]).toBeLessThan(mine.out.gain.ramps[0]);
+      e.stopAll();
+    });
+
+    it('a live note rings until the recording ends (fading its last 0.4 s), noteOff damps it', () => {
+      FakeContext.initialState = 'running';
+      const { bank } = bankWith(60);
+      const e = new AudioEngine({ pianoSamples: bank });
+      e.noteOn(60, 90);
+      const c = ctxOf();
+      const [src] = bufferSources(c);
+      const end = 8 - src.offset!; // rate 1
+      expect(src.stoppedAt!).toBeCloseTo(end, 9);
+      const { fade } = chain(src);
+      expect(fade.gain.events).toEqual(['set', 'lin']);
+      expect(fade.gain.ramps).toEqual([0]);
+      c.currentTime = 0.5;
+      e.noteOff(60);
+      expect(src.stoppedAt!).toBeCloseTo(0.5 + 6 * pianoSampleReleaseTau(60), 9);
+      // A pitched-up recording is shorter: it ends (and fades) sooner.
+      e.noteOn(61, 90);
+      const up = bufferSources(c).at(-1)!;
+      expect(up.stoppedAt! - up.startedAt!).toBeCloseTo(end / Math.pow(2, 1 / 12), 6);
+      expect(PIANO_SAMPLE_END_FADE_SEC).toBeGreaterThanOrEqual(0.3);
+    });
+
+    it('stopAll kills sounding notes within a few ms and future ones at their start', () => {
+      FakeContext.initialState = 'running';
+      const { bank } = bankWith(60);
+      const e = new AudioEngine({ pianoSamples: bank });
+      e.playNote(60, 90, 2, { when: 0 });
+      e.playNote(60, 90, 2, { when: 1 });
+      const c = ctxOf();
+      c.currentTime = 0.5;
+      e.stopAll();
+      const [now, later] = bufferSources(c);
+      expect(now.stoppedAt!).toBeLessThanOrEqual(0.5 + 0.03 + 1e-9);
+      expect(later.stoppedAt).toBe(later.startedAt);
+      expect(e.activeVoices()).toBe(0);
+    });
+
+    it("the synth plays keys whose recording is missing, keys out of range, and everything with 'synth' chosen", () => {
+      FakeContext.initialState = 'running';
+      const { bank, buffers } = bankWith(60);
+      const e = new AudioEngine({ pianoSamples: bank });
+      const synthNotes = (): number => ctxOf().sources().filter((x) => x instanceof FakeOsc && x.type === 'custom').length;
+      e.playNote(72, 90, 1); // C5 not loaded (e.g. it failed): synth for that key
+      expect(synthNotes()).toBe(2); // wave oscillator + twin
+      expect(bufferSources(ctxOf()).some((b) => b.buffer === buffers.get(60))).toBe(false); // C4's recording is not pitched up to stand in
+      e.playNote(5, 90, 1); // far below A0: synth
+      expect(synthNotes()).toBe(4);
+      e.setPianoSound('synth');
+      expect(e.getPianoSound()).toBe('synth');
+      const n = bufferSources(ctxOf()).length;
+      e.playNote(60, 90, 1);
+      expect(synthNotes()).toBe(6);
+      expect(bufferSources(ctxOf()).length).toBe(n + 1); // only the synth's hammer noise
+      e.setPianoSound('recorded');
+      e.playNote(60, 90, 1);
+      expect(synthNotes()).toBe(6);
+      expect((bufferSources(ctxOf()).at(-1)!.buffer as AudioBuffer).duration).toBe(8);
+    });
+  });
+
+  describe('recorded piano loading', () => {
+    const decoded = { duration: 4, length: 32000, sampleRate: 8000, numberOfChannels: 1, getChannelData: () => new Float32Array(32000).fill(0.1) };
+    class DecodingContext extends FakeContext {
+      static fail = false;
+      decodeAudioData(_data: ArrayBuffer): Promise<unknown> {
+        return DecodingContext.fail ? Promise.reject(new Error('bad')) : Promise.resolve(decoded);
+      }
+    }
+
+    it('loads every sample (same origin) when the graph is first built, then plays them; the status follows', async () => {
+      FakeContext.initialState = 'running';
+      DecodingContext.fail = false;
+      vi.stubGlobal('AudioContext', DecodingContext);
+      const urls: string[] = [];
+      vi.stubGlobal('fetch', (url: string) => {
+        urls.push(url);
+        return Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) });
+      });
+      const e = new AudioEngine();
+      const seen: string[] = [];
+      e.onPianoSampleStatus((st) => seen.push(st));
+      expect(e.pianoSampleStatus()).toBe('idle');
+      expect(urls).toHaveLength(0); // nothing is fetched before the audio graph exists
+      e.playNote(60, 90, 1); // first sound: the synth (nothing decoded yet)
+      expect(e.pianoSampleStatus()).toBe('loading');
+      expect(ctxOf().sources().some((x) => x instanceof FakeOsc)).toBe(true);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(e.pianoSampleStatus()).toBe('ready');
+      expect(seen).toEqual(['loading', 'ready']);
+      expect(urls).toHaveLength(30);
+      expect(urls.every((u) => u.startsWith('/samples/piano/') && u.endsWith('.mp3'))).toBe(true);
+      e.playNote(64, 90, 1);
+      expect(ctxOf().sources().at(-1)).toBeInstanceOf(FakeBufferSource);
+      expect((ctxOf().sources().at(-1) as FakeBufferSource).buffer).toBe(decoded);
+    });
+
+    it("with 'synth' chosen nothing is fetched until the recorded piano is chosen", async () => {
+      FakeContext.initialState = 'running';
+      vi.stubGlobal('AudioContext', DecodingContext);
+      const fetchSpy = vi.fn(() => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) }));
+      vi.stubGlobal('fetch', fetchSpy);
+      const e = new AudioEngine();
+      e.setPianoSound('synth');
+      e.playNote(60, 90, 1);
+      expect(fetchSpy).not.toHaveBeenCalled();
+      e.setPianoSound('recorded');
+      expect(fetchSpy).toHaveBeenCalledTimes(30);
+    });
+
+    it('failed samples (network or decode) never throw: the synth plays and one warning is logged', async () => {
+      FakeContext.initialState = 'running';
+      DecodingContext.fail = true;
+      vi.stubGlobal('AudioContext', DecodingContext);
+      vi.stubGlobal('fetch', () => Promise.resolve({ ok: true, arrayBuffer: () => Promise.resolve(new ArrayBuffer(4)) }));
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+      const e = new AudioEngine();
+      e.playNote(60, 90, 1);
+      await vi.advanceTimersByTimeAsync(0);
+      expect(e.pianoSampleStatus()).toBe('failed');
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(() => e.playNote(62, 90, 1)).not.toThrow();
+      expect(ctxOf().sources().filter((x) => x instanceof FakeOsc && x.type === 'custom')).toHaveLength(4);
+      warn.mockRestore();
+      DecodingContext.fail = false;
+    });
+
+    it('without decodeAudioData (the plain fake) loading is a no-op and the synth plays', () => {
+      FakeContext.initialState = 'running';
+      const fetchSpy = vi.fn();
+      vi.stubGlobal('fetch', fetchSpy);
+      const e = new AudioEngine();
+      expect(() => e.playNote(60, 90, 1)).not.toThrow();
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(e.pianoSampleStatus()).toBe('failed');
+      expect(ctxOf().sources()[0]).toBeInstanceOf(FakeOsc);
     });
   });
 

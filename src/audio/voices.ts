@@ -1,6 +1,7 @@
 /**
- * Web Audio voice builders (no samples): piano, bass, pad, a soft singing lead ('voice') and
- * drum/metronome sounds.
+ * Web Audio voice builders: piano (a recorded grand — sampledPianoVoice, see pianoSamples.ts — with the
+ * oscillator piano, pianoVoice, as its fallback and the "Classic synth" choice), bass, pad, a soft
+ * singing lead ('voice') and drum/metronome sounds; everything but the recorded piano is synthesised.
  * Every builder schedules its whole sound at creation and returns a `Voice` handle so the engine can
  * cap polyphony (steal oldest), release live notes and silence everything on stop.
  *
@@ -8,6 +9,9 @@
  * node (voices.test.ts).
  */
 import type { DrumKind, Instrument } from './audioEngine';
+import {
+  PIANO_SAMPLE_END_FADE_SEC, pianoSampleCutoff, pianoSampleReleaseTau, pianoSampleVelocityGain, type SampledPianoNote,
+} from './pianoSamples';
 
 export interface Voice {
   /** AudioContext time the sound starts. */
@@ -47,7 +51,8 @@ export const PIANO_AFTERSOUND = 0.4;
  * its RMS over 0.15–0.22 s ≈ 0.176 (the same yardstick gives the earlier triangle piano 0.135, its
  * nominal 0.3 × 45 %; the new voice starts as loud but drops less abruptly). Used to keep the
  * imported band and singer under the learner's own piano note (backingTimeline.ts). Keep in step with
- * the builders.
+ * the builders. The recorded piano is calibrated to the same figure (pianoSamples.ts PIANO_SAMPLE_SCALE:
+ * a v127 middle C, twice its L/R RMS over 0.15–0.22 s), so the balance holds for either piano sound.
  */
 export const SUSTAIN_LEVEL: Readonly<Record<Instrument, number>> = {
   piano: 0.176,
@@ -205,10 +210,18 @@ export interface NoteParams {
   gain?: number;
 }
 
+/** Where the piano voice finds its recordings (pianoSamples.ts PianoSampleBank). */
+export interface PianoSampleSource {
+  /** The recording for a key, or null when it isn't loaded (the synth piano plays instead). */
+  lookup(midi: number): SampledPianoNote | null;
+}
+
 /** Shared resources a builder needs. */
 export interface SynthKit {
   ctx: BaseAudioContext;
   noise: AudioBuffer;
+  /** The recorded piano, when it is the chosen piano sound; absent/null = the synth piano. */
+  pianoSamples?: PianoSampleSource | null;
 }
 
 /** One second of white noise (reused by every drum hit). */
@@ -672,6 +685,55 @@ export function singerVoice(kit: SynthKit, dest: AudioNode, p: NoteParams): Voic
   return new NodeVoice(ctx, out, [o1, o2, lfo], [o1, o2, lfo, g1, g2, depth, lp, out], t0, stopAt, relTau, releaseAt);
 }
 
+/** Attack ramp of a recorded piano note (s): the recording has its own attack; this only avoids a click. */
+export const SAMPLED_PIANO_ATTACK_SEC = 0.0015;
+
+/**
+ * Recorded piano voice: the key's recording (an AudioBufferSourceNode at the key's playbackRate, started
+ * at the recording's onset so it sounds exactly at `p.when`) → a lowpass carrying the velocity's tone
+ * (one recorded layer, so a soft blow is darker as well as quieter; fully open from v110) → an end fade
+ * → the voice's output gain. The output gain does a 1.5 ms attack ramp, then holds while the recording
+ * decays by itself, and the damper release (pianoSampleReleaseTau) on note-off; the end fade, a separate
+ * gain so it never fights the release automation, takes the last PIANO_SAMPLE_END_FADE_SEC of the
+ * (rate-scaled) recording to silence: the trimmed files end mid-sound. Four nodes per voice.
+ */
+export function sampledPianoVoice(kit: SynthKit, dest: AudioNode, p: NoteParams, s: SampledPianoNote): Voice {
+  const { ctx } = kit;
+  const t0 = p.when;
+  const rate = s.rate > 0 && Number.isFinite(s.rate) ? s.rate : 1;
+  const level = s.gain * pianoSampleVelocityGain(p.velocity) * (p.gain ?? 1);
+  const relTau = pianoSampleReleaseTau(p.midi);
+  // What is left of the recording after its onset, at this playback rate.
+  const bufEnd = t0 + Math.max(0.05, (s.buffer.duration - s.offset) / rate);
+  const releaseAt = p.durSec !== undefined ? t0 + Math.max(0.03, p.durSec) : undefined;
+  const stopAt = releaseAt !== undefined ? Math.min(bufEnd, releaseAt + relTau * 6) : bufEnd;
+
+  const out = gainNode(ctx, 0);
+  const g = out.gain;
+  g.setValueAtTime(0, t0);
+  g.linearRampToValueAtTime(level, t0 + SAMPLED_PIANO_ATTACK_SEC);
+  if (releaseAt !== undefined) g.setTargetAtTime(0, Math.max(releaseAt, t0 + SAMPLED_PIANO_ATTACK_SEC), relTau);
+
+  const fade = gainNode(ctx, 1);
+  const fadeAt = Math.max(t0 + SAMPLED_PIANO_ATTACK_SEC, bufEnd - PIANO_SAMPLE_END_FADE_SEC);
+  if (fadeAt < stopAt) {
+    fade.gain.setValueAtTime(1, fadeAt);
+    fade.gain.linearRampToValueAtTime(0, bufEnd);
+  }
+
+  const lp = ctx.createBiquadFilter();
+  lp.type = 'lowpass';
+  // Q in dB, as for the synth piano: no resonant bump at the corner.
+  lp.Q.value = PIANO_FILTER_Q_DB;
+  lp.frequency.value = pianoSampleCutoff(p.midi, p.velocity, ctx.sampleRate);
+
+  const src = ctx.createBufferSource();
+  src.buffer = s.buffer;
+  src.playbackRate.value = rate;
+  src.connect(lp).connect(fade).connect(out).connect(dest);
+  return new NodeVoice(ctx, out, [{ node: src, offset: Math.max(0, s.offset), stopAt }], [src, lp, fade, out], t0, stopAt, relTau, releaseAt);
+}
+
 export function instrumentVoice(instrument: Instrument, kit: SynthKit, dest: AudioNode, p: NoteParams): Voice {
   switch (instrument) {
     case 'bass':
@@ -681,8 +743,12 @@ export function instrumentVoice(instrument: Instrument, kit: SynthKit, dest: Aud
     case 'voice':
       return singerVoice(kit, dest, p);
     case 'piano':
-    default:
-      return pianoVoice(kit, dest, p);
+    default: {
+      // The recorded grand when its recording for this key is loaded; else (loading, failed, out of
+      // range, or "Classic synth" chosen) the synth piano.
+      const sample = kit.pianoSamples?.lookup(p.midi) ?? null;
+      return sample ? sampledPianoVoice(kit, dest, p, sample) : pianoVoice(kit, dest, p);
+    }
   }
 }
 

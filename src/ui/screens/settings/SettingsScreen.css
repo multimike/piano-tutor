@@ -38,9 +38,15 @@
 .st-row-control { flex: 0 1 auto; min-width: 0; max-width: 100%; display: flex; justify-content: flex-end; }
 .st-row-stacked { flex-direction: column; align-items: stretch; }
 .st-row-stacked .st-row-control { justify-content: flex-start; }
+/* Long segmented labels (Piano sound) wrap instead of spilling out of the card on a phone. */
+.st-row-control .seg { max-width: 100%; flex-wrap: wrap; }
+@media (max-width: 640px) { .st-row-control .seg { border-radius: 16px; } }
 
 .st-select { min-width: 220px; max-width: 100%; }
 .st-actions { padding: 0 0 12px; }
+
+/* Piano sound: the samples' credit (CC BY attribution) */
+.st-credit { margin: 10px 0 0; }
 
 /* Status line */
 .st-status {

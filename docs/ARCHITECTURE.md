@@ -1,7 +1,7 @@
 # Piano Tutor — architecture & design
 
 A browser app (React + TypeScript + Vite) that connects to a digital piano over USB MIDI (Web MIDI,
-Chrome/Edge), synthesizes its own backing with Web Audio, can drive keyboards with lit keys, and stores
+Chrome/Edge), plays a recorded grand piano and synthesizes its own backing with Web Audio, can drive keyboards with lit keys, and stores
 profiles locally on the computer (localStorage + IndexedDB, with JSON export/import as backup).
 
 ## Design principles (the "keep the spark" rules)
@@ -50,7 +50,10 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `midi/recorder.ts` | Session recording |
 | `lights/guide.ts` | What to light (pure), adaptive fade |
 | `lights/drivers.ts` | Lit-key MIDI driver, channel probe |
-| `audio/audioEngine.ts` | Web Audio synth, drums, backing scheduler; plays the rest of an imported part (`backingTimeline` part `'rest'`, wait-mode `step.backing`) |
+| `audio/audioEngine.ts` | Web Audio engine: piano, synth band, drums, backing scheduler, room reverb send; plays the rest of an imported part (`backingTimeline` part `'rest'`, wait-mode `step.backing`) |
+| `audio/voices.ts` | Voice builders: the recorded piano voice (`sampledPianoVoice`), the oscillator piano (`pianoVoice`, its fallback and the "Classic synth" choice), bass, pad, singer, drums |
+| `audio/pianoSamples.ts` | The recorded grand piano (Salamander Grand Piano V3, CC BY 3.0, via Tone.js; `public/samples/piano`, 30 MP3s A0–C8 every 3 semitones, 1.1 MB): sample table, onset detection, per-sample level table, velocity curves, loader |
+| `audio/room.ts` | Synthesized stereo room impulse response (RT60 ≈ 1.2 s) for the reverb send |
 | `practice/engine.ts` | Wait / play-along scoring engine (pure, time injected) |
 | `practice/coach.ts` | Adaptive tempo, struggle, stages, overnight effect, switching |
 | `practice/memoryGame.ts` | Memory game generator + state machine |
@@ -58,6 +61,22 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `profile/recordings.ts` | Recordings (IndexedDB) |
 | `courses/` | Course content (data, one file per course in `content/`), the catalog, and pure models: level estimate, recommended start, recap schedule, tips, play checks, quiz generators (see `docs/COURSES.md`) |
 | `ui/` | React screens and components |
+
+### Sound
+
+- **Piano**: a sampled grand piano — the Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0), via
+  Tone.js; license note in `public/samples/piano/LICENSE.txt`, credit on the Settings screen. 30 MP3s
+  (A0–C8 every 3 semitones, one velocity layer, trimmed to 4–10 s without re-encoding), 1.1 MB in all,
+  fetched from the app's own origin once when the audio graph is first built (the first gesture or
+  sound) and then cached by the browser. Each key plays the nearest recording (±1 semitone) from its
+  detected onset (the files start with ≈ 40 ms of encoder priming), so notes sound exactly when
+  scheduled; a precomputed per-sample level table evens out the recordings, and soft notes are both
+  quieter and darker (lowpass). Until a key's recording is decoded, if it fails to load, or where
+  fetch / `decodeAudioData` are missing, that key plays the synthesised piano — which is also the
+  "Classic synth" choice in Settings (`ProfileSettings.pianoSound`).
+- **Room**: one ConvolverNode with a synthesized impulse response (no file), fed in parallel from the
+  piano buses at -21 dB and the backing at -25 dB; the dry path is unchanged (no added latency).
+- **Band**: bass, pad, singer, drums and click are synthesised (`voices.ts`).
 
 Core/practice/profile modules are pure TypeScript with unit tests (Vitest). Only `audio`, `midi/midiIO`,
 `lights/drivers` and `ui` touch browser APIs.

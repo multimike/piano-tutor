@@ -50,6 +50,9 @@ Read the module source/JSDoc for details; these are the gotchas.
 - playNotes/playRecording schedule through a lookahead timer (audio/phraseScheduler): with a fake AudioContext only notes within ~0.25 s of 'now' become voices immediately — tests must advance the audio clock and timers. One-shot sounds are dropped while suspended only when `navigator.userActivation.isActive === false`.
 - Every tempo goes through `safeBpm` (audio/tempoMap; MIN_BPM 20, MAX_BPM 400).
 - Extra: `playPad(pitchClasses, durSec)`, `setBackingVolume(v)`. Without AudioContext everything is silent but timing callbacks still work.
+- `settings.pianoSound` (`'recorded'` default when absent | `'synth'`) drives `audio.setPianoSound()` (AppContext applies it). The recorded piano's samples (`public/samples/piano`, 1.1 MB) load when the engine first builds its audio graph — never in the constructor — and only while 'recorded' is chosen; `audio.pianoSampleStatus()` / `onPianoSampleStatus(cb)` ('idle' | 'loading' | 'ready' | 'partial' | 'failed') feed the Settings line. Any key whose recording isn't decoded plays the synth piano, so nothing waits for the download.
+- Tests: the fake AudioContexts have no `decodeAudioData`, so the engine plays the synth piano there (loading is a no-op, status 'failed'). To test the recorded voice, pass `new AudioEngine({ pianoSamples: bank })` with buffers added through `bank.set(sampleMidi, buffer)` (onset detected from the buffer). Sampled notes are one AudioBufferSourceNode → lowpass → end-fade gain → out gain, started at `(when, onset)`.
+- The room reverb (`room.ts`) is a ConvolverNode send in parallel with the dry mix; without `createConvolver` the engine plays dry.
 - setBpm applies at the scheduling horizon (~0.12 s).
 
 ## Profiles

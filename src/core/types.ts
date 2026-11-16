@@ -182,7 +182,7 @@ export interface SnippetInfo {
 /** What an imported MIDI track is used for. */
 export type TrackRole = 'learn' | 'backing' | 'singer' | 'skip';
 
-/** How the app sounds a backing or singer track (synthesised, no samples). */
+/** How the app sounds a backing or singer track ('piano' = the app's piano: the recorded grand or the classic synth, per settings; the rest are synthesised). */
 export type TrackSound = 'piano' | 'bass' | 'pad' | 'voice';
 
 export interface BackingTrack {
@@ -383,6 +383,9 @@ export interface Recording {
 
 // ─── Profiles ────────────────────────────────────────────────────────────────
 
+/** The piano the app plays: the recorded grand piano (default) or the synthesised "Classic synth". */
+export type PianoSound = 'recorded' | 'synth';
+
 export interface ProfileSettings {
   midiInputId?: string;
   midiOutputId?: string;
@@ -393,6 +396,8 @@ export interface ProfileSettings {
   /** Let the app sound notes played on the computer/screen keyboard. */
   monitorInput: boolean;
   backingVolume: number;
+  /** The app's piano sound. Absent = 'recorded' (profiles saved before the choice existed). */
+  pianoSound?: PianoSound;
   defaultGuideLevel: GuideLevel;
   sessionMinutes: number;
 }

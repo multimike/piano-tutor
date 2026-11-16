@@ -207,6 +207,11 @@ export function AppProvider({ services, children }: { services: Services; childr
     if (profile) services.audio.setBackingVolume(profile.settings.backingVolume);
   }, [services.audio, profile?.settings.backingVolume]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Piano sound from settings: the recorded grand unless the learner chose the classic synth.
+  useEffect(() => {
+    services.audio.setPianoSound(profile?.settings.pianoSound ?? 'recorded');
+  }, [services.audio, profile?.settings.pianoSound]); // eslint-disable-line react-hooks/exhaustive-deps
+
   // Monitor virtual input (and optionally MIDI) through the synth when enabled. The sustain pedal
   // works like on a piano: keys released while it is down keep sounding until it comes up.
   useEffect(() => {

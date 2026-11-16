@@ -296,6 +296,20 @@ describe('persistence', () => {
     expect(normalizeProfile('nope')).toBeUndefined();
   });
 
+  it('keeps the piano sound choice (absent = the recorded piano), dropping unknown values', () => {
+    const base = { id: 'x', name: 'X' };
+    expect(normalizeProfile(base)!.settings.pianoSound).toBeUndefined();
+    expect(normalizeProfile({ ...base, settings: { pianoSound: 'synth' } })!.settings.pianoSound).toBe('synth');
+    expect(normalizeProfile({ ...base, settings: { pianoSound: 'recorded' } })!.settings.pianoSound).toBe('recorded');
+    expect(normalizeProfile({ ...base, settings: { pianoSound: 'harpsichord' } })!.settings.pianoSound).toBeUndefined();
+    // Round-trips through storage like the other audio settings.
+    const storage = new MemoryStorage();
+    const store = new ProfileStore(storage);
+    const p = store.create('Sam');
+    store.update(p.id, (q) => ({ ...q, settings: { ...q.settings, pianoSound: 'synth' } }));
+    expect(new ProfileStore(storage).get(p.id)!.settings.pianoSound).toBe('synth');
+  });
+
   it('tolerates corrupt storage: starts empty and keeps a backup', () => {
     const storage = new MemoryStorage();
     storage.setItem(STORAGE_KEY, '{not json');

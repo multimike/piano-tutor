@@ -292,6 +292,7 @@ function normalizeSettings(x: unknown): ProfileSettings {
   };
   if (typeof r.midiInputId === 'string') out.midiInputId = r.midiInputId;
   if (typeof r.midiOutputId === 'string') out.midiOutputId = r.midiOutputId;
+  if (r.pianoSound === 'recorded' || r.pianoSound === 'synth') out.pianoSound = r.pianoSound;
   return out;
 }
 

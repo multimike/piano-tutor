@@ -1,9 +1,11 @@
 /**
- * Settings: MIDI devices, keyboard range, practice defaults, lit keys (channel wizard + test),
- * computer-keyboard map and profile backup. Every change is saved immediately (no Save button).
+ * Settings: MIDI devices, piano sound (recorded grand / classic synth), keyboard range, practice
+ * defaults, lit keys (channel wizard + test), computer-keyboard map and profile backup. Every change is saved immediately (no Save button).
  */
-import { useEffect, useId, useRef, useState } from 'react';
-import type { LightConfig, MidiPortInfo, ProfileSettings } from '../../core/types';
+import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react';
+import type { AudioEngine } from '../../audio/audioEngine';
+import type { PianoSampleStatus } from '../../audio/pianoSamples';
+import type { LightConfig, MidiPortInfo, PianoSound, ProfileSettings } from '../../core/types';
 import { MidiChannelLightDriver } from '../../lights/drivers';
 import { GUIDE_LEVELS } from '../../lights/guide';
 import { exportProfileBackup } from '../../profile/backup';
@@ -32,7 +34,7 @@ export function SettingsScreen(): JSX.Element {
   const lights = s.lights;
   const ids = {
     input: useId(), output: useId(), lo: useId(), hi: useId(), vol: useId(), lightOut: useId(), channel: useId(), device: useId(),
-    sizeLabel: useId(), litRangeLabel: useId(), lengthLabel: useId(),
+    sizeLabel: useId(), litRangeLabel: useId(), lengthLabel: useId(), pianoSoundLabel: useId(),
   };
 
   // ─── saving ────────────────────────────────────────────────────────────────
@@ -187,6 +189,14 @@ export function SettingsScreen(): JSX.Element {
 
   const volumePct = Math.round(s.backingVolume * 100);
 
+  // ─── piano sound ─────────────────────────────────────────────────────────────
+  const pianoSound: PianoSound = s.pianoSound ?? 'recorded';
+  const sampleStatus = usePianoSampleStatus(services.audio);
+  const setPianoSound = (sound: PianoSound) => {
+    services.audio.setPianoSound(sound);
+    setSettings({ pianoSound: sound });
+  };
+
   return (
     <div className="st">
       <header className="st-head">
@@ -229,6 +239,22 @@ export function SettingsScreen(): JSX.Element {
           onChange={on => setSettings({ monitorInput: on })}
           hint="Turn on for keyboards without speakers (or with the volume down). Leave off if your piano makes its own sound — otherwise you'll hear every note twice."
         />
+      </Section>
+
+      {/* ─── Sound ──────────────────────────────────────────────────────── */}
+      <Section id="st-sound" title="Sound" intro="The piano the app plays — when it plays for you, plays back, or sounds your notes.">
+        <SettingRow label="Piano sound" labelId={ids.pianoSoundLabel} hint={<span className="st-piano-status" aria-live="polite">{pianoSound === 'recorded' ? PIANO_STATUS_TEXT[sampleStatus] : 'The app\'s own built-in piano sound.'}</span>}>
+          <Segmented<PianoSound>
+            ariaLabel="Piano sound"
+            value={pianoSound}
+            options={[
+              { value: 'recorded', label: 'Grand piano (recorded)' },
+              { value: 'synth', label: 'Classic synth' },
+            ]}
+            onChange={setPianoSound}
+          />
+        </SettingRow>
+        <p className="small muted st-credit">Piano samples: Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0), via Tone.js.</p>
       </Section>
 
       {/* ─── Keyboard ───────────────────────────────────────────────────── */}
@@ -442,6 +468,25 @@ export function SettingsScreen(): JSX.Element {
 }
 
 // ─── helpers ───────────────────────────────────────────────────────────────────
+
+/** The recorded piano's loading state, one short line each. */
+export const PIANO_STATUS_TEXT: Record<PianoSampleStatus, string> = {
+  idle: 'Loads the first time the app plays a sound (about 1 MB, once).',
+  loading: 'Loading the grand piano…',
+  ready: 'Ready.',
+  partial: 'Ready — a few notes couldn\'t be loaded and use the built-in sound.',
+  failed: 'Couldn\'t load the recorded piano — using the built-in sound.',
+};
+
+/** The audio engine's piano-sample status, re-rendering when it changes. */
+function usePianoSampleStatus(audio: AudioEngine): PianoSampleStatus {
+  const subscribe = useCallback((cb: () => void) => audio.onPianoSampleStatus(cb), [audio]);
+  return useSyncExternalStore(
+    subscribe,
+    () => audio.pianoSampleStatus(),
+    () => audio.pianoSampleStatus(),
+  );
+}
 
 function plural(n: number, word: string): string {
   return `${n} ${word}${n === 1 ? '' : 's'}`;

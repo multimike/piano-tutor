@@ -1,10 +1,13 @@
 /**
- * Web Audio synthesis (no samples): a soft piano-like voice, bass, pad, a singing lead, drums, metronome click,
+ * Web Audio engine: a recorded grand piano (Salamander samples, pianoSamples.ts) with a synthesised piano
+ * as its fallback / "Classic synth" choice, synthesised bass, pad, a singing lead, drums, metronome click,
  * scheduled backing tracks (lookahead scheduler), recording playback, celebration jingle.
  * Must not throw if AudioContext is unavailable (tests/SSR): becomes a silent no-op.
  *
  * Structure
  * - voices.ts           instrument / drum voice builders (pure Web Audio graph code)
+ * - pianoSamples.ts     the recorded piano: sample table, level / velocity curves, loader (PianoSampleBank)
+ * - room.ts             the synthesized room impulse response of the reverb send
  * - backingTimeline.ts  arrangement + options → timed events of one pass (pure, unit-tested)
  * - backingScheduler.ts lookahead scheduler (25 ms timer, 0.12 s lookahead), looping, tempo changes
  * - tempoMap.ts         beat ↔ clock mapping that survives tempo changes
@@ -12,7 +15,13 @@
  * - phraseScheduler.ts  lookahead scheduler for playNotes / playRecording (only near-future notes
  *                       become voices, so long recordings neither jank nor trip the polyphony cap)
  *
- * Signal flow: notes/live/backing buses → mix → gentle compressor → master gain → destination.
+ * Signal flow: notes/live/backing buses → mix → gentle compressor → master gain → destination, plus a
+ * room send in parallel (the dry path is untouched, so it adds no latency): notes + live → -21 dB,
+ * backing → -25 dB (a little drier, so drums and bass don't wash over the learner's piano) → one
+ * ConvolverNode (room.ts IR, RT60 ≈ 1.2 s) → mix.
+ * Piano sound: the recorded grand loads (≈ 1.1 MB, once, then from the browser cache) when the graph is
+ * first built — the first user gesture or sound; until a key's recording is decoded, or if it fails, that
+ * key plays the synth piano.
  * Polyphony is capped at MAX_VOICES; when the cap is hit a fading release tail is stolen first, else the
  * oldest voice that has already started (quick fade). The learner's own monitored notes (noteOn) are spared while anything else can go:
  * their part must stay the clearest thing. Voices scheduled for the future are never stolen before
@@ -30,11 +39,13 @@
  * (onBeat/onEnd fire, currentBeat/beatToPerfMs work), so practice screens work silently.
  */
 import { accompanimentNotes, getStyle } from '../core/patterns';
-import type { Arrangement, HandsMode, NoteEvent, Recording, Step, TrackSound } from '../core/types';
+import type { Arrangement, HandsMode, NoteEvent, PianoSound, Recording, Step, TrackSound } from '../core/types';
 import { BackingRun, type BackingSink, type ScheduledSound } from './backingScheduler';
 import { buildBackingTimeline, grooveHitAt, resolveDrumStyleId, restGains } from './backingTimeline';
 import { PhraseRun, type PhraseNote } from './phraseScheduler';
 import { safeBpm } from './tempoMap';
+import { PianoSampleBank, type PianoSampleStatus } from './pianoSamples';
+import { dbToGain, makeRoomImpulseBuffer, ROOM_SEND_BACKING_DB, ROOM_SEND_PIANO_DB } from './room';
 import { drumVoice, instrumentVoice, makeNoiseBuffer, type NoteParams, type SynthKit, type Voice } from './voices';
 
 /** 'voice' = the soft singing lead (an imported song's singer). Same set as TrackSound. */
@@ -196,8 +207,41 @@ export class AudioEngine {
   /** Running phrase schedulers (playNotes/playRecording). */
   private readonly phraseRuns = new Set<PhraseRun>();
 
-  /** Cheap: the AudioContext is created lazily on first use. */
-  constructor() {}
+  private pianoSound: PianoSound = 'recorded';
+  private readonly pianoSamples: PianoSampleBank;
+
+  /**
+   * Cheap: the AudioContext is created lazily on first use. `pianoSamples` replaces the recorded
+   * piano's sample bank (tests inject decoded buffers through it).
+   */
+  constructor(opts?: { pianoSamples?: PianoSampleBank }) {
+    this.pianoSamples = opts?.pianoSamples ?? new PianoSampleBank();
+  }
+
+  /**
+   * Which piano sound to play. 'recorded' starts loading the samples if the audio graph already exists
+   * (otherwise they load when it is built); notes already sounding keep their sound.
+   */
+  setPianoSound(sound: PianoSound): void {
+    if (sound !== 'recorded' && sound !== 'synth') return;
+    this.pianoSound = sound;
+    const g = this.graph;
+    if (g) this.applyPianoSound(g);
+  }
+
+  getPianoSound(): PianoSound {
+    return this.pianoSound;
+  }
+
+  /** Loading state of the recorded piano ('idle' until the audio graph is first built). */
+  pianoSampleStatus(): PianoSampleStatus {
+    return this.pianoSamples.status();
+  }
+
+  /** Subscribe to pianoSampleStatus changes; returns the unsubscribe function. */
+  onPianoSampleStatus(cb: (s: PianoSampleStatus) => void): () => void {
+    return this.pianoSamples.subscribe(cb);
+  }
 
   /** Must be called from a user gesture before sound plays. */
   async resume(): Promise<void> {
@@ -571,12 +615,49 @@ export class AudioEngine {
       mix.connect(comp);
       comp.connect(master);
       master.connect(ctx.destination);
+      this.connectRoom(ctx, mix, [notesBus, liveBus], backingBus);
       this.graph = { ctx, kit: { ctx, noise: makeNoiseBuffer(ctx) }, master, mix, notesBus, liveBus, backingBus };
       if (ctx.state !== 'running') armGestureUnlock(ctx);
+      this.applyPianoSound(this.graph);
       return this.graph;
     } catch {
       this.failed = true;
       return null;
+    }
+  }
+
+  /**
+   * The room: a parallel send into one ConvolverNode, back into the mix (before the compressor, so the
+   * room is part of the mix it evens out). The dry path is untouched. Skipped (dry only) where
+   * ConvolverNode is missing or fails.
+   */
+  private connectRoom(ctx: AudioContext, mix: GainNode, pianoBuses: GainNode[], backingBus: GainNode): void {
+    if (typeof ctx.createConvolver !== 'function') return;
+    try {
+      const room = ctx.createConvolver();
+      room.normalize = false; // the IR is normalised to unit energy itself: the send gains are the wet levels
+      room.buffer = makeRoomImpulseBuffer(ctx);
+      const pianoSend = ctx.createGain();
+      pianoSend.gain.value = dbToGain(ROOM_SEND_PIANO_DB);
+      const backingSend = ctx.createGain();
+      backingSend.gain.value = dbToGain(ROOM_SEND_BACKING_DB);
+      for (const bus of pianoBuses) bus.connect(pianoSend);
+      backingBus.connect(backingSend);
+      pianoSend.connect(room);
+      backingSend.connect(room);
+      room.connect(mix);
+    } catch {
+      /* no room: the dry sound is complete on its own */
+    }
+  }
+
+  /** Point the piano voice at the recorded samples (loading them if needed), or at the synth. */
+  private applyPianoSound(g: Graph): void {
+    if (this.pianoSound === 'recorded') {
+      g.kit.pianoSamples = this.pianoSamples;
+      void this.pianoSamples.load(g.ctx);
+    } else {
+      g.kit.pianoSamples = null;
     }
   }
 

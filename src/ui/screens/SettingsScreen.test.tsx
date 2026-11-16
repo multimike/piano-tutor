@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 import { act, fireEvent, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { AudioEngine } from '../../audio/audioEngine';
+import { PianoSampleBank } from '../../audio/pianoSamples';
 import { MidiManager, type MidiNavigatorLike } from '../../midi/midiIO';
 import { createTestServices, renderWithApp, settle } from '../testUtils';
 import { SettingsScreen } from './SettingsScreen';
@@ -37,7 +39,7 @@ describe('SettingsScreen', () => {
   it('renders every section', async () => {
     const { getByRole } = renderWithApp(<SettingsScreen />);
     await settle();
-    for (const name of ['Settings', 'Piano connection', 'Your keyboard', 'Practice', 'Lit keys', 'Computer keyboard', 'Profile']) {
+    for (const name of ['Settings', 'Piano connection', 'Sound', 'Your keyboard', 'Practice', 'Lit keys', 'Computer keyboard', 'Profile']) {
       expect(getByRole('heading', { name })).toBeTruthy();
     }
   });
@@ -76,6 +78,56 @@ describe('SettingsScreen', () => {
 
     fireEvent.click(getByRole('radio', { name: /Anchor note/ }));
     expect(settingsOf(services, profile!.id).defaultGuideLevel).toBe(2);
+  });
+
+  it('piano sound: recorded by default, switches to the classic synth (saved + applied), shows the load status and the credit', async () => {
+    const services = createTestServices();
+    // A bank whose loading the test drives: fetch resolves when told to.
+    let release: (ok: boolean) => void = () => undefined;
+    const gate = new Promise<boolean>((r) => { release = r; });
+    const bank = new PianoSampleBank({
+      fetch: async () => ({ ok: await gate, status: 404, arrayBuffer: async () => new ArrayBuffer(4) }),
+      warn: () => undefined,
+    });
+    services.audio = new AudioEngine({ pianoSamples: bank });
+    const { profile, getByRole, getByText, queryByText } = renderWithApp(<SettingsScreen />, { services });
+    await settle();
+    const group = getByRole('group', { name: 'Piano sound' });
+    const recorded = within(group).getByRole('button', { name: 'Grand piano (recorded)' });
+    const synth = within(group).getByRole('button', { name: 'Classic synth' });
+    expect(recorded.getAttribute('aria-pressed')).toBe('true');
+    expect(synth.getAttribute('aria-pressed')).toBe('false');
+    expect(getByText('Piano samples: Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0), via Tone.js.')).toBeTruthy();
+    expect(getByText(/Loads the first time the app plays a sound/)).toBeTruthy();
+
+    // The status line follows the engine's loader.
+    const loading = bank.load({ decodeAudioData: () => Promise.resolve({} as AudioBuffer) } as unknown as BaseAudioContext);
+    await settle();
+    expect(getByText('Loading the grand piano…')).toBeTruthy();
+    await act(async () => { release(false); await loading; });
+    expect(getByText("Couldn't load the recorded piano — using the built-in sound.")).toBeTruthy();
+
+    const set = vi.spyOn(services.audio, 'setPianoSound');
+    fireEvent.click(synth);
+    expect(settingsOf(services, profile!.id).pianoSound).toBe('synth');
+    expect(set).toHaveBeenCalledWith('synth');
+    expect(services.audio.getPianoSound()).toBe('synth');
+    expect(within(getByRole('group', { name: 'Piano sound' })).getByRole('button', { name: 'Classic synth' }).getAttribute('aria-pressed')).toBe('true');
+    expect(queryByText(/Couldn't load the recorded piano/)).toBeNull();
+    fireEvent.click(within(getByRole('group', { name: 'Piano sound' })).getByRole('button', { name: 'Grand piano (recorded)' }));
+    expect(settingsOf(services, profile!.id).pianoSound).toBe('recorded');
+    expect(services.audio.getPianoSound()).toBe('recorded');
+  });
+
+  it('piano sound: "Ready" once the grand piano has loaded', async () => {
+    const services = createTestServices();
+    const bank = new PianoSampleBank({ fetch: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }) });
+    services.audio = new AudioEngine({ pianoSamples: bank });
+    const buf = { numberOfChannels: 1, sampleRate: 8000, getChannelData: () => new Float32Array(8) } as unknown as AudioBuffer;
+    const { getByText } = renderWithApp(<SettingsScreen />, { services });
+    await settle();
+    await act(async () => { await bank.load({ decodeAudioData: () => Promise.resolve(buf) } as unknown as BaseAudioContext); });
+    expect(getByText('Ready.')).toBeTruthy();
   });
 
   it('lists connected MIDI devices and saves the input choice', async () => {
