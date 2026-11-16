@@ -27,17 +27,20 @@ export const JULSANG_TUNES: Record<string, HummedTune> = {
   },
   // Swedish traditional (printed 1815; a polska). Sources: an SATB setting
   // (http://www.cryner.se/Choir/noter/HejTomteGubbar.pdf, in Bb, moved to C); Sohlman's fiddle variations
-  // (http://www.folkwiki.se/Musik/1741); manuscript M 170 no. 13 (Musikverket); and, settling the differences,
-  // Sånglekar III (1905) no. 76 (https://archive.org/details/songlekar03nilssonljungstromnoderrmann).
-  // AABA, 16 bars of 3/4: even eighths in the bar-1/2 figure and the C5 B4 at the end of bar 3, dotted pairs
-  // elsewhere (as the json/1905 settle).
+  // (http://www.folkwiki.se/Musik/1741); manuscript M 170 no. 13 (Musikverket); Sånglekar III (1905) no. 76
+  // (https://archive.org/details/songlekar03nilssonljungstromnoderrmann); and, for the way it is sung today,
+  // a modern lead sheet (https://musescore.com/user/39323901/scores/6915318, in C). All agree on every pitch.
+  // AABA, 16 bars of 3/4, in the modern sung rhythm: every short pair is dotted (long-short), as the lead
+  // sheet and the fiddle variations have it (the 1905 print and M 170 have even eighths in bars 1–2).
+  // The chords follow today's chord sheets (Svenskaackord, Ultimate Guitar): the B part turns to G
+  // through D7 on bar 12.
   'jul-hej-tomtegubbar': {
     pickup: '',
     bars:
-      'C5 G4:.5 A4:.5 G4:.5 F4:.5 | E4:.5 F4:.5 G4 C5:.75 C5:.25 | B4:.75 C5:.25 D5 C5:.5 B4:.5 | C5 C5 r |' +
-      'C5 G4:.5 A4:.5 G4:.5 F4:.5 | E4:.5 F4:.5 G4 C5:.75 C5:.25 | B4:.75 C5:.25 D5 C5:.5 B4:.5 | C5 C5 r:.5 B4:.5 |' +
+      'C5 G4:.75 A4:.25 G4:.75 F4:.25 | E4:.75 F4:.25 G4 C5:.75 C5:.25 | B4:.75 C5:.25 D5 C5:.75 B4:.25 | C5 C5 r |' +
+      'C5 G4:.75 A4:.25 G4:.75 F4:.25 | E4:.75 F4:.25 G4 C5:.75 C5:.25 | B4:.75 C5:.25 D5 C5:.75 B4:.25 | C5 C5 r:.5 B4:.5 |' +
       'C5:.75 E5:.25 D5:1.5 B4:.5 | C5:.75 E5:.25 D5:1.5 B4:.5 | C5:.75 E5:.25 D5 D5:.75 C5:.25 | B4:.75 A4:.25 G4 r |' +
-      'C5 G4:.5 A4:.5 G4:.5 F4:.5 | E4:.5 F4:.5 G4 C5:.75 C5:.25 | B4:.75 C5:.25 D5 C5:.5 B4:.5 | C5 C5 r',
+      'C5 G4:.75 A4:.25 G4:.75 F4:.25 | E4:.75 F4:.25 G4 C5:.75 C5:.25 | B4:.75 C5:.25 D5 C5:.75 B4:.25 | C5 C5 r',
   },
   // Swedish/Danish traditional (noted c. 1840). Sources: Mama Lisa's score and MIDI
   // (https://www.mamalisa.com/images/scores/nu_ar_det_jul_igen.jpg, in F, moved to C;

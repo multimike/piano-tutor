@@ -63,7 +63,7 @@ const DEFS: JulDef[] = [
     // A polska, AABA (16 bars).
     id: 'jul-hej-tomtegubbar', title: 'Hej tomtegubbar', artist: TRAD, credit: '',
     key: 'C', beatsPerBar: 3, bpm: 116, styleId: 'waltz', repeats: 2, pickup: false,
-    bars: 'C|C|G7|C|C|C|G7|C|C:1 G7:2|C:1 G7:2|C:1 G7:2|G7|C|C|G7|C',
+    bars: 'C|C|G7|C|C|C|G7|C|C:1 G:2|C:1 G:2|C:1 G:2|D7:1 G:2|C|C|G7|C',
   },
   {
     // Two 4-bar strains, each repeat written out (16 bars).

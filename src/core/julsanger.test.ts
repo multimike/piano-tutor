@@ -42,6 +42,9 @@ const JUDGED_NON_CHORD_TONES: Record<string, string> = {
   // Chromatic lower appoggiatura to G4.
   'jul-sankta-lucia@12:0': 'F#4 over C',
   'jul-sankta-lucia@20:0': 'F#4 over C',
+  // Hej tomtegubbar: the D7 on "stort" in today's chord sheets sounds under the tune's B4 (the 6th), which
+  // falls to A4 a sixteenth later.
+  'jul-hej-tomtegubbar@12:0': 'B4 over D7',
 };
 
 const songOf = (id: string): Song => {
