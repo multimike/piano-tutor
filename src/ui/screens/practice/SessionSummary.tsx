@@ -20,11 +20,13 @@ export interface SummaryProps {
   song: Song;
   result: SessionResult;
   onAgain(): void;
+  /** Practice's Transpose: the takes are kept as played and sound this many semitones higher. */
+  transpose?: number;
 }
 
 const PATH_PASS = 0.85;
 
-export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.Element {
+export function PracticeSummary({ song, result, onAgain, transpose = 0 }: SummaryProps): JSX.Element {
   const { services, navigate, toast, unlockAudio } = useApp();
   const profile = useProfile();
   const { summary, progressBefore, progressAfter } = result;
@@ -95,7 +97,7 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
     if (playing === which) { setPlaying(null); return; }
     setPlaying(which);
     void services.audio.resume().catch(() => undefined);
-    void services.audio.playRecording(pair[which]).then(() => setPlaying(p => (p === which ? null : p)));
+    void services.audio.playRecording(pair[which], transpose ? { transpose } : undefined).then(() => setPlaying(p => (p === which ? null : p)));
   };
 
   // Struggle across sessions → a gentle switch suggestion.

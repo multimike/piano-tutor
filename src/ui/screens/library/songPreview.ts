@@ -16,6 +16,10 @@
  *
  * Every preview is the first PREVIEW_BARS bars at the song's own tempo or, when the part only comes in
  * after a long intro, the bars from where it comes in (previewStart, shared with the import preview).
+ *
+ * Key and Transpose: the player (useSongPreview) hands in the song already in the learner's chosen key
+ * (core/songKey songInKey, as Practice builds it) and their Transpose, which every pitched note of
+ * the plan sounds at (drums untouched) — so Listen sounds as practice will.
  */
 import type { BackingOptions, BackingTrackPart } from '../../../audio/audioEngine';
 import { safeBpm } from '../../../audio/tempoMap';
@@ -127,8 +131,8 @@ function asAppPart(arr: Arrangement): Arrangement {
 export type PreviewPlan =
   /** startBacking options (onEnd is added by the player). */
   | { kind: 'backing'; options: Omit<BackingOptions, 'onEnd' | 'onBeat'> }
-  /** A recorded snippet: its notes, played with playNotes. */
-  | { kind: 'notes'; notes: NoteEvent[]; bpm: number };
+  /** A recorded snippet: its notes, played with playNotes (at `transpose` semitones, when set). */
+  | { kind: 'notes'; notes: NoteEvent[]; bpm: number; transpose?: number };
 
 /** The arrangement a preview plays: the full reference for an import, the default style otherwise. */
 export function previewArrangement(song: Song): Arrangement {
@@ -143,14 +147,19 @@ export function hasPreview(song: Song): boolean {
   return song.chart.events.length > 0;
 }
 
-/** What "Listen" plays for a song, or null when there is nothing to hear. */
-export function previewPlan(song: Song): PreviewPlan | null {
+/**
+ * What "Listen" plays for a song, or null when there is nothing to hear. `opts.transpose`: semitones
+ * the whole preview sounds above the song's notes (Practice's Transpose; 0 / absent = as written).
+ */
+export function previewPlan(song: Song, opts?: { transpose?: number }): PreviewPlan | null {
+  const transpose = opts?.transpose && Number.isFinite(opts.transpose) ? Math.round(opts.transpose) : 0;
   if (song.source === 'recorded') {
     const notes = song.reference ?? [];
     const bpb = song.chart.beatsPerBar > 0 ? song.chart.beatsPerBar : 4;
     const from = previewStart(notes, bpb);
     const head = notesInWindow(notes, from, bpb * PREVIEW_BARS);
-    return head.length > 0 ? { kind: 'notes', notes: head, bpm: safeBpm(song.chart.bpm) } : null;
+    if (head.length === 0) return null;
+    return { kind: 'notes', notes: head, bpm: safeBpm(song.chart.bpm), ...(transpose ? { transpose } : {}) };
   }
 
   let full: Arrangement;
@@ -186,6 +195,7 @@ export function previewPlan(song: Song): PreviewPlan | null {
       // A pickup (notes before beat 0) is heard as a short lead-in into bar 1.
       leadIn: true,
       ...(tracks.some(t => t.part === 'singer') ? { levels: { piano: PREVIEW_PIANO_LEVEL, singer: PREVIEW_SINGER_LEVEL } } : {}),
+      ...(transpose ? { transpose } : {}),
     },
   };
 }

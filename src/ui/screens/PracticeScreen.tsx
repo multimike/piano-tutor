@@ -6,18 +6,28 @@
  * preference is ignored and picking a pattern or key navigates to the sibling jam id (no profile write;
  * each combination keeps its own progress). Lights are untouched: usePracticeSession lights only the keys
  * to press now, steady.
+ *
+ * Key (every other song but path / course exercises): the song really moves. The chosen key is saved
+ * per song (SongProgress.key) and the keyed song (core/songKey songInKey) is built here, so the
+ * arrangement, chords, lights, scoring, band, tune and summary all follow; progress stays with the song id.
+ * Transpose: only the app's sound moves (SongProgress.transpose), for a singer's comfort. The session
+ * takes it at Start (SessionConfig.transpose) and the monitored piano follows AudioEngine.setLiveTranspose
+ * while this screen is open. With a MIDI piano not heard through the app it is off (its own speaker
+ * would clash with the band).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { safeBpm } from '../../audio/tempoMap';
-import { allSongs, findProgression, findSong, playableKeys } from '../../core/curriculum';
-import { comboOfSongId, loopNumerals } from '../../core/jams';
+import { allSongs, chartPlayableKeys, findProgression, findSong, playableKeys } from '../../core/curriculum';
+import { comboOfSongId, keyChipLabel, loopNumerals } from '../../core/jams';
 import { arrange, getStyle, hasStyle, playerNotes, sheetVoicingApplies } from '../../core/patterns';
+import { keyChoiceApplies, keyRangeOf, songInKey, type KeyRange } from '../../core/songKey';
 import { jamSongId } from '../../core/songIds';
-import { chordSymbol, chordToRoman, keyDisplayName } from '../../core/theory';
-import type { Arrangement, GuideFrame, GuideLevel, HandsMode, KeyName, PracticeMode, Song, TrackMix } from '../../core/types';
+import { chordSymbol, chordToRoman, keyDisplayName, keyToPc, pcToKey } from '../../core/theory';
+import type { Arrangement, GuideFrame, GuideLevel, HandsMode, KeyName, PracticeMode, Song, SongProgress, TrackMix } from '../../core/types';
 import { reduceReference } from '../../midi/midiFile';
 import { newSongProgress, suggestSwitch } from '../../practice/coach';
 import { hasPlayerNotes } from '../../practice/engine';
+import { MAX_TRANSPOSE, normalizeTranspose } from '../../profile/store';
 import { useApp, useProfile } from '../AppContext';
 import { ChordStrip } from '../components/ChordStrip';
 import { EmptyState, ProgressBar, StageBadge } from '../components/common';
@@ -42,8 +52,12 @@ const CELEBRATE_FRAME: GuideFrame = { ...EMPTY, celebrate: true };
 export function PracticeScreen({ songId, styleId, level }: { songId: string; styleId?: string; level?: number }): JSX.Element {
   const { navigate } = useApp();
   const profile = useProfile();
-  const song = useMemo(() => findSong(songId, profile), [songId, profile]);
-  if (!song) {
+  const written = useMemo(() => findSong(songId, profile), [songId, profile]);
+  // The key the learner practises it in (absent = written; jams and exercises have none, see songInKey).
+  const chosen = profile.songProgress[songId]?.key;
+  const range = useKeyRange();
+  const song = useMemo(() => (written ? songInKey(written, chosen, range) : undefined), [written, chosen, range]);
+  if (!song || !written) {
     return (
       <EmptyState
         icon="🎼"
@@ -53,15 +67,30 @@ export function PracticeScreen({ songId, styleId, level }: { songId: string; sty
       />
     );
   }
-  return <Practice song={song} styleIdProp={styleId} levelProp={level} />;
+  return <Practice song={song} writtenKey={written.chart.key} styleIdProp={styleId} levelProp={level} />;
+}
+
+/** The player's keyboard (and lit keys, when lights are on): which way an imported song moves to a key. */
+function useKeyRange(): KeyRange {
+  const r = keyRangeOf(useProfile().settings);
+  // The same object while the numbers stay the same, so the keyed song (and its arrangement) is kept.
+  return useMemo<KeyRange>(() => r, [r.lowest, r.highest, r.litLowest, r.litHighest]); // eslint-disable-line react-hooks/exhaustive-deps
+}
+
+/** A song's saved progress with one preference set, or removed when `value` is undefined. */
+function withPref<K extends 'key' | 'transpose'>(prog: SongProgress, field: K, value: SongProgress[K] | undefined): SongProgress {
+  const next = { ...prog };
+  if (value === undefined) delete next[field];
+  else next[field] = value;
+  return next;
 }
 
 function clampTempo(f: number): number {
   return Math.min(1, Math.max(0.5, Number.isFinite(f) ? f : 0.7));
 }
 
-function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: string; levelProp?: number }): JSX.Element {
-  const { navigate, toast, updateProfile, unlockAudio } = useApp();
+function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; writtenKey: KeyName; styleIdProp?: string; levelProp?: number }): JSX.Element {
+  const { navigate, toast, updateProfile, unlockAudio, services, midiStatus } = useApp();
   const profile = useProfile();
   const progress = profile.songProgress[song.id] ?? newSongProgress(song.id, profile.settings.defaultGuideLevel);
   const imported = isImported(song);
@@ -77,6 +106,24 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
     () => (jamProgression ? playableKeys(jamProgression, profile.chordsKnown) : []),
     [jamProgression, profile.chordsKnown],
   );
+  // Every other song (but path / course exercises) has a Key of its own: ✓ where every chord is known.
+  const keyChoice = !jam && keyChoiceApplies(song.id);
+  const songKnownKeys = useMemo(
+    () => (keyChoice ? chartPlayableKeys(song.chart, profile.chordsKnown) : []),
+    [keyChoice, song.chart, profile.chordsKnown],
+  );
+  const keyMoved = song.chart.key !== writtenKey;
+
+  // ── Transpose (the app's sound only) ────────────────────────────────────
+  // A MIDI piano that isn't heard through the app plays the keys pressed from its own speaker: moving
+  // the band away from it would clash, so Transpose is off until "Hear notes through the app" is on.
+  const transposeBlocked = midiStatus.inputs.length > 0 && !profile.settings.monitorInput;
+  const transpose = transposeBlocked ? 0 : progress.transpose ?? 0;
+  const soundsIn = transpose !== 0 ? keyChipLabel(pcToKey(keyToPc(song.chart.key) + transpose), song.chart.mode) : null;
+  const audio = services.audio;
+  // A running session keeps the Transpose it started with (SessionConfig.transpose), even when a MIDI
+  // piano is plugged in or out meanwhile; set in start() / listen() below.
+  const [sessionTranspose, setSessionTranspose] = useState(0);
 
   // ── Arrangement ─────────────────────────────────────────────────────────
   const defaultStyleId = hasStyle(song.defaultStyleId) ? song.defaultStyleId : 'pulse';
@@ -114,6 +161,13 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   const [highDismissed, setHighDismissed] = useState(false);
   const busy = view.status !== 'idle';
   const playing = view.status === 'running' || view.status === 'countIn';
+  // The learner's own monitored notes follow too, while this song is open (and never on another screen);
+  // during a session, at the session's own Transpose so they stay with the band.
+  const liveTranspose = busy ? sessionTranspose : transpose;
+  useEffect(() => {
+    audio.setLiveTranspose(liveTranspose);
+    return () => audio.setLiveTranspose(0);
+  }, [audio, liveTranspose, song.id]);
 
   // ── Imported band & singer ──────────────────────────────────────────────
   // Levels the learner just moved, kept here until saved (and used straight away by Start).
@@ -156,13 +210,19 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
     // Heard in play-along only (the session ignores them in wait mode); never lit or scored.
     // A carol's tune is fitted to the arrangement: left out on another grid, swung with a swung style.
     tracks: mode === 'playalong' ? backingTracksFor(song, mix, { arrangement, styleId }) : undefined,
+    transpose,
   });
 
   // ── Actions ─────────────────────────────────────────────────────────────
   const start = (tempoFactor?: number) => {
     setStruggleDismissed(false);
     setHighDismissed(false);
+    setSessionTranspose(transpose);
     session.start(cfg(tempoFactor));
+  };
+  const listen = () => {
+    setSessionTranspose(transpose);
+    session.listen(cfg());
   };
   const stop = async () => {
     const r = await session.stop();
@@ -195,6 +255,24 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   const pickKey = (k: KeyName) => {
     if (!jam || k === jam.key || busy) return;
     navigate({ name: 'practice', songId: jamSongId(jam.progressionId, k, jam.styleId) });
+  };
+  /** Another key for this song: saved, and the screen re-arranges in place (no navigation). */
+  const pickSongKey = (k: KeyName) => {
+    if (!keyChoice || k === song.chart.key || busy) return;
+    const id = song.id;
+    updateProfile(p => {
+      const prog = p.songProgress[id] ?? newSongProgress(id, p.settings.defaultGuideLevel);
+      return { ...p, songProgress: { ...p.songProgress, [id]: withPref(prog, 'key', k === writtenKey ? undefined : k) } };
+    });
+  };
+  const setTranspose = (n: number) => {
+    if (busy || transposeBlocked) return;
+    const id = song.id;
+    const value = normalizeTranspose(Math.max(-MAX_TRANSPOSE, Math.min(MAX_TRANSPOSE, n)));
+    updateProfile(p => {
+      const prog = p.songProgress[id] ?? newSongProgress(id, p.settings.defaultGuideLevel);
+      return { ...p, songProgress: { ...p.songProgress, [id]: withPref(prog, 'transpose', value) } };
+    });
   };
   const toJam = (screen: { progressionId: string; key?: KeyName; styleId?: string }) => {
     void unlockAudio();
@@ -245,7 +323,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
     && view.elapsedSec >= profile.settings.sessionMinutes * 60 && lastPass !== undefined && lastPass >= 0.85;
 
   const feelName = imported ? 'Your imported part' : hasStyle(styleId) ? getStyle(styleId).name : styleId;
-  const keyLabel = `${keyDisplayName(chart.key, chart.mode)} ${chart.mode === 'minor' ? 'minor' : 'major'}`;
+  const keyLabel = `${keyDisplayName(chart.key, chart.mode)} ${chart.mode === 'minor' ? 'minor' : 'major'}${soundsIn ? ` · sounds in ${soundsIn}` : ''}`;
 
   const keyboard = (
     <PianoKeyboard
@@ -289,7 +367,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
       {result ? (
         <>
           {stageUp && <div className="card pr-stage pr-stage-celebrate">{keyboard}</div>}
-          <PracticeSummary song={song} result={result} onAgain={again} />
+          <PracticeSummary song={song} result={result} onAgain={again} transpose={transpose} />
         </>
       ) : (
         <>
@@ -360,7 +438,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                   <button type="button" className="btn btn-primary btn-big" onClick={() => start()} disabled={view.status === 'saving' || !playable}>
                     Start
                   </button>
-                  <button type="button" className="btn" onClick={() => session.listen(cfg())} disabled={view.status === 'saving'}>
+                  <button type="button" className="btn" onClick={listen} disabled={view.status === 'saving'}>
                     <span aria-hidden="true">🎧</span> Listen first
                   </button>
                 </>
@@ -428,6 +506,17 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                   jam={jam && jamProgression
                     ? { mode: jamProgression.mode, keyName: jam.key, knownKeys: jamKnownKeys, onKey: pickKey }
                     : undefined}
+                  songKey={keyChoice
+                    ? { mode: song.chart.mode, keyName: song.chart.key, writtenKey, knownKeys: songKnownKeys, onKey: pickSongKey, detected: imported }
+                    : undefined}
+                  transpose={{
+                    value: transpose,
+                    soundsIn,
+                    onChange: setTranspose,
+                    blocked: transposeBlocked,
+                    onOpenSettings: () => navigate({ name: 'settings' }),
+                    max: MAX_TRANSPOSE,
+                  }}
                 />
                 {(roles.backing || roles.singer || tuneRests) && (
                   <BandMix
@@ -465,7 +554,11 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                   </p>
                 )}
                 {loopProgressionId && (
-                  <button type="button" className="btn btn-sm pr-jam-link" onClick={() => toJam({ progressionId: loopProgressionId })}>
+                  <button
+                    type="button"
+                    className="btn btn-sm pr-jam-link"
+                    onClick={() => toJam({ progressionId: loopProgressionId, ...(keyMoved ? { key: song.chart.key } : {}) })}
+                  >
                     Jam with these chords →
                   </button>
                 )}

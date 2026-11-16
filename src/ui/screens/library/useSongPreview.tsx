@@ -7,6 +7,9 @@
  * started (its own backing run, or the phrase of a snippet), never the rest of the app's audio, and
  * it never touches the lights.
  *
+ * A preview plays the song as the learner practises it: in their chosen Key (songInKey, as Practice
+ * builds it) and at their Transpose (both saved per song in the profile).
+ *
  * Built-in, progression and imported previews play on the backing bus, whose level is the learner's
  * Settings "Backing volume". A learner who turned that down to practise alone would hear nothing, so
  * while such a preview plays the level is raised to at least PREVIEW_MIN_VOLUME, and put back to the
@@ -14,7 +17,8 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import type { BackingHandle } from '../../../audio/audioEngine';
-import type { Song } from '../../../core/types';
+import { keyRangeOf, songInKey } from '../../../core/songKey';
+import type { Profile, Song } from '../../../core/types';
 import { useApp } from '../../AppContext';
 import { previewPlan } from './songPreview';
 
@@ -50,6 +54,9 @@ export function useSongPreviewController(): SongPreview {
   // The learner's setting, read when a preview starts or ends (not a dependency of the callbacks).
   const settingVolume = useRef(1);
   settingVolume.current = profile?.settings.backingVolume ?? 1;
+  // The learner's per-song Key and Transpose, read when a preview starts.
+  const profileRef = useRef<Profile | null>(null);
+  profileRef.current = profile ?? null;
 
   const restoreVolume = useCallback((cur: Current) => {
     if (!cur.boosted) return;
@@ -83,7 +90,7 @@ export function useSongPreviewController(): SongPreview {
 
   const start = useCallback((owner: string, song: Song) => {
     stop();
-    const plan = previewPlan(song);
+    const plan = previewPlan(...songAsPractised(song, profileRef.current));
     if (!plan) return;
     const token = ++tokens.current;
     const cur: Current = { token, owner, backing: null, phrase: false, boosted: false };
@@ -100,7 +107,7 @@ export function useSongPreviewController(): SongPreview {
         cur.backing = audio.startBacking({ ...plan.options, onEnd: () => finished(token) });
       } else {
         cur.phrase = true;
-        void audio.playNotes(plan.notes, plan.bpm).then(() => finished(token));
+        void audio.playNotes(plan.notes, plan.bpm, plan.transpose ? { transpose: plan.transpose } : undefined).then(() => finished(token));
       }
     });
   }, [audio, finished, stop, unlockAudio]);
@@ -127,6 +134,17 @@ export function useSongPreviewController(): SongPreview {
     () => ({ playing: playing?.owner ?? null, playingTitle: playing?.title ?? null, toggle, stop, release }),
     [playing, toggle, stop, release],
   );
+}
+
+/**
+ * The song and preview options as the learner practises it: in their saved Key (see songInKey; the
+ * imported part moves the way their keyboard fits best) at their saved Transpose.
+ */
+export function songAsPractised(song: Song, profile: Profile | null): [Song, { transpose?: number }] {
+  if (!profile) return [song, {}];
+  const prog = profile.songProgress[song.id];
+  const keyed = songInKey(song, prog?.key, keyRangeOf(profile.settings));
+  return [keyed, prog?.transpose ? { transpose: prog.transpose } : {}];
 }
 
 export const SongPreviewContext = createContext<SongPreview | null>(null);

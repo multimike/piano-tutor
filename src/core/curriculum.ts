@@ -224,11 +224,37 @@ const SOMEONE_YOU_LOVED: Song = {
   defaultStyleId: 'pulse',
   progressionId: 'lift',
   tags: ['pop', 'ballad', 'lift', 'black-keys'],
-  notes:
-    'This is only the chord loop (Db – Gb – Ab – Bbm, one chord per bar) — the same "Lift" progression ' +
-    'you know from the learning path, in Db major. No melody or piano part is included. To learn the ' +
-    'real piano part, import your own MIDI file of it in the Library.',
+  notes: someoneYouLovedNotes('Db', ['Db', 'Gb', 'Ab', 'Bbm']),
 };
+
+/**
+ * Someone You Loved's "This song" text. It names the chords, so a learner who moved the song to another
+ * key (Practice's Key) reads that key's chords: `chords` are the loop's symbols in `key`.
+ */
+function someoneYouLovedNotes(key: KeyName, chords: string[]): string {
+  const where = key === 'Db' ? 'in Db major' : `moved from Db major to ${key} major`;
+  return `This is only the chord loop (${chords.join(' – ')}, one chord per bar) — the same "Lift" progression ` +
+    `you know from the learning path, ${where}. No melody or piano part is included. To learn the ` +
+    'real piano part, import your own MIDI file of it in the Library.';
+}
+
+/**
+ * A song's "This song" text once Practice moves it from its written key to `chart` (already in the new
+ * key): built-in text that names chords in the written key is re-spelled — a `prog-*` loop's
+ * description (see progressionNotes) and Someone You Loved's chord list. Every other text is kept.
+ */
+export function notesInKey(song: Song, chart: ChordChart): string | undefined {
+  if (song.id.startsWith('prog-') && song.progressionId) {
+    const p = findProgression(song.progressionId);
+    return p ? progressionNotes(p, chart.key) : song.notes;
+  }
+  if (song.id === SOMEONE_YOU_LOVED.id) {
+    const chords: string[] = [];
+    for (const e of chart.events.slice(0, 4)) chords.push(chordSymbol(e.chord, chart.key, chart.mode));
+    return someoneYouLovedNotes(chart.key, chords);
+  }
+  return song.notes;
+}
 
 /**
  * Built-in songs:
@@ -493,15 +519,16 @@ export function jamSong(c: JamCombo): Song {
     defaultStyleId: c.styleId,
     progressionId: p.id,
     tags: ['jam', p.id, p.mode, c.styleId],
-    notes: jamNotes(p, c.key),
+    notes: progressionNotes(p, c.key),
   };
 }
 
 /**
- * Practice's "This song" text for a jam. Descriptions name chords in C (or A minor), so in any other key
- * the jam's own chords come first and the description is labelled with the key it uses.
+ * Practice's "This song" text for a progression in `key` (a jam, or a `prog-*` loop moved to another
+ * key). Descriptions name chords in C (or A minor), so in any other key the song's own chords come
+ * first and the description is labelled with the key it uses.
  */
-function jamNotes(p: Progression, key: KeyName): string {
+export function progressionNotes(p: Progression, key: KeyName): string {
   const head = `${p.numerals.join(' – ')} in ${keyDisplayName(key, p.mode)} ${p.mode}.`;
   const home = homeKey(p.mode);
   if (key === home) return `${head} ${p.description}`;
@@ -633,6 +660,21 @@ export function playableKeys(progression: Progression, chordsKnown: string[]): K
   if (known.size === 0) return [];
   return KEYS.filter((key) =>
     progression.numerals.every((n) => known.has(chordKey(romanToChord(n, key, progression.mode)))),
+  );
+}
+
+/**
+ * Keys (in KEYS order) in which every chord of `chart` is among `chordsKnown`: the chart moved to each
+ * key (by its tonic, mode kept), checked like playableKeys (exact quality, slash basses ignored). For an
+ * imported or recorded song the chart is the detected one, so this is "every chord we found".
+ */
+export function chartPlayableKeys(chart: ChordChart, chordsKnown: string[]): KeyName[] {
+  const known = knownChordKeys(chordsKnown);
+  if (known.size === 0 || chart.events.length === 0) return [];
+  const from = KEYS.indexOf(chart.key);
+  if (from < 0) return [];
+  return KEYS.filter((_, i) =>
+    chart.events.every((e) => known.has(chordKey({ root: e.chord.root + i - from, quality: e.chord.quality }))),
   );
 }
 

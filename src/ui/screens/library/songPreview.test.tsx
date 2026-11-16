@@ -6,7 +6,9 @@ import { buildBackingTimeline } from '../../../audio/backingTimeline';
 import { BUILTIN_SONGS } from '../../../core/curriculum';
 import { CHRISTMAS_SONGS } from '../../../core/carols';
 import { arrange } from '../../../core/patterns';
+import { KEYS } from '../../../core/theory';
 import type { NoteEvent, Song } from '../../../core/types';
+import { newSongProgress } from '../../../practice/coach';
 import { importSongFromMidi } from '../../../midi/midiFile';
 import { useApp } from '../../AppContext';
 import { renderWithApp, settle } from '../../testUtils';
@@ -220,6 +222,22 @@ describe('songPreview (what Listen plays)', () => {
     expect(plan.notes.length).toBe(song.reference!.length);
     expect(plan.bpm).toBe(song.chart.bpm);
   });
+
+  it('Transpose: the plan carries it (whole semitones) and leaves the notes as written; 0 adds nothing', () => {
+    const carol = builtin(OTHER_ID);
+    const plain = previewPlan(carol);
+    const up = previewPlan(carol, { transpose: 2 });
+    if (plain?.kind !== 'backing' || up?.kind !== 'backing') throw new Error('expected a backing plan');
+    expect('transpose' in plain.options).toBe(false);
+    expect(up.options.transpose).toBe(2);
+    expect(up.options.arrangement).toEqual(plain.options.arrangement);
+    expect(up.options.tracks).toEqual(plain.options.tracks);
+    const zero = previewPlan(carol, { transpose: 0 });
+    expect(zero?.kind === 'backing' && 'transpose' in zero.options).toBe(false);
+    const snippet: Song = { ...bandSong(), id: 'snippet-test', source: 'recorded', backingTracks: undefined, tags: ['snippet'] };
+    const down = previewPlan(snippet, { transpose: -1.2 });
+    expect(down?.kind === 'notes' && down.transpose).toBe(-1);
+  });
 });
 
 describe('LibraryScreen: Listen', () => {
@@ -356,6 +374,51 @@ describe('LibraryScreen: Listen', () => {
     fireEvent.click(listenIn(OTHER_ID));
     await unlocked();
     expect((runs[0].opts.tracks ?? []).map(t => t.part)).toEqual(['singer']);
+  });
+
+  it("plays a song in the learner's chosen Key and at their Transpose (tune and chords moved together)", async () => {
+    const { services, profile } = renderWithApp(<LibraryScreen />);
+    services.profiles.update(profile!.id, p => ({
+      ...p,
+      songProgress: { ...p.songProgress, [OTHER_ID]: { ...newSongProgress(OTHER_ID, 1), key: 'G', transpose: 3 } },
+    }));
+    await settle();
+    const { runs } = spyBacking(services);
+    fireEvent.click(listenIn(OTHER_ID));
+    await unlocked();
+    const written = previewPlan(builtin(OTHER_ID));
+    if (written?.kind !== 'backing') throw new Error('expected a backing plan');
+    const opts = runs[0].opts;
+    expect(opts.transpose).toBe(3);
+    expect(opts.arrangement.chart.key).toBe('G');
+    expect(written.options.arrangement.chart.key).toBe('C');
+    const tuneOf = (o: Pick<BackingOptions, 'tracks'>) => (o.tracks ?? []).find(t => t.part === 'singer')!.notes.map(n => n.midi);
+    // C → G: the tune moves the smaller way (down a fourth), with its pickup.
+    expect(tuneOf(opts)).toEqual(tuneOf(written.options).map(m => m - 5));
+  });
+
+  it('a recorded snippet plays in its chosen Key and at its Transpose', async () => {
+    const { services, profile } = renderWithApp(<LibraryScreen />);
+    const song: Song = { ...bandSong(), id: 'snippet-band-take', source: 'recorded', backingTracks: undefined, tags: ['snippet'] };
+    services.profiles.addImportedSong(profile!.id, song);
+    const target = song.chart.key === 'D' ? 'E' : 'D';
+    services.profiles.update(profile!.id, p => ({
+      ...p,
+      songProgress: { ...p.songProgress, [song.id]: { ...newSongProgress(song.id, 1), key: target, transpose: -2 } },
+    }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: /^My imports/ }));
+    const notes = vi.spyOn(services.audio, 'playNotes').mockResolvedValue(undefined);
+    fireEvent.click(listenIn(song.id));
+    await unlocked();
+    expect(notes).toHaveBeenCalledTimes(1);
+    const played = notes.mock.calls[0][0].map(n => n.midi);
+    const written = song.reference!.map(n => n.midi);
+    const shift = played[0] - written[0];
+    expect(shift).not.toBe(0);
+    expect(((shift % 12) + 12) % 12).toBe(((KEYS.indexOf(target) - KEYS.indexOf(song.chart.key)) % 12 + 12) % 12);
+    expect(played).toEqual(written.map(m => m + shift));
+    expect(notes.mock.calls[0][2]).toEqual({ transpose: -2 });
   });
 
   it('an imported song plays with its band and singer tracks, and has no "tune" note', async () => {

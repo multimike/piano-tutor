@@ -1309,3 +1309,126 @@ describe('AudioEngine with a (fake) AudioContext', () => {
     expect(e.now()).toBe(0);
   });
 });
+
+// ─── Transpose: the app's sound moves, the notes it is given do not ─────────
+
+describe('AudioEngine transpose (fake AudioContext)', () => {
+  beforeEach(() => {
+    FakeContext.instances = [];
+    FakeContext.initialState = 'running';
+    FakeContext.resumable = true;
+    vi.stubGlobal('AudioContext', FakeContext);
+    vi.useFakeTimers({ toFake: [...FAKE_TIMERS.toFake] });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  type Internals = { sound: (...a: unknown[]) => unknown; drum: (...a: unknown[]) => unknown };
+  /** Every pitch the engine sounds (after transpose) and every drum it hits, in order. */
+  function listen(e: AudioEngine): { midis: () => number[]; drums: () => string[] } {
+    const sound = vi.spyOn(e as unknown as Internals, 'sound');
+    const drum = vi.spyOn(e as unknown as Internals, 'drum');
+    return {
+      midis: () => sound.mock.calls.map((c) => (c[3] as { midi: number }).midi),
+      drums: () => drum.mock.calls.map((c) => String(c[2])),
+    };
+  }
+  /** Run the newest engine's fake audio clock and the timers together. */
+  async function run(seconds: number): Promise<void> {
+    const ctx = FakeContext.instances[FakeContext.instances.length - 1];
+    for (let t = 0; t < seconds; t += 0.025) {
+      ctx.currentTime += 0.025;
+      await vi.advanceTimersByTimeAsync(25);
+    }
+  }
+
+  it('startBacking: every pitched part (band and singer too) moves; drums and clicks do not', async () => {
+    const tracks = [
+      { part: 'singer' as const, sound: 'voice' as const, gain: 1, notes: [{ midi: 69, startBeat: -1, beats: 1, hand: 'R' as const, velocity: 90 }, ...phrase] },
+      { part: 'band' as const, sound: 'bass' as const, gain: 1, notes: [{ midi: 33, startBeat: 0, beats: 2, hand: 'L' as const, velocity: 90 }] },
+    ];
+    const plain = new AudioEngine();
+    const a = listen(plain);
+    const h1 = plain.startBacking(backingOpts({ tracks, loop: false }));
+    await run(3.5);
+    h1.stop();
+    const moved = new AudioEngine();
+    const b = listen(moved);
+    const h2 = moved.startBacking(backingOpts({ tracks, loop: false, transpose: 3 }));
+    await run(3.5);
+    h2.stop();
+    expect(a.midis().length).toBeGreaterThan(5);
+    expect(b.midis()).toEqual(a.midis().map((m) => m + 3));
+    expect(b.drums()).toEqual(a.drums());
+    expect(a.drums()).toContain('clickAccent'); // the count-in, untouched
+  });
+
+  it('playNotes and playRecording move every note; the notes given are not changed', async () => {
+    const e = new AudioEngine();
+    const l = listen(e);
+    const backing = [{ midi: 48, startBeat: 0, beats: 2, hand: 'L' as const, velocity: 60 }];
+    const p = e.playNotes(phrase, 120, { backing, transpose: -2 });
+    await run(2.5);
+    await p;
+    expect(l.midis().sort((x, y) => x - y)).toEqual([46, 58, 62, 65]);
+    expect(phrase.map((n) => n.midi)).toEqual([60, 64, 67]);
+    const before = l.midis().length;
+    const r = e.playRecording(recording, { transpose: 5 });
+    await run(1.5);
+    await r;
+    expect(l.midis().slice(before)).toEqual([65, 69]);
+    expect(recording.notes.map((n) => n.midi)).toEqual([60, 64]);
+  });
+
+  it('playStepAccompaniment moves the notes, not the groove hit; playPad moves the voicing whole', () => {
+    const e = new AudioEngine();
+    const l = listen(e);
+    e.playStepAccompaniment(step, 'right', 90, 'pulse', 4);
+    const plain = l.midis();
+    const plainDrums = l.drums();
+    e.playStepAccompaniment(step, 'right', 90, 'pulse', 4, { transpose: 4 });
+    expect(l.midis().slice(plain.length)).toEqual(plain.map((m) => m + 4));
+    expect(l.drums().slice(plainDrums.length)).toEqual(plainDrums);
+    const n = l.midis().length;
+    e.playPad([9, 0, 4], 2, { transpose: -3 }); // Am: A2 + A3 C3 E3, all down 3 (not re-voiced by pitch class)
+    expect(l.midis().slice(n)).toEqual([45 - 3, 57 - 3, 48 - 3, 52 - 3]);
+  });
+
+  it('noteOn sounds the live transpose; noteOff of the key played still releases it, even after a change', () => {
+    const e = new AudioEngine();
+    const l = listen(e);
+    expect(e.getLiveTranspose()).toBe(0);
+    e.setLiveTranspose(2);
+    e.noteOn(60, 90);
+    expect(l.midis()).toEqual([62]);
+    const ctx = FakeContext.instances[0];
+    const srcs = ctx.sources();
+    const natural = srcs[0].stoppedAt!;
+    e.setLiveTranspose(-4); // changed while the key is held
+    ctx.currentTime = 0.5;
+    e.noteOff(60);
+    expect(srcs[0].stoppedAt!).toBeLessThan(natural);
+    expect(e.activeVoices()).toBe(1); // releasing, not stuck as a held key
+    e.noteOn(60, 90);
+    expect(l.midis()[1]).toBe(56);
+    e.setLiveTranspose(0);
+    e.noteOn(64, 90);
+    expect(l.midis()[2]).toBe(64);
+    // Only noteOn listens to the live transpose.
+    e.setLiveTranspose(5);
+    e.playNote(60, 90, 1);
+    e.celebrate();
+    expect(l.midis().slice(3, 4)).toEqual([60]);
+    expect(l.midis().slice(4, 8)).toEqual([72, 76, 79, 84]);
+  });
+
+  it('setLiveTranspose takes whole semitones and ignores nonsense', () => {
+    const e = new AudioEngine();
+    e.setLiveTranspose(2.4);
+    expect(e.getLiveTranspose()).toBe(2);
+    e.setLiveTranspose(Number.NaN);
+    expect(e.getLiveTranspose()).toBe(0);
+  });
+});

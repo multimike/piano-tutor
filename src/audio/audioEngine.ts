@@ -95,6 +95,12 @@ export interface BackingOptions {
    * plays, so the tune would otherwise sit under the chords.
    */
   levels?: { piano?: number; singer?: number };
+  /**
+   * Transpose (semitones, default 0): every pitched note of this backing sounds this much higher
+   * (negative = lower). Drums and clicks are untouched. Sound only: the timeline, the lights and the
+   * scoring keep the written notes (Practice's Transpose, the Library's Listen).
+   */
+  transpose?: number;
   /** Called (on the main thread, approximately on time) at each beat with the current beat number. */
   onBeat?: (beat: number) => void;
   onEnd?: () => void;
@@ -189,6 +195,12 @@ function armGestureUnlock(ctx: AudioContext): void {
   for (const type of GESTURE_EVENTS) target.addEventListener(type, unlock, opts);
 }
 
+/** A transpose as whole semitones (non-numbers = 0), within two octaves either way. */
+function semitoneShift(x: number | undefined): number {
+  if (typeof x !== 'number' || !Number.isFinite(x)) return 0;
+  return Math.max(-24, Math.min(24, Math.round(x)));
+}
+
 interface Graph {
   ctx: AudioContext;
   kit: SynthKit;
@@ -210,7 +222,10 @@ export class AudioEngine {
   private masterVolume = DEFAULT_MASTER;
   private backingVolume = 1;
   private voices: Voice[] = [];
+  /** Live monitored notes by the key PLAYED (written), whatever pitch they sound at (see setLiveTranspose). */
   private readonly live = new Map<number, Voice>();
+  /** Semitones the live monitored piano (noteOn) sounds above the keys played (Practice's Transpose). */
+  private liveTranspose = 0;
   private readonly backings = new Set<BackingRun>();
   private readonly pending = new Set<Pending>();
   /** Held chord sounds — playPad and wait-mode accompaniment — so releasePad can fade them on a chord change. */
@@ -301,6 +316,21 @@ export class AudioEngine {
     });
   }
 
+  /**
+   * Transpose for live monitoring (noteOn) only: each key played sounds `semitones` higher (negative =
+   * lower). Practice sets it while a song with a Transpose is open and puts it back to 0 when it leaves.
+   * Notes already held keep their pitch and still stop on their noteOff (the live map is keyed by the
+   * key played, not the pitch heard). Every other sound takes its own per-call `transpose`.
+   */
+  setLiveTranspose(semitones: number): void {
+    this.liveTranspose = semitoneShift(semitones);
+  }
+
+  /** The live monitoring transpose (see setLiveTranspose). */
+  getLiveTranspose(): number {
+    return this.liveTranspose;
+  }
+
   /** Live monitoring for virtual inputs. Velocity 0 is treated as note-off (MIDI convention). */
   noteOn(midi: number, velocity: number): void {
     if (velocity <= 0) {
@@ -315,7 +345,7 @@ export class AudioEngine {
       prev.release(g.ctx.currentTime);
       this.live.delete(key);
     }
-    const v = this.sound(g, g.liveBus, 'piano', { midi: key, velocity, when: g.ctx.currentTime });
+    const v = this.sound(g, g.liveBus, 'piano', { midi: key + this.liveTranspose, velocity, when: g.ctx.currentTime });
     if (v) this.live.set(key, v);
   }
 
@@ -341,8 +371,9 @@ export class AudioEngine {
    *
    * `backing`: notes heard softly with them on the same clock (restGains), e.g. the rest of an imported
    * part that the level leaves out, so a "listen" sounds like the whole song with the learner's part on top.
+   * `transpose`: semitones every note sounds above its written pitch (the notes themselves are untouched).
    */
-  playNotes(notes: NoteEvent[], bpm: number, opts?: { instrument?: Instrument; backing?: NoteEvent[] }): Promise<void> {
+  playNotes(notes: NoteEvent[], bpm: number, opts?: { instrument?: Instrument; backing?: NoteEvent[]; transpose?: number }): Promise<void> {
     const valid = notes.filter((n) => Number.isFinite(n.startBeat));
     if (valid.length === 0) return Promise.resolve();
     const quiet = (opts?.backing ?? []).filter((n) => Number.isFinite(n.startBeat));
@@ -354,9 +385,10 @@ export class AudioEngine {
       start = Math.min(start, n.startBeat);
       end = Math.max(end, n.startBeat + lenOf(n));
     }
+    const t = semitoneShift(opts?.transpose);
     const toPhrase = (n: NoteEvent, gain?: number): PhraseNote & { gain?: number } => ({
       offset: (n.startBeat - start) * spb,
-      midi: n.midi,
+      midi: n.midi + t,
       velocity: n.velocity,
       durSec: Math.max(0.05, lenOf(n) * spb),
       gain,
@@ -379,10 +411,12 @@ export class AudioEngine {
    * (midiFile assignStepBacking), so it follows at its real distance instead of piling onto step 0. They
    * are held like the pad (releasePad fades them), and any of them still waiting to sound when the
    * next step is played are dropped — the learner moved on, and a late note would land in the wrong place.
+   * `opts.transpose`: semitones every note sounds above its written pitch (the groove hit is a drum).
    */
-  playStepAccompaniment(step: Step, hands: HandsMode, bpm: number, styleId: string, beatsPerBar?: number): void {
+  playStepAccompaniment(step: Step, hands: HandsMode, bpm: number, styleId: string, beatsPerBar?: number, opts?: { transpose?: number }): void {
     const g = this.ensure();
     if (!g || !this.canSound(g)) return;
+    const tr = semitoneShift(opts?.transpose);
     const spb = 60 / safeBpm(bpm);
     const now = g.ctx.currentTime;
     const t = now + 0.005;
@@ -397,13 +431,13 @@ export class AudioEngine {
       return v;
     };
     for (const n of accompanimentNotes(step, hands)) {
-      held(this.sound(g, g.backingBus, 'piano', { midi: n.midi, velocity: n.velocity, when: t, durSec: ringSec(n.beats, spb) }));
+      held(this.sound(g, g.backingBus, 'piano', { midi: n.midi + tr, velocity: n.velocity, when: t, durSec: ringSec(n.beats, spb) }));
     }
     const backing = (step.backing ?? []).filter((n) => Number.isFinite(n.startBeat) && Number.isFinite(n.midi));
     const offsets = backing.map((n) => Math.max(0, n.startBeat - step.startBeat));
     const gains = restGains(backing.map((n, i) => ({ beat: offsets[i], beats: Number.isFinite(n.beats) ? Math.max(0, n.beats) : 0 })));
     backing.forEach((n, i) => {
-      const v = held(this.sound(g, g.backingBus, 'piano', { midi: n.midi, velocity: n.velocity, when: t + offsets[i] * spb, durSec: ringSec(n.beats, spb), gain: gains[i] }));
+      const v = held(this.sound(g, g.backingBus, 'piano', { midi: n.midi + tr, velocity: n.velocity, when: t + offsets[i] * spb, durSec: ringSec(n.beats, spb), gain: gains[i] }));
       if (v) {
         this.stepBacking.add(v);
         v.onEnded(() => this.stepBacking.delete(v));
@@ -421,8 +455,10 @@ export class AudioEngine {
    * Each pitch class sounds once, at MIDI 48 + pc (C3–B3), with the first pc (the root) doubled an
    * octave below for body. (This doc comment sat above startBacking in the original stub; the pad is
    * provided as its own method.)
+   * `opts.transpose` moves the whole voicing by semitones (the final notes, not the pitch classes, so the
+   * voicing keeps its shape).
    */
-  playPad(pitchClasses: number[], durSec: number, opts?: { when?: number; velocity?: number }): void {
+  playPad(pitchClasses: number[], durSec: number, opts?: { when?: number; velocity?: number; transpose?: number }): void {
     const g = this.ensure();
     if (!g || !this.canSound(g)) return;
     const pcs = [...new Set(pitchClasses.filter(Number.isFinite).map((p) => ((Math.round(p) % 12) + 12) % 12))];
@@ -430,7 +466,8 @@ export class AudioEngine {
     const when = opts?.when ?? g.ctx.currentTime;
     const dur = Number.isFinite(durSec) ? Math.max(0.2, durSec) : 2;
     const vel = opts?.velocity ?? 70;
-    const midis = [36 + pcs[0], ...pcs.map((p) => 48 + p)];
+    const tr = semitoneShift(opts?.transpose);
+    const midis = [36 + pcs[0], ...pcs.map((p) => 48 + p)].map((m) => m + tr);
     for (const m of midis) {
       const v = this.sound(g, g.backingBus, 'pad', { midi: m, velocity: vel, when, durSec: dur });
       if (v) {
@@ -461,6 +498,7 @@ export class AudioEngine {
   startBacking(opts: BackingOptions): BackingHandle {
     const tl = buildBackingTimeline(opts);
     const g = this.ensure();
+    const tr = semitoneShift(opts.transpose);
     let sink: BackingSink;
     if (g) {
       if (g.ctx.state !== 'running') void g.ctx.resume().catch(() => undefined);
@@ -477,7 +515,7 @@ export class AudioEngine {
             const bus = e.part === 'drums' ? g.backingBus : g.notesBus;
             return this.drum(g, bus, e.drum, when, e.velocity);
           }
-          return this.sound(g, g.backingBus, e.instrument, { midi: e.midi, velocity: e.velocity, when, durSec: Math.max(0.05, e.beats * spb), gain: e.gain });
+          return this.sound(g, g.backingBus, e.instrument, { midi: e.midi + tr, velocity: e.velocity, when, durSec: Math.max(0.05, e.beats * spb), gain: e.gain });
         },
       };
     } else {
@@ -498,8 +536,9 @@ export class AudioEngine {
   /**
    * Play back a recording. Note times are taken relative to the earliest note (works for both
    * session-relative and absolute performance.now() timestamps). Resolves when done (or on stopAll).
+   * `opts.transpose`: semitones it sounds above the keys recorded (the recording keeps what was played).
    */
-  playRecording(rec: Recording): Promise<void> {
+  playRecording(rec: Recording, opts?: { transpose?: number }): Promise<void> {
     const notes = rec.notes.filter((n) => Number.isFinite(n.startMs));
     if (notes.length === 0) return Promise.resolve();
     // A loop, not Math.min(...spread): recordings can hold more notes than the call stack takes args.
@@ -510,10 +549,11 @@ export class AudioEngine {
       start = Math.min(start, n.startMs);
       end = Math.max(end, n.startMs + dur);
     }
+    const tr = semitoneShift(opts?.transpose);
     this.startPhrase(
       notes.map((n) => ({
         offset: (n.startMs - start) / 1000,
-        midi: n.midi,
+        midi: n.midi + tr,
         velocity: n.velocity,
         durSec: Math.max(0.05, (Number.isFinite(n.durMs) ? n.durMs : 0) / 1000),
       })),

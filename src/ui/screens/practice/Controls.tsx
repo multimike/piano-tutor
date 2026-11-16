@@ -1,7 +1,10 @@
 /**
- * Practice set-up: mode, hands, tempo, guide level, feel (style / remix) or reference level.
- * Jam songs show "Pattern" (swap to a sibling jam) and "Key" instead of the remix feel: the song id
- * fixes both, so choosing either is a navigation, never a profile write.
+ * Practice set-up: mode, hands, tempo, guide level, feel (style / remix) or reference level, then Key
+ * and Transpose side by side.
+ * Jam songs show "Pattern" (swap to a sibling jam) instead of the remix feel, and their Key navigates to
+ * the sibling jam: the song id fixes both, so choosing either is a navigation, never a profile write.
+ * Every other song's Key moves the song itself (saved per song; the screen re-arranges in place), and
+ * Transpose moves only the sound the app makes (saved per song).
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { keyLabel } from '../../../core/jams';
@@ -35,7 +38,40 @@ export interface ControlsProps {
   defaultStyleId: string;
   onStyle(id: string): void;
   /** Jam songs: the song id fixes pattern and key; choosing either navigates to the sibling jam. */
-  jam?: { mode: Mode; keyName: KeyName; knownKeys: KeyName[]; onKey(k: KeyName): void };
+  jam?: KeyChoice;
+  /** Every other song that has a Key (not path / course exercises): the key it is practised in. */
+  songKey?: KeyChoice & { detected: boolean };
+  /** Practice's Transpose (the app's sound only). */
+  transpose?: TransposeControl;
+}
+
+export interface KeyChoice {
+  mode: Mode;
+  /** The key now. */
+  keyName: KeyName;
+  /** The song's written key, marked "(original)" (jams have none). */
+  writtenKey?: KeyName;
+  /** Keys where the learner knows every chord (✓). */
+  knownKeys: KeyName[];
+  onKey(k: KeyName): void;
+}
+
+export interface TransposeControl {
+  /** Semitones (−MAX..MAX) the app's sound is moved by now (0 while blocked). */
+  value: number;
+  /** "A" / "F#m" — the key it sounds in, when value ≠ 0. */
+  soundsIn: string | null;
+  onChange(semitones: number): void;
+  /** A MIDI piano the app doesn't play through (its own speaker plays the keys pressed): Transpose is off. */
+  blocked: boolean;
+  /** Opens Settings (where "Hear notes through the app" is). */
+  onOpenSettings(): void;
+  max: number;
+}
+
+/** "0", "+2", "−3" (a real minus sign). */
+export function semitoneLabel(n: number): string {
+  return n > 0 ? `+${n}` : n < 0 ? `\u2212${-n}` : '0';
 }
 
 const MODE_HINT: Record<PracticeMode, string> = {
@@ -51,13 +87,13 @@ function styleName(id: string): string {
 const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
 
 /**
- * The jam Key select. A key change loads another song, so it is committed only on purpose: a pick with
- * the mouse (or the open list) goes straight there, but stepping through the closed select with the
- * arrow keys or typing a letter only moves the selection — Enter, leaving the select, or the
- * "Go to …" button then opens that key. (Navigating on every arrow press would load a jam per key and
- * drop focus to the page heading, so a keyboard user could never reach a key two steps away.)
+ * The Key select. A key change loads another jam or re-arranges the song, so it is committed only on
+ * purpose: a pick with the mouse (or the open list) goes straight there, but stepping through the
+ * closed select with the arrow keys or typing a letter only moves the selection — Enter, leaving the
+ * select, or the "Go to …" / "Use …" button then opens that key. (Committing on every arrow press would
+ * load a jam or a new arrangement per key, so a keyboard user could never reach a key two steps away.)
  */
-function KeySelect({ id, jam, disabled }: { id: string; jam: NonNullable<ControlsProps['jam']>; disabled: boolean }): JSX.Element {
+function KeySelect({ id, jam, disabled, go }: { id: string; jam: KeyChoice; disabled: boolean; go: string }): JSX.Element {
   const [pending, setPending] = useState<KeyName>(jam.keyName);
   const fromKeys = useRef(false);
   useEffect(() => { setPending(jam.keyName); }, [jam.keyName]);
@@ -95,12 +131,14 @@ function KeySelect({ id, jam, disabled }: { id: string; jam: NonNullable<Control
         }}
       >
         {KEYS.map(k => (
-          <option key={k} value={k}>{`${keyLabel(k, jam.mode)}${jam.knownKeys.includes(k) ? ' ✓' : ''}`}</option>
+          <option key={k} value={k}>
+            {`${keyLabel(k, jam.mode)}${k === jam.writtenKey ? ' (original)' : ''}${jam.knownKeys.includes(k) ? ' ✓' : ''}`}
+          </option>
         ))}
       </select>
       {pending !== jam.keyName && (
         <button type="button" className="btn btn-sm btn-primary" disabled={disabled} onClick={() => commit(pending)}>
-          Go to {keyLabel(pending, jam.mode)}
+          {go} {keyLabel(pending, jam.mode)}
         </button>
       )}
     </div>
@@ -115,6 +153,7 @@ export function Controls(p: ControlsProps): JSX.Element {
   const guide = GUIDE_LEVELS.find(g => g.level === p.guideLevel) ?? GUIDE_LEVELS[0];
   const isRemix = !p.imported && p.styleId !== p.defaultStyleId;
   const jam = p.jam;
+  const keyChoice: KeyChoice | undefined = jam ?? p.songKey;
 
   return (
     <section className="card pr-controls" aria-labelledby={`${tempoId}-h`}>
@@ -227,11 +266,6 @@ export function Controls(p: ControlsProps): JSX.Element {
               <StyleList current={p.styleId} exclude={[]} onPick={p.onStyle} disabled={p.disabled} />
             </details>
           </div>
-          <div className="pr-control">
-            <label className="pr-label" htmlFor={keyId}>Key</label>
-            <KeySelect id={keyId} jam={jam} disabled={p.disabled} />
-            <p id={`${keyId}-hint`} className="pr-hint small muted">✓ = you know every chord in that key.</p>
-          </div>
         </>
       ) : (
         <div className="pr-control">
@@ -255,6 +289,81 @@ export function Controls(p: ControlsProps): JSX.Element {
           </details>
         </div>
       )}
+
+      {(keyChoice || p.transpose) && (
+        <div className="pr-pitch">
+          {keyChoice && (
+            <div className="pr-control pr-pitch-key">
+              <label className="pr-label" htmlFor={keyId}>Key</label>
+              <KeySelect id={keyId} jam={keyChoice} disabled={p.disabled} go={jam ? 'Go to' : 'Use'} />
+              <p id={`${keyId}-hint`} className="pr-hint small muted">
+                {jam
+                  ? '✓ = you know every chord in that key.'
+                  : p.songKey?.detected
+                    ? '✓ = you know every chord we found in that key.'
+                    : '✓ = you know every chord of this song in that key.'}
+              </p>
+            </div>
+          )}
+          {p.transpose && <TransposeStepper t={p.transpose} disabled={p.disabled} />}
+        </div>
+      )}
     </section>
+  );
+}
+
+/**
+ * Transpose: − / + by a semitone, within ±max. Only the sound moves (for a singer's comfort), so the
+ * lights and chords stay where the hands are; the hint says which key it sounds in.
+ */
+function TransposeStepper({ t, disabled }: { t: TransposeControl; disabled: boolean }): JSX.Element {
+  const id = useId();
+  const off = disabled || t.blocked;
+  return (
+    <div className="pr-control pr-pitch-transpose">
+      <span className="pr-label" id={`${id}-l`}>Transpose</span>
+      <div
+        className="pr-stepper"
+        role="group"
+        aria-label="Transpose, semitones"
+        aria-describedby={`${id}-hint`}
+        title="Moves only the sound the app makes, so it suits your voice. Lights and chords stay on the keys you press."
+      >
+        <button
+          type="button"
+          className="btn btn-sm pr-stepper-btn"
+          aria-label="Transpose down a semitone"
+          disabled={off || t.value <= -t.max}
+          onClick={() => t.onChange(t.value - 1)}
+        >
+          <span aria-hidden="true">−</span>
+        </button>
+        <output className="pr-stepper-value mono">{semitoneLabel(t.value)}</output>
+        <button
+          type="button"
+          className="btn btn-sm pr-stepper-btn"
+          aria-label="Transpose up a semitone"
+          disabled={off || t.value >= t.max}
+          onClick={() => t.onChange(t.value + 1)}
+        >
+          <span aria-hidden="true">+</span>
+        </button>
+        {t.value !== 0 && t.soundsIn && <span className="small pr-stepper-key">sounds in {t.soundsIn}</span>}
+      </div>
+      {t.blocked ? (
+        <p id={`${id}-hint`} className="pr-hint small muted pr-transpose-off">
+          <span>Your piano plays its own sound, so Transpose is off.</span>
+          <button type="button" className="btn btn-sm btn-ghost pr-transpose-settings" onClick={t.onOpenSettings}>
+            Settings: Hear notes through the app
+          </button>
+        </p>
+      ) : (
+        <p id={`${id}-hint`} className="pr-hint small muted">
+          {t.value === 0
+            ? 'Moves only the sound, to suit your voice.'
+            : "Leave your keyboard's own Transpose off — the app needs the real keys."}
+        </p>
+      )}
+    </div>
   );
 }

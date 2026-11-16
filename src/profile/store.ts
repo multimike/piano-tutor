@@ -59,6 +59,7 @@ import type {
   BackingTrack,
   CourseProgress,
   GuideLevel,
+  KeyName,
   LessonInProgress,
   LessonRecord,
   NoteEvent,
@@ -79,6 +80,7 @@ import type {
 import { MAX_ACTIVE_SONGS } from '../core/types';
 import { DEFAULT_LIGHT_CONFIG } from '../lights/drivers';
 import { isExerciseSongId, isJamSongId } from '../core/songIds';
+import { KEYS } from '../core/theory';
 import { applySession, isMeaningfulSession, localDate as coachLocalDate, newSongProgress } from '../practice/coach';
 import { answerCard, scheduleNew } from '../courses/recap';
 
@@ -323,7 +325,23 @@ function normalizeSongProgress(songId: string, x: unknown, defaultGuide: GuideLe
   if (typeof r.styleId === 'string') out.styleId = r.styleId;
   const mix = normalizeMix(r.mix);
   if (mix) out.mix = mix;
+  // Key: a known key name, never on a jam (its id fixes the key) or an exercise.
+  if (typeof r.key === 'string' && (KEYS as string[]).includes(r.key) && !isJamSongId(songId) && !isExerciseSongId(songId)) {
+    out.key = r.key as KeyName;
+  }
+  const transpose = normalizeTranspose(r.transpose);
+  if (transpose !== undefined) out.transpose = transpose;
   return out;
+}
+
+/** Practice's Transpose range, in semitones either way. */
+export const MAX_TRANSPOSE = 6;
+
+/** A stored transpose as a whole number of semitones within ±MAX_TRANSPOSE; undefined for 0 or nonsense. */
+export function normalizeTranspose(x: unknown): number | undefined {
+  if (!isFiniteNumber(x)) return undefined;
+  const n = clamp(Math.round(x), -MAX_TRANSPOSE, MAX_TRANSPOSE);
+  return n === 0 ? undefined : n;
 }
 
 /**

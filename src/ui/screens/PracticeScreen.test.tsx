@@ -1,14 +1,17 @@
 // @vitest-environment jsdom
-import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findSong } from '../../core/curriculum';
 import { arrange, getStyle, playerNotes, STYLE_GROUPS } from '../../core/patterns';
 import { chartFromSymbols } from '../../core/theory';
-import type { Arrangement, GuideFrame, Song } from '../../core/types';
+import type { BackingOptions } from '../../audio/audioEngine';
+import { songInKey } from '../../core/songKey';
+import type { Arrangement, GuideFrame, Song, SongProgress } from '../../core/types';
 import type { LightDriver } from '../../lights/drivers';
 import { MidiManager } from '../../midi/midiIO';
 import { newSongProgress } from '../../practice/coach';
 import { useApp } from '../AppContext';
+import type { Services } from '../services';
 import { createTestServices, playChord, pressKey, renderWithApp, settle } from '../testUtils';
 import { PracticeScreen } from './PracticeScreen';
 import { chordLoop, formatMs, gapText, guideView, keyboardRange, LoopTracker } from './practice/helpers';
@@ -687,5 +690,232 @@ describe('PracticeScreen: remix (non-jam songs)', () => {
     renderWithApp(<PracticeScreen songId={SONG} />);
     await settle();
     expect(screen.queryByRole('button', { name: 'Jam with these chords →' })).toBeNull();
+  });
+});
+
+// ─── Key (the song moves) and Transpose (only the sound moves) ──────────────
+
+describe('PracticeScreen: Key and Transpose', () => {
+  const CAROL = 'carol-jingle-bells';
+  const FULL = { lowest: 21, highest: 108 };
+
+  /** A fresh profile with `progress` for `songId` (and the chords it knows), rendered at Practice. */
+  function setup(songId: string, progress: Partial<SongProgress> = {}, opts: { chordsKnown?: string[]; services?: Services } = {}) {
+    const services = opts.services ?? createTestServices();
+    const p = services.profiles.create('Sam', '🎹');
+    services.profiles.setLastProfileId(p.id);
+    services.profiles.update(p.id, x => ({
+      ...x,
+      chordsKnown: opts.chordsKnown ?? x.chordsKnown,
+      songProgress: { ...x.songProgress, [songId]: { ...newSongProgress(songId, 1), ...progress } },
+    }));
+    const r = renderWithApp(<><PracticeScreen songId={songId} /><ScreenProbe /></>, { services, withProfile: false });
+    return { ...r, services, pid: p.id, saved: () => services.profiles.get(p.id)!.songProgress[songId] };
+  }
+  const keySelect = () => screen.getByRole('combobox', { name: 'Key' }) as HTMLSelectElement;
+  const loopSymbols = () => [...document.querySelectorAll('.pr-loop-sym')].map(e => e.textContent);
+  const headerChips = () => [...document.querySelectorAll('.pr-meta .chip')].map(e => e.textContent);
+  const transposeValue = () => within(screen.getByRole('group', { name: 'Transpose, semitones' })).getByRole('status').textContent;
+  const up = () => screen.getByRole('button', { name: 'Transpose up a semitone' }) as HTMLButtonElement;
+  const down = () => screen.getByRole('button', { name: 'Transpose down a semitone' }) as HTMLButtonElement;
+
+  it('a carol: 12 keys with the written one "(original)"; a pick re-arranges in place (no navigation) and is remembered', async () => {
+    const { services, saved } = setup(CAROL);
+    await settle();
+    const before = current();
+    expect(keySelect().value).toBe('C');
+    const options = [...keySelect().options].map(o => o.textContent);
+    expect(options).toHaveLength(12);
+    expect(options[0]).toBe('C major (original)');
+    expect(options[7]).toBe('G major');
+    expect(screen.getByText('✓ = you know every chord of this song in that key.')).toBeTruthy();
+    expect(loopSymbols()[0]).toBe('C');
+    expect(headerChips()).toContain('C major');
+
+    fireEvent.change(keySelect(), { target: { value: 'G' } });
+    expect(current()).toEqual(before);
+    expect(saved().key).toBe('G');
+    expect(keySelect().value).toBe('G');
+    expect(new Set(loopSymbols())).toEqual(new Set(['G', 'C', 'D', 'D7', 'A7']));
+    expect(headerChips()).toContain('G major');
+    expect(screen.getByRole('heading', { level: 1, name: 'Jingle Bells' })).toBeTruthy();
+
+    // Next visit: still in G. Back to the original removes the choice.
+    cleanup();
+    renderWithApp(<PracticeScreen songId={CAROL} />, { services, withProfile: false });
+    await settle();
+    expect(keySelect().value).toBe('G');
+    fireEvent.change(keySelect(), { target: { value: 'C' } });
+    expect('key' in saved()).toBe(false);
+    expect(loopSymbols()[0]).toBe('C');
+  });
+
+  it('✓ marks the keys where every chord of the song is known', async () => {
+    setup(CAROL, {}, { chordsKnown: ['C', 'F', 'G', 'G7', 'D7', 'D', 'A7'] });
+    await settle();
+    const ticked = [...keySelect().options].map(o => o.textContent).filter(t => t?.endsWith('✓'));
+    expect(ticked).toEqual(['C major (original) ✓', 'G major ✓']);
+  });
+
+  it('the Key select commits on purpose: arrows only move it; Enter or "Use …" picks the key', async () => {
+    const { saved } = setup(CAROL);
+    await settle();
+    fireEvent.keyDown(keySelect(), { key: 'ArrowDown' });
+    fireEvent.change(keySelect(), { target: { value: 'Db' } });
+    expect('key' in saved()).toBe(false);
+    expect(screen.getByRole('button', { name: 'Use Db major' })).toBeTruthy();
+    fireEvent.keyDown(keySelect(), { key: 'Enter' });
+    expect(saved().key).toBe('Db');
+  });
+
+  it('a keyed carol plays its tune (pickup included) moved with the chart, and learns the chords it played', async () => {
+    const services = createTestServices();
+    const startBacking = vi.spyOn(services.audio, 'startBacking');
+    const record = vi.spyOn(services.profiles, 'recordSession');
+    setup(CAROL, { key: 'G', stage: 'singer' }, { services });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    const opts = startBacking.mock.calls[0][0] as BackingOptions;
+    expect(opts.arrangement.chart.key).toBe('G');
+    const written = findSong(CAROL)!.backingTracks![0].notes;
+    const sung = opts.tracks!.find(t => t.part === 'singer')!.notes;
+    expect(sung.map(n => n.midi)).toEqual(written.map(n => n.midi - 5)); // C → G: down a fourth
+    expect(opts.transpose ?? 0).toBe(0);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await settle(); // nothing played: nothing saved, straight back to the set-up
+
+    // Wait mode in G: play the first chords; the session's chords are the G chart's.
+    fireEvent.click(screen.getByRole('button', { name: 'Wait for me' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    const arr = arrange(songInKey(findSong(CAROL)!, 'G', FULL).chart, 'pulse');
+    for (let i = 0; i < 3; i++) playChord(services, [...new Set(playerNotes(arr.steps[i], 'both').map(n => n.midi))]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(record).toHaveBeenCalled());
+    expect(new Set(record.mock.calls[record.mock.calls.length - 1][2])).toEqual(new Set(['G', 'C', 'D', 'D7', 'A7']));
+  });
+
+  it('a jam keeps its own Key (navigates, no "(original)"); a path step has no Key; both have Transpose', async () => {
+    setup(JAM);
+    await settle();
+    expect([...keySelect().options].some(o => o.textContent?.includes('(original)'))).toBe(false);
+    fireEvent.change(keySelect(), { target: { value: 'D' } });
+    expect(current()).toEqual({ name: 'practice', songId: 'jam-pop-axis--D--broken-octave' });
+    expect(screen.getByRole('group', { name: 'Transpose, semitones' })).toBeTruthy();
+    cleanup();
+    setup(SONG);
+    await settle();
+    expect(screen.queryByRole('combobox', { name: 'Key' })).toBeNull();
+    expect(screen.getByRole('group', { name: 'Transpose, semitones' })).toBeTruthy();
+  });
+
+  it('Transpose: −/+ within ±6, saved per song, says the key it sounds in, moves the live piano until you leave', async () => {
+    const { services, saved, unmount } = setup('prog-pop-axis');
+    await settle();
+    expect(transposeValue()).toBe('0');
+    expect(services.audio.getLiveTranspose()).toBe(0);
+    fireEvent.click(up());
+    fireEvent.click(up());
+    expect(transposeValue()).toBe('+2');
+    expect(saved().transpose).toBe(2);
+    expect(screen.getByText('sounds in D')).toBeTruthy();
+    expect(headerChips()).toContain('C major · sounds in D');
+    expect(screen.getByText("Leave your keyboard's own Transpose off — the app needs the real keys.")).toBeTruthy();
+    expect(services.audio.getLiveTranspose()).toBe(2);
+    for (let i = 0; i < 6; i++) fireEvent.click(up());
+    expect(transposeValue()).toBe('+6');
+    expect(up().disabled).toBe(true);
+    for (let i = 0; i < 12; i++) fireEvent.click(down());
+    expect(transposeValue()).toBe('−6');
+    expect(down().disabled).toBe(true);
+    expect(saved().transpose).toBe(-6);
+    for (let i = 0; i < 6; i++) fireEvent.click(down());
+    for (let i = 0; i < 6; i++) fireEvent.click(up());
+    expect(transposeValue()).toBe('0');
+    expect('transpose' in saved()).toBe(false);
+    fireEvent.click(down());
+    expect(services.audio.getLiveTranspose()).toBe(-1);
+    unmount();
+    expect(services.audio.getLiveTranspose()).toBe(0);
+  });
+
+  it('a transposed session sounds moved (pad, backing, Listen) while the lights stay on the keys to press', async () => {
+    const services = createTestServices();
+    const pads: { opts?: { transpose?: number } }[] = [];
+    vi.spyOn(services.audio, 'playPad').mockImplementation((_pcs, _d, opts) => { pads.push({ opts }); });
+    const startBacking = vi.spyOn(services.audio, 'startBacking');
+    const playNotes = vi.spyOn(services.audio, 'playNotes').mockResolvedValue(undefined);
+    const frames: GuideFrame[] = [];
+    setup(SONG, { transpose: 3 }, { services });
+    await settle();
+    services.lights = {
+      id: 'stub', label: 'Stub', render: f => { frames.push(f); }, clear: () => undefined, celebrate: () => undefined, dispose: () => undefined,
+    };
+    expect(services.audio.getLiveTranspose()).toBe(3);
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(pads[0].opts?.transpose).toBe(3);
+    expect(frames[frames.length - 1].now).toEqual([...stepMidis(0)].sort((a, b) => a - b));
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await settle();
+    if (screen.queryByRole('button', { name: 'Again' })) fireEvent.click(screen.getByRole('button', { name: 'Again' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    expect((startBacking.mock.calls[0][0] as BackingOptions).transpose).toBe(3);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await settle();
+    if (screen.queryByRole('button', { name: 'Again' })) fireEvent.click(screen.getByRole('button', { name: 'Again' }));
+    fireEvent.click(screen.getByRole('button', { name: /Listen first/ }));
+    expect(playNotes.mock.calls[0][2]?.transpose).toBe(3);
+    // The notes handed over (and lit) are the written ones.
+    expect(playNotes.mock.calls[0][0][0].midi).toBe(songArrangement().notes[0].midi);
+  });
+
+  it('a MIDI piano not heard through the app: Transpose is off (0), with the way to Settings; monitoring on turns it back on', async () => {
+    const services = createTestServices();
+    vi.spyOn(services.midi, 'inputs').mockReturnValue([{ id: 'in-1', name: 'CASIO USB-MIDI' }]);
+    const startBacking = vi.spyOn(services.audio, 'startBacking');
+    const { pid } = setup('prog-pop-axis', { transpose: 4 }, { services });
+    await settle();
+    expect(transposeValue()).toBe('0');
+    expect(up().disabled).toBe(true);
+    expect(down().disabled).toBe(true);
+    expect(screen.getByText('Your piano plays its own sound, so Transpose is off.')).toBeTruthy();
+    expect(services.audio.getLiveTranspose()).toBe(0);
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    expect((startBacking.mock.calls[0][0] as BackingOptions).transpose).toBe(0);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await settle();
+    if (screen.queryByRole('button', { name: 'Again' })) fireEvent.click(screen.getByRole('button', { name: 'Again' }));
+
+    act(() => { services.profiles.update(pid, p => ({ ...p, settings: { ...p.settings, monitorInput: true } })); });
+    expect(transposeValue()).toBe('+4');
+    expect(services.audio.getLiveTranspose()).toBe(4);
+    act(() => { services.profiles.update(pid, p => ({ ...p, settings: { ...p.settings, monitorInput: false } })); });
+    fireEvent.click(screen.getByRole('button', { name: 'Settings: Hear notes through the app' }));
+    expect(current()).toEqual({ name: 'settings' });
+  });
+
+  it('a running session keeps its Transpose for the live piano when Transpose turns off meanwhile', async () => {
+    const services = createTestServices();
+    vi.spyOn(services.midi, 'inputs').mockReturnValue([{ id: 'in-1', name: 'CASIO USB-MIDI' }]);
+    const { pid } = setup('prog-pop-axis', { transpose: 4 }, { services });
+    await settle();
+    act(() => { services.profiles.update(pid, p => ({ ...p, settings: { ...p.settings, monitorInput: true } })); });
+    expect(services.audio.getLiveTranspose()).toBe(4);
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    // The piano stops being heard through the app (or one is plugged in): Transpose is off for the
+    // next session, not this one, so the live piano stays with the band.
+    act(() => { services.profiles.update(pid, p => ({ ...p, settings: { ...p.settings, monitorInput: false } })); });
+    expect(services.audio.getLiveTranspose()).toBe(4);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await settle();
+    if (screen.queryByRole('button', { name: 'Again' })) fireEvent.click(screen.getByRole('button', { name: 'Again' }));
+    expect(transposeValue()).toBe('0');
+    expect(services.audio.getLiveTranspose()).toBe(0);
   });
 });

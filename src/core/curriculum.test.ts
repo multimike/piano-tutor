@@ -11,6 +11,7 @@ import {
   LEARNING_PATH,
   PROGRESSIONS,
   allSongs,
+  chartPlayableKeys,
   comfortableBpm,
   findSong,
   getPathStep,
@@ -542,6 +543,29 @@ describe('nextPathStep', () => {
 });
 
 // ─── Playable progressions ───────────────────────────────────────────────────
+
+describe('chartPlayableKeys (a song\'s ✓ keys)', () => {
+  it('lists the keys where every chord of the chart is known, in KEYS order', () => {
+    const jingle = findSong('carol-jingle-bells')!; // C F G G7 D7
+    expect(chartPlayableKeys(jingle.chart, ['C', 'F', 'G', 'G7', 'D7'])).toEqual(['C']);
+    // The same chords a fifth up: G C D D7 A7.
+    expect(chartPlayableKeys(jingle.chart, ['C', 'F', 'G', 'G7', 'D7', 'D', 'D7', 'A7'])).toEqual(['C', 'G']);
+  });
+
+  it('matches qualities exactly, merges enharmonics and ignores slash basses', () => {
+    const chart = chartFromSymbols(['Db', 'Gb', 'Ab', 'Bbm'], { key: 'Db' });
+    expect(chartPlayableKeys(chart, ['C#', 'F#', 'G#', 'A#m'])).toEqual(['Db']);
+    expect(chartPlayableKeys(chart, ['C#', 'F#', 'G#7', 'A#m'])).toEqual([]);
+    const slash = chartFromSymbols(['C', 'G/B', 'Am', 'F'], { key: 'C' });
+    expect(chartPlayableKeys(slash, ['C', 'G', 'Am', 'F'])).toEqual(['C']);
+  });
+
+  it('works from any written key (a minor chart keeps its minor tonic)', () => {
+    const am = chartFromSymbols(['Am', 'Dm', 'E'], { key: 'A', mode: 'minor' });
+    expect(chartPlayableKeys(am, ['Em', 'Am', 'B'])).toEqual(['E']);
+    expect(chartPlayableKeys(am, [])).toEqual([]);
+  });
+});
 
 describe('playableProgressions / playableKeys', () => {
   const ids = (chords: string[]) => playableProgressions(chords).map((p) => p.id);

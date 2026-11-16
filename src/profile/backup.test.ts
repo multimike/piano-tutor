@@ -3,6 +3,7 @@ import { indexedDB, IDBKeyRange } from 'fake-indexeddb';
 import type { Recording, Song } from '../core/types';
 import { exportProfileBackup, importProfileBackup } from './backup';
 import { RecordingStore } from './recordings';
+import { newSongProgress } from '../practice/coach';
 import { MemoryStorage, ProfileStore, newId } from './store';
 
 let n = 0;
@@ -132,6 +133,31 @@ describe('profile backups keep imported band / singer tracks and the mix', () =>
     const { profile } = await importProfileBackup(profiles, recordings, backup.json);
     expect(profile.importedSongs).toEqual([song]);
     expect(profile.songProgress[song.id].mix).toEqual({ backing: 0.5, singer: 0 });
+  });
+});
+
+describe('profile backups keep each song\'s Key and Transpose', () => {
+  it('round-trips SongProgress.key and .transpose (and absent stays absent)', async () => {
+    const profiles = new ProfileStore(new MemoryStorage());
+    const recordings = recStore();
+    const p = profiles.create('Ana');
+    profiles.update(p.id, (q) => ({
+      ...q,
+      songProgress: {
+        'carol-jingle-bells': { ...newSongProgress('carol-jingle-bells', 1), key: 'G', transpose: -2 },
+        'prog-pop-axis': { ...newSongProgress('prog-pop-axis', 1), transpose: 5 },
+        'carol-silent-night': newSongProgress('carol-silent-night', 1),
+      },
+    }));
+    const backup = await exportProfileBackup(profiles, recordings, p.id);
+    profiles.remove(p.id);
+    const { profile } = await importProfileBackup(profiles, recordings, backup.json);
+    expect(profile.songProgress['carol-jingle-bells'].key).toBe('G');
+    expect(profile.songProgress['carol-jingle-bells'].transpose).toBe(-2);
+    expect('key' in profile.songProgress['prog-pop-axis']).toBe(false);
+    expect(profile.songProgress['prog-pop-axis'].transpose).toBe(5);
+    expect('key' in profile.songProgress['carol-silent-night']).toBe(false);
+    expect('transpose' in profile.songProgress['carol-silent-night']).toBe(false);
   });
 });
 

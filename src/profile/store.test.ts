@@ -7,6 +7,7 @@ import {
   CORRUPT_BACKUP_KEY,
   LAST_PROFILE_KEY,
   MAX_SESSIONS_KEPT,
+  MAX_TRANSPOSE,
   MemoryStorage,
   ProfileStore,
   STORAGE_KEY,
@@ -14,6 +15,7 @@ import {
   localDate,
   newId,
   normalizeProfile,
+  normalizeTranspose,
   type KVStorage,
   type StorageEventLike,
   type StorageEventSource,
@@ -1091,6 +1093,58 @@ describe('song progress: band / singer mix', () => {
     store.update(p.id, (q) => ({ ...q, songProgress: { ...q.songProgress, 'song-1': { ...q.songProgress['song-1'], mix: { singer: 0.3 } } } }));
     const after = store.recordSession(p.id, summary(), []);
     expect(after.songProgress['song-1'].mix).toEqual({ singer: 0.3 });
+  });
+});
+
+describe('song progress: Key and Transpose', () => {
+  const loadProgress = (progress: unknown, songId = 's') => {
+    const storage = new MemoryStorage();
+    storage.setItem(STORAGE_KEY, JSON.stringify({ version: 1, profiles: [{ id: 'p', name: 'Ana', songProgress: { [songId]: progress } }] }));
+    return (new ProfileStore(storage).get('p') as Profile).songProgress[songId];
+  };
+
+  it('keeps a known key name (case-sensitive) and drops anything else', () => {
+    expect(loadProgress({ key: 'G' }).key).toBe('G');
+    expect(loadProgress({ key: 'Bb' }).key).toBe('Bb');
+    for (const key of ['g', 'A#', 'H', 7, null, '']) expect('key' in loadProgress({ key })).toBe(false);
+  });
+
+  it('never keeps a key on a jam (its id fixes the key) or on an exercise', () => {
+    expect('key' in loadProgress({ key: 'D' }, 'jam-pop-axis--G--pulse')).toBe(false);
+    expect('key' in loadProgress({ key: 'D' }, 'path-pop-whole-c')).toBe(false);
+    expect(loadProgress({ transpose: 2 }, 'jam-pop-axis--G--pulse').transpose).toBe(2);
+  });
+
+  it('keeps transpose as whole semitones within ±6, and drops 0 or nonsense', () => {
+    expect(loadProgress({ transpose: 3 }).transpose).toBe(3);
+    expect(loadProgress({ transpose: -2.4 }).transpose).toBe(-2);
+    expect(loadProgress({ transpose: 11 }).transpose).toBe(6);
+    expect(loadProgress({ transpose: -40 }).transpose).toBe(-6);
+    for (const transpose of [0, 0.2, Number.NaN, '3', null, [1]]) expect('transpose' in loadProgress({ transpose })).toBe(false);
+  });
+
+  it('absent stays absent: older progress loads unchanged', () => {
+    const old = loadProgress({ stage: 'pattern', sessions: 2, styleId: 'pop8' });
+    expect('key' in old).toBe(false);
+    expect('transpose' in old).toBe(false);
+    expect(old.styleId).toBe('pop8');
+  });
+
+  it('normalizeTranspose: the same rule for the screen', () => {
+    expect(normalizeTranspose(4)).toBe(4);
+    expect(normalizeTranspose(7)).toBe(MAX_TRANSPOSE);
+    expect(normalizeTranspose(0)).toBeUndefined();
+    expect(normalizeTranspose(Infinity)).toBeUndefined();
+  });
+
+  it('survives a recorded session', () => {
+    const store = new ProfileStore(new MemoryStorage());
+    const p = store.create('Ana');
+    store.recordSession(p.id, summary(), []);
+    store.update(p.id, (q) => ({ ...q, songProgress: { ...q.songProgress, 'song-1': { ...q.songProgress['song-1'], key: 'A', transpose: -3 } } }));
+    const after = store.recordSession(p.id, summary(), []);
+    expect(after.songProgress['song-1'].key).toBe('A');
+    expect(after.songProgress['song-1'].transpose).toBe(-3);
   });
 });
 

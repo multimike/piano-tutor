@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
-import { fireEvent, screen, within } from '@testing-library/react';
-import { describe, expect, it } from 'vitest';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { describe, expect, it, vi } from 'vitest';
 import { findProgression, findSong } from '../../../core/curriculum';
 import { getStyle, STYLE_LADDER } from '../../../core/patterns';
 import { jamSongId } from '../../../core/songIds';
 import { KEYS } from '../../../core/theory';
-import type { Profile, SessionStats, SessionSummary, SongProgress } from '../../../core/types';
+import type { Profile, Recording, SessionStats, SessionSummary, SongProgress } from '../../../core/types';
 import { newSongProgress } from '../../../practice/coach';
 import { useApp } from '../../AppContext';
 import { createTestServices, renderWithApp, settle } from '../../testUtils';
@@ -38,6 +38,33 @@ describe('PracticeSummary', () => {
     await settle();
     expect(screen.queryByText(/up from 60%/)).toBeNull();
     expect(screen.getByText(/same again/)).toBeTruthy();
+  });
+
+  it('Day 1 vs today plays the takes as recorded, sounding at the song\'s Transpose', async () => {
+    const song = findSong(SONG_ID)!;
+    const services = createTestServices();
+    const profile = services.profiles.create('Sam', '🎹');
+    services.profiles.setLastProfileId(profile.id);
+    const take = (id: string, createdAt: string): Recording => ({
+      id, profileId: profile.id, songId: SONG_ID, createdAt, bpm: 90, notes: [{ midi: 60, velocity: 80, startMs: 0, durMs: 400 }],
+    });
+    await services.recordings.save(take('r1', '2026-11-01T10:00:00.000Z'));
+    await services.recordings.save(take('r2', '2026-11-14T10:00:00.000Z'));
+    const play = vi.spyOn(services.audio, 'playRecording').mockResolvedValue(undefined);
+    const before = newSongProgress(SONG_ID, 1);
+    const summary: SessionSummary = {
+      id: 's1', songId: SONG_ID, styleId: song.defaultStyleId, mode: 'wait', handsMode: 'both', tempoFactor: 0.7,
+      guideLevel: 1, startedAt: '2026-11-14T10:00:00.000Z', stats: stats(), recordingId: 'r2',
+    };
+    const result: SessionResult = { summary, progressBefore: before, progressAfter: { ...before, sessions: 1 }, profileAfter: profile };
+    renderWithApp(<PracticeSummary song={song} result={result} onAgain={() => undefined} transpose={-2} />, { services, withProfile: false });
+    await settle();
+    await waitFor(() => expect(screen.getByRole('button', { name: '▶ Today' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: '▶ Today' }));
+    expect(play).toHaveBeenCalledTimes(1);
+    expect(play.mock.calls[0][0].id).toBe('r2');
+    expect(play.mock.calls[0][0].notes[0].midi).toBe(60);
+    expect(play.mock.calls[0][1]).toEqual({ transpose: -2 });
   });
 });
 

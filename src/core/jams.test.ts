@@ -309,6 +309,14 @@ describe('jamRows / recentJams', () => {
     expect(recentJams(p, 2).map((r) => r.combo.key)).toEqual(['B', 'Bb']);
     expect(recentJams(makeProfile())).toEqual([]);
   });
+
+  it('leaves out a jam never played (only a saved preference, such as Transpose)', () => {
+    const p = withJams({
+      'jam-pop-axis--G--pulse': { lastPracticed: '2026-03-01T10:00:00.000Z' },
+      'jam-lift--D--pulse': { sessions: 0, transpose: 2 },
+    });
+    expect(jamRows(p).map((r) => r.songId)).toEqual(['jam-pop-axis--G--pulse']);
+  });
 });
 
 describe('isOwned / jamStartBpm', () => {

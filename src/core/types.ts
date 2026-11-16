@@ -366,6 +366,17 @@ export interface SongProgress {
   styleId?: string;
   /** Imported band / singer volumes chosen by the learner (absent = defaults by stage). */
   mix?: TrackMix;
+  /**
+   * The key the learner practises this song in (Practice's Key; absent = the written key). The tonic,
+   * in the song's own mode (a minor song stores its minor tonic). Never set on jams (their id fixes
+   * the key) or path / course exercises.
+   */
+  key?: KeyName;
+  /**
+   * Practice's Transpose: semitones the app's SOUND moves for this song (−6..6, never 0; absent = 0).
+   * Lights, scoring, recordings and the chords shown stay at the keys you press.
+   */
+  transpose?: number;
 }
 
 // ─── Recordings ──────────────────────────────────────────────────────────────

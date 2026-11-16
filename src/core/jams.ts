@@ -124,11 +124,15 @@ export function initialCombo(profile: Profile, preset: Partial<JamCombo> = {}): 
 
 // ─── Rows from the profile ───────────────────────────────────────────────────
 
-/** Valid jam songProgress, newest lastPracticed first (missing = oldest; ties by id). */
+/**
+ * Valid jam songProgress, newest lastPracticed first (missing = oldest; ties by id). A jam never played
+ * (no session, no date: only a saved preference such as Transpose) is not a jam you played, so it is
+ * left out.
+ */
 export function jamRows(profile: Profile): JamRow[] {
   const rows: JamRow[] = [];
   for (const [id, progress] of Object.entries(profile.songProgress)) {
-    if (!progress) continue;
+    if (!progress || (!(progress.sessions > 0) && !progress.lastPracticed)) continue;
     const combo = comboOfSongId(id);
     if (!combo) continue;
     rows.push({ combo, songId: id, progress });

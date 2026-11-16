@@ -67,6 +67,21 @@
 .pr-auto { margin-left: 8px; }
 .pr-controls select.input { max-width: 100%; }
 
+/* Key + Transpose: one row where it fits, stacked on a phone */
+.pr-pitch { display: flex; flex-wrap: wrap; gap: 14px 24px; align-items: flex-start; }
+.pr-pitch > .pr-control { flex: 1 1 190px; }
+.pr-pitch > .pr-pitch-transpose { flex: 0 1 auto; }
+.pr-key-row { flex-wrap: wrap; }
+.pr-stepper { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pr-stepper-btn { min-width: 36px; font-size: 1.05rem; line-height: 1.2; }
+.pr-stepper-value {
+  min-width: 2.6em; text-align: center; font-weight: 700; font-variant-numeric: tabular-nums;
+  padding: 3px 6px; border-radius: var(--radius-sm); background: var(--surface-2); color: var(--ink);
+}
+.pr-stepper-key { color: var(--teal); font-weight: 650; }
+.pr-transpose-off { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px; }
+.pr-transpose-settings { color: var(--teal); padding-left: 4px; padding-right: 4px; text-decoration: underline; white-space: normal; text-align: left; }
+
 .pr-levels { display: flex; flex-wrap: wrap; gap: 6px; }
 .pr-level {
   display: inline-flex; align-items: center; gap: 6px;

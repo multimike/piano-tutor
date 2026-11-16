@@ -45,6 +45,14 @@ export interface SessionConfig {
    * Course practice steps set it, so a beginner without a piano is never stuck in the wrong octave.
    */
   foldComputerKeys?: boolean;
+  /**
+   * Transpose (semitones, default 0): what the app plays for this session — band, singer, pad, the
+   * skipped steps' accompaniment, Listen first — sounds this much higher. Taken when the session
+   * starts, so a running session never changes pitch. Sound only: the arrangement, the lights, the
+   * scoring and the recording stay at the keys pressed. (The learner's own monitored notes follow
+   * AudioEngine.setLiveTranspose, which Practice sets.)
+   */
+  transpose?: number;
 }
 
 export interface SessionResult {
@@ -355,7 +363,7 @@ export function usePracticeSession(songId: string): PracticeSession {
         pad.timer = null;
         return;
       }
-      services.audio.playPad(pcs, durSec, { velocity: PAD_VELOCITY });
+      services.audio.playPad(pcs, durSec, { velocity: PAD_VELOCITY, transpose: rt.cfg.transpose });
     };
     strike();
     if (pad.timer === null && rtRef.current === rt && !rt.stopping) pad.timer = setInterval(strike, periodMs);
@@ -390,7 +398,10 @@ export function usePracticeSession(songId: string): PracticeSession {
       const step = steps[k];
       let beats = step.startBeat - base;
       if (beats < 0 || (beats === 0 && k !== fromIdx)) beats += loopLen;
-      const t = setTimeout(() => services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId, arrangement.chart.beatsPerBar), beats * msPerBeat);
+      const t = setTimeout(
+        () => services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId, arrangement.chart.beatsPerBar, { transpose: rt.cfg.transpose }),
+        beats * msPerBeat,
+      );
       rt.skipTimers.push(t);
       k = (k + 1) % n;
     }
@@ -414,7 +425,7 @@ export function usePracticeSession(songId: string): PracticeSession {
           if (mode === 'wait' && step) {
             // Pad first: on a new chord it fades the old chord's sounds, then the new step's part starts clean.
             playPadLoop(rt, step.chordIndex, now);
-            services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId, arrangement.chart.beatsPerBar);
+            services.audio.playStepAccompaniment(step, hands, rt.bpm, styleId, arrangement.chart.beatsPerBar, { transpose: rt.cfg.transpose });
             completed = ev.stepIndex;
           }
           // Name colour only when the learner played something other than the notes they were asked for —
@@ -553,6 +564,7 @@ export function usePracticeSession(songId: string): PracticeSession {
           parts: { drums: true, bass: true, accompaniment: cfg.hands !== 'both', guide: cfg.guideLevel <= 1, click: false, rest: true },
           styleId: cfg.styleId,
           tracks: cfg.tracks && cfg.tracks.length > 0 ? cfg.tracks : undefined,
+          transpose: cfg.transpose,
           loop: true,
           countIn: true,
           onBeat: beat => {
@@ -591,7 +603,8 @@ export function usePracticeSession(songId: string): PracticeSession {
     for (const n of [...notes, ...backing]) startBeat = Math.min(startBeat, n.startBeat);
     listenRef.current = { token, notes, t0: perf() + 50, msPerBeat: 60000 / bpm, startBeat, frame: EMPTY, frameKey: '' };
     setView({ ...IDLE_VIEW, status: 'listening', mode: cfg.mode });
-    void services.audio.playNotes(notes, bpm, { backing }).then(() => {
+    // Lights show the notes as written (listenRef); only the sound moves with Transpose.
+    void services.audio.playNotes(notes, bpm, { backing, transpose: cfg.transpose }).then(() => {
       if (listenRef.current?.token !== token) return;
       listenRef.current = null;
       services.lights?.clear();
