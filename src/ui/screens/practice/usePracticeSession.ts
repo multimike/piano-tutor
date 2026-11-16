@@ -33,7 +33,8 @@ export interface SessionConfig {
   /** Length of one chord loop in beats (struggle is assessed per loop). */
   loopBeats: number;
   /**
-   * An imported song's band / singer tracks at the learner's levels (see helpers backingTracksFor).
+   * An imported song's band / singer tracks (or a carol's hummed tune) at the learner's levels (see
+   * helpers backingTracksFor).
    * Heard in play-along only: wait mode pauses for the learner, and a band would stall mid-phrase.
    * Audio only — never part of the arrangement, the steps, the scoring or the lights.
    */

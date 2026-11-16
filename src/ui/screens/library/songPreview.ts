@@ -3,7 +3,10 @@
  *
  * - Built-in songs and progressions: the song's default style arrangement — the chords exactly as the
  *   practice screen arranges them (arrange(chart, defaultStyleId)) — with the band practice plays
- *   (drums + bass). Built-in songs are chord charts only: there is no melody to add, and none is added.
+ *   (drums + bass). Most built-in songs are chord charts only: there is no melody to add, and none is
+ *   added. The Christmas carols bring their tune as a singer track (core/carolTunes): it is heard too,
+ *   pickup included — the preview then starts a beat early (BackingOptions.leadIn) so the pickup leads
+ *   into bar 1 as it does after practice's count-in.
  * - Imported songs: the whole reference part (level 3, "Full part") with the file's own band and singer
  *   tracks at their default levels, plus practice's drums and bass.
  *   Both go through the audio engine's backing track (startBacking), on one clock, the way play-along
@@ -36,6 +39,27 @@ export function previewStart(notes: readonly NoteEvent[], beatsPerBar: number, b
   let first = Infinity;
   for (const n of notes) if (Number.isFinite(n.startBeat)) first = Math.min(first, n.startBeat);
   return !Number.isFinite(first) || first < limit ? 0 : Math.floor(first / bpb + EPS) * bpb;
+}
+
+/**
+ * A track's notes for a preview window: those starting in [from, from + beats), moved so `from` is beat
+ * 0, plus — when the window starts the song (from = 0) — its pickup before beat 0 (at most a bar early),
+ * kept at its negative beats.
+ *
+ * A preview doesn't loop, so when the track has a pickup, notes starting in its last pickup-length of
+ * the window (up to `songBeats`, where the song ends) are left out: there they are the pickup into the
+ * next pass or bar (a carol's tune repeats its pickup at the end of every pass, see carolTuneNotes), and
+ * would lead into nothing after the cadence.
+ */
+export function trackWindow(
+  notes: readonly NoteEvent[], from: number, beats: number, beatsPerBar: number, songBeats = Infinity,
+): NoteEvent[] {
+  const before = notes.filter(n => Number.isFinite(n.startBeat) && n.startBeat < -EPS && n.startBeat >= -beatsPerBar - EPS);
+  const pickup = from > EPS ? [] : before;
+  const pickupLen = before.reduce((len, n) => Math.max(len, -n.startBeat), 0);
+  const end = Math.min(from + beats, songBeats) - from;
+  const inWindow = notesInWindow(notes, from, beats).filter(n => !(pickupLen > 0 && n.startBeat >= end - pickupLen - EPS));
+  return [...pickup.map(n => ({ ...n })), ...inWindow];
 }
 
 /** Notes starting in [from, from + beats), moved so `from` is beat 0. */
@@ -135,12 +159,11 @@ export function previewPlan(song: Song): PreviewPlan | null {
   if (arr.notes.length === 0 || arr.totalBeats <= 0) return null;
 
   const imported = song.source === 'imported';
-  // The band and the singer at their default levels (both on: a preview is for knowing the song).
-  const tracks: BackingTrackPart[] = imported
-    ? backingTracksFor(song, { backing: DEFAULT_BAND_MIX, singer: DEFAULT_SINGER_MIX })
-      .map(t => ({ ...t, notes: notesInWindow(t.notes, from, beats) }))
-      .filter(t => t.notes.length > 0)
-    : [];
+  // The band and the singer at their default levels (both on: a preview is for knowing the song). A
+  // carol's hummed tune is its singer.
+  const tracks: BackingTrackPart[] = backingTracksFor(song, { backing: DEFAULT_BAND_MIX, singer: DEFAULT_SINGER_MIX })
+    .map(t => ({ ...t, notes: trackWindow(t.notes, from, beats, bpb, full.totalBeats || full.chart.totalBeats) }))
+    .filter(t => t.notes.length > 0);
   return {
     kind: 'backing',
     options: {
@@ -153,6 +176,8 @@ export function previewPlan(song: Song): PreviewPlan | null {
       tracks: tracks.length > 0 ? tracks : undefined,
       loop: false,
       countIn: false,
+      // A pickup (notes before beat 0) is heard as a short lead-in into bar 1.
+      leadIn: true,
     },
   };
 }

@@ -1,9 +1,10 @@
 /** Pure helpers for the practice screen (no React, no browser APIs). */
 import type { BackingTrackPart } from '../../../audio/audioEngine';
-import { playerNotes } from '../../../core/patterns';
+import { swingPosition } from '../../../audio/backingTimeline';
+import { getStyle, hasStyle, playerNotes } from '../../../core/patterns';
 import { chordAtBeat } from '../../../core/theory';
 import type {
-  Arrangement, BackingTrack, ChordChart, GuideFrame, HandsMode, Midi, PracticeMode, Song, SongProgress, SongStage,
+  Arrangement, BackingTrack, ChordChart, GuideFrame, HandsMode, Midi, NoteEvent, PracticeMode, Song, SongProgress, SongStage,
 } from '../../../core/types';
 import type { RefLevel as ReferenceLevel } from '../../../midi/midiFile';
 import { isCourseSongId, isExerciseSongId } from '../../../core/songIds';
@@ -317,7 +318,7 @@ function level(v: number | undefined): number | undefined {
 
 /**
  * The band and singer levels for a song. Defaults: the band plays (0.7) whenever the song has one;
- * the recorded singer stays quiet until the song reaches the singer stage (0.8 from 'singer' on),
+ * the singer (recorded, or a carol's hummed tune) stays quiet until the song reaches the singer stage (0.8 from 'singer' on),
  * because before that the learner is still finding the part and a voice on top is one thing too
  * many. A role the song doesn't have is 0. The learner's own choice (progress.mix) wins for each
  * role it sets.
@@ -336,21 +337,71 @@ export function trackMix(song: Song, progress: Pick<SongProgress, 'stage' | 'mix
 /**
  * The song's band and singer tracks for startBacking at the given levels. Tracks that would be
  * silent (level 0, or no notes) are left out. The notes go through untouched: they are already on
- * the song's beat grid (with the same pickup shift as the reference), and they only ever reach
- * the audio — never the steps, the scoring or the lights.
+ * the song's beat grid (with the same pickup shift as the reference; a carol's tune has its pickup at
+ * negative beats, sung with the count-in), and they only ever reach the audio — never the steps, the
+ * scoring or the lights.
+ *
+ * With `fit` (the arrangement and style about to play), a built-in carol's hummed tune is fitted to
+ * them: left out when the arrangement is on another grid (see tuneFits), and swung with the style's
+ * swing (see swungTune). An import's tracks always go through untouched (imports play 'reference').
  */
-export function backingTracksFor(song: Song, mix: ResolvedMix): BackingTrackPart[] {
+export function backingTracksFor(
+  song: Song,
+  mix: ResolvedMix,
+  fit?: { arrangement: Arrangement; styleId: string },
+): BackingTrackPart[] {
   const parts: BackingTrackPart[] = [];
+  const hummed = hummedTune(song);
   for (const t of song.backingTracks ?? []) {
     const gain = t.role === 'singer' ? mix.singer : mix.backing;
     if (!(gain > 0) || t.notes.length === 0) continue;
-    parts.push({ part: t.role === 'singer' ? 'singer' : 'band', sound: t.sound, gain, notes: t.notes });
+    let notes = t.notes;
+    if (fit && hummed && t.role === 'singer') {
+      if (!tuneFits(song, fit.arrangement)) continue;
+      notes = swungTune(notes, hasStyle(fit.styleId) ? getStyle(fit.styleId).swing : 0.5);
+    }
+    parts.push({ part: t.role === 'singer' ? 'singer' : 'band', sound: t.sound, gain, notes });
   }
   return parts;
 }
 
-/** The stage goal, mentioning the recorded singer at the singer stage when the song has one. */
+/**
+ * True when a built-in carol's hummed tune can play with this arrangement: the tune is written on the
+ * song's own chart grid, so it fits only while the arrangement keeps that bar length and song length
+ * (a 'waltz' remix re-times a 4/4 carol to 3/4, and a 4/4 tune would drift against it and be cut off).
+ * Always true for a song without a hummed tune.
+ */
+export function tuneFits(song: Song, arrangement: Arrangement): boolean {
+  if (!hummedTune(song)) return true;
+  return arrangement.chart.beatsPerBar === song.chart.beatsPerBar
+    && Math.abs(arrangement.totalBeats - song.chart.totalBeats) < 1e-6;
+}
+
+/**
+ * A hummed tune swung like the band: offbeat 8ths (x.5) move to x + swing, both where a note starts
+ * and where it ends (the pickup at negative beats too), as arrange() and the drums do. Straight
+ * styles (swing 0.5) get the notes back untouched.
+ */
+export function swungTune(notes: NoteEvent[], swing: number): NoteEvent[] {
+  if (Math.abs(swing - 0.5) < 1e-9) return notes;
+  return notes.map(n => {
+    const start = swingPosition(n.startBeat, swing);
+    const end = swingPosition(n.startBeat + n.beats, swing);
+    return start === n.startBeat && end === n.startBeat + n.beats ? n : { ...n, startBeat: start, beats: end - start };
+  });
+}
+
+/**
+ * True when the song's singer is the app humming a built-in tune (a carol's, core/carolTunes) rather
+ * than a singer track recorded in an imported file.
+ */
+export function hummedTune(song: Song): boolean {
+  return !isImported(song) && hasTrackRole(song, 'singer');
+}
+
+/** The stage goal, mentioning the singer at the singer stage when the song has one (recorded or hummed). */
 export function stageGoal(stage: SongStage, song: Song): string {
   const goal = STAGE_INFO[stage].goal;
-  return stage === 'singer' && hasTrackRole(song, 'singer') ? `${goal}, or play along with the recorded singer` : goal;
+  if (stage !== 'singer' || !hasTrackRole(song, 'singer')) return goal;
+  return hummedTune(song) ? `${goal}, or play along with the tune` : `${goal}, or play along with the recorded singer`;
 }

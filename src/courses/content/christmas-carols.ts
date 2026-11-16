@@ -1,7 +1,8 @@
 /**
  * Course: Christmas Carols (`christmas-carols`, prefix `xm-`), in season 15 Nov – 6 Jan.
- * Public-domain traditional carols, chord charts only: no melody and no lyrics anywhere. The only
- * words used are a carol's title.
+ * Public-domain traditional carols. The lessons teach the chords; the course text never quotes a
+ * melody or lyrics. (The carols' tunes, never their lyrics, live in core/carolTunes and are hummed,
+ * wordless, when the carol is practised from the Library.) The only words used are a carol's title.
  *
  * Each carol lesson teaches the built-in song `carol-<slug>` (core/carols.ts, package F), so the
  * completion panel can offer "Add to my songs". Only carols that ship in CHRISTMAS_SONGS may have a
@@ -13,14 +14,15 @@
  * their text uses no octave or seventh-chord names. The full charts are one tap away via the song.
  *
  * Chord spellings used (checked): C C E G · F F A C · G G B D · G7 G B D F · D7 D F♯ A C ·
- * E7 E G♯ B D · Am A C E · Csus4 C F G · G7sus4 G C D F · Cadd9 C E G D · Fadd9 F A C G.
+ * E7 E G♯ B D · Am A C E · Dm D F A · Csus4 C F G · G7sus4 G C D F · Cadd9 C E G D · Fadd9 F A C G.
  *
  * Ids are forever (see docs/COURSES.md). Content files import only ../types, type-only.
  */
 import type { ChartSpec, Course, Lesson, PracticeGoal, PracticeStep, QuizSpec } from '../types';
 
 const HELPFUL = ['fs-first-play-along'];
-const CHART_ONLY = 'This is a chord chart only — sing or hum the tune yourself while you play.';
+/** The carols' tune: you play the chords; the Library's carol can hum it with you (never any words). */
+const CHART_ONLY = 'You play the chords — sing or hum the tune along. Practise the carol from the Library and the app can hum it with you.';
 const PICKUP = 'Singers start with a short pickup note — play your first chord as they land on the next strong beat.';
 
 function practice(
@@ -281,7 +283,7 @@ const XM_CHRISTMAS_TREE: Lesson = {
   title: 'O Christmas Tree',
   level: 2,
   minutes: 8,
-  summary: 'A warm carol in 3 with just C and G7.',
+  summary: 'A warm carol in 3 with C and G7, and one F.',
   song: 'carol-christmas-tree',
   helpfulFirst: HELPFUL,
   steps: [
@@ -290,22 +292,22 @@ const XM_CHRISTMAS_TREE: Lesson = {
       kind: 'read',
       title: 'Warm, in 3',
       text: [
-        'O Christmas Tree is in C and counted in 3. It needs only two chords: C and G7 (G B D F).',
+        'O Christmas Tree is in C and counted in 3. It needs three chords: C, G7 (G B D F) and, once in the middle, F.',
         'It is warm and steady, like a slow waltz. ' + PICKUP,
         CHART_ONLY,
       ],
-      chords: ['C', 'G7'],
+      chords: ['C', 'G7', 'F'],
       sound: { kind: 'groove', chart: CHRISTMAS_TREE, styleId: 'waltz', bars: 4 },
     },
     {
       id: 'p1',
       kind: 'play',
-      title: 'The two chords',
+      title: 'The three chords',
       play: {
-        prompt: 'Play C, then G7.',
-        target: { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'G7' }] },
+        prompt: 'Play C, then G7, then F.',
+        target: { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'G7' }, { chord: 'F' }] },
         show: 'hint',
-        hints: ['C is C E G', 'G7 is G B D F — try B D F G, close to C'],
+        hints: ['C is C E G; G7 is G B D F — try B D F G, close to C', 'F is F A C — or C F A with your thumb on C'],
       },
     },
     ...fullSteps(CHRISTMAS_TREE, 'waltz'),
@@ -389,7 +391,7 @@ const XM_JOLLY_OLD: Lesson = {
   title: 'Jolly Old Saint Nicholas',
   level: 2,
   minutes: 8,
-  summary: 'A friendly carol in 4 with C, G7 and F.',
+  summary: 'A friendly carol in 4 with C, G7, F and Dm.',
   song: 'carol-jolly-old',
   helpfulFirst: HELPFUL,
   steps: [
@@ -398,10 +400,10 @@ const XM_JOLLY_OLD: Lesson = {
       kind: 'read',
       title: 'Friendly, in 4',
       text: [
-        'Jolly Old Saint Nicholas is in C and counted in 4. Chords: C, G7 and F; near the end one bar has F for 2 counts, then G7 for 2.',
+        'Jolly Old Saint Nicholas is in C and counted in 4. Chords: C, G7, F and D minor; near the end one bar has D minor for 2 counts, then G7 for 2.',
         'G7 is G B D F — it leads home to C. The carol is friendly and steady, like a story being told. ' + CHART_ONLY,
       ],
-      chords: ['C', 'G7', 'F'],
+      chords: ['C', 'G7', 'F', 'Dm'],
       sound: { kind: 'groove', chart: JOLLY_OLD, styleId: 'pulse', bars: 4 },
     },
     {
@@ -409,10 +411,10 @@ const XM_JOLLY_OLD: Lesson = {
       kind: 'play',
       title: 'The chords in order',
       play: {
-        prompt: 'Play the chords in the order they come: C, G7, F.',
-        target: { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'G7' }, { chord: 'F' }] },
+        prompt: 'Play the chords in the order they come: C, G7, F, Dm.',
+        target: { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'G7' }, { chord: 'F' }, { chord: 'Dm' }] },
         show: 'hint',
-        hints: ['G7 is G B D F — try B D F G, close to C', 'F is F A C — or C F A with your thumb on C'],
+        hints: ['G7 is G B D F — try B D F G, close to C', 'F is F A C — or C F A with your thumb on C; Dm is D F A'],
       },
     },
     ...fullSteps(JOLLY_OLD, 'pulse'),
@@ -535,8 +537,8 @@ export const CHRISTMAS_CAROLS: Course = {
   title: 'Christmas Carols',
   tagline: 'Accompany the carols everyone knows.',
   description:
-    'Public-domain Christmas carols as chord charts — no melody and no lyrics, just the chords, so you can ' +
-    'accompany singers or hum along yourself. Start with easy three-chord versions, then play the full charts.',
+    'Public-domain Christmas carols: you play the chords to accompany singers or hum along yourself, and in ' +
+    'the Library the app can hum the tune with you (no words). Start with easy three-chord versions, then play the full charts.',
   icon: 'carol',
   season: { from: '11-15', to: '01-06' },
   units: [

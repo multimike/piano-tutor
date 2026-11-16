@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest';
 import { CATALOG } from '../registry';
 import { PlayChecker, type PlayInput } from '../playCheck';
-import { parseNoteName } from '../../core/theory';
+import { CHRISTMAS_SONGS } from '../../core/carols';
+import { chordSymbol, parseNoteName } from '../../core/theory';
 import type { Lesson, PlayStep, ReadStep, RecapCard, Step } from '../types';
 
 function lesson(id: string): Lesson {
@@ -137,5 +138,32 @@ describe('Play by Ear: memory lessons', () => {
     const l = lesson(id);
     const byEar = l.recap.filter((c) => c.kind === 'play' && c.play.show === 'none' && c.play.target.kind === 'sequence' && c.play.sound);
     expect(byEar.length).toBeGreaterThan(0);
+  });
+});
+
+describe('Christmas Carols: the chords named match the charts', () => {
+  const chartChords = (songId: string) => {
+    const song = CHRISTMAS_SONGS.find((s) => s.id === songId)!;
+    return [...new Set(song.chart.events.map((e) => chordSymbol(e.chord, song.chart.key)))].sort();
+  };
+  const readChords = (l: Lesson) => [...new Set(l.steps.flatMap((s) => (s.kind === 'read' ? (s.chords ?? []) : [])))].sort();
+
+  it('O Christmas Tree names C, G7 and F (bar 9 is C then F)', () => {
+    const l = lesson('xm-christmas-tree');
+    expect(readChords(l)).toEqual(chartChords('carol-christmas-tree'));
+    expect(stepText(l)).toMatch(/three chords: C, G7 .* F/);
+  });
+
+  it('Jolly Old Saint Nicholas names D minor (bar 15 is Dm then G7)', () => {
+    const l = lesson('xm-jolly-old');
+    expect(readChords(l)).toEqual(chartChords('carol-jolly-old'));
+    expect(stepText(l)).toMatch(/D minor for 2 counts, then G7 for 2/);
+  });
+
+  it('never says the carols have no melody (the app hums the tune)', () => {
+    const course = CATALOG.courses.find((c) => c.id === 'christmas-carols')!;
+    const all = [course.description, ...course.units.flatMap((u) => u.lessons.map((l) => `${l.summary}\n${stepText(l)}`))].join('\n');
+    expect(all).not.toMatch(/no melody|chord chart only|melody isn't included/i);
+    expect(all).toMatch(/hum the tune|hum it/);
   });
 });

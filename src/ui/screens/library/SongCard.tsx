@@ -3,11 +3,14 @@ import { Fragment, useEffect, useId, type ReactNode } from 'react';
 import type { Song } from '../../../core/types';
 import { useApp, useProfile } from '../../AppContext';
 import { SOURCE_LABEL, bpmLabel, chordsUsed, feelLabel, keyLabel } from './libraryUtils';
+import { hasTrackRole } from '../practice/helpers';
 import { hasPreview } from './songPreview';
 import { useSongPreview } from './useSongPreview';
 
 /** A built-in song's Listen button: what the preview is (and isn't) — its tooltip and screen-reader description. */
 export const LISTEN_NOTE = "Chords and band only — the tune isn't included.";
+/** The same for a built-in song that brings its tune (the Christmas carols). */
+export const LISTEN_TUNE_NOTE = 'Chords, band and the tune, hummed — no words.';
 
 export interface SongCardProps {
   song: Song;
@@ -51,7 +54,8 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
     }
   };
 
-  const builtinNote = song.source === 'builtin';
+  // Built-in songs say what Listen plays: chords and band only, or (carols) with the hummed tune.
+  const builtinNote = song.source === 'builtin' ? (hasTrackRole(song, 'singer') ? LISTEN_TUNE_NOTE : LISTEN_NOTE) : null;
   const metaParts = [song.artist, keyLabel(song), bpmLabel(song.chart.bpm), song.chart.beatsPerBar === 3 ? '3/4' : undefined, feelLabel(song)]
     .filter((x): x is string => !!x);
 
@@ -100,7 +104,7 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
             className={`btn btn-sm lib-listen-btn${listening ? ' lib-listen-on' : ''}`}
             aria-pressed={listening}
             aria-describedby={builtinNote ? listenNoteId : undefined}
-            title={builtinNote ? LISTEN_NOTE : undefined}
+            title={builtinNote ?? undefined}
             onClick={() => preview.toggle(titleId, song)}
           >
             {listening
@@ -108,7 +112,7 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
               : <><span aria-hidden="true" className="lib-listen-icon">▶</span> Listen<span className="cm-sr-only"> to {song.title}</span></>}
           </button>
         )}
-        {builtinNote && <span id={listenNoteId} className="cm-sr-only">{LISTEN_NOTE}</span>}
+        {builtinNote && <span id={listenNoteId} className="cm-sr-only">{builtinNote}</span>}
         <button
           type="button"
           className={`btn btn-sm lib-active-btn${active ? ' lib-active-on' : ''}`}

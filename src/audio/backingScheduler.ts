@@ -66,7 +66,8 @@ export class BackingRun implements BackingHandle {
   ) {
     this.total = tl.totalBeats;
     this.looping = opts.loop && tl.totalBeats > 0;
-    this.startPos = tl.countIn.length > 0 ? -tl.beatsPerBar : 0;
+    // A bar early with a count-in; a beat or so early for a pickup lead-in alone (BackingTimeline.leadBeats).
+    this.startPos = tl.leadBeats > 0 ? -tl.leadBeats : 0;
     this.horizon = this.startPos;
     this.tempo = new TempoMap(this.startPos, sink.clock() + START_LEAD_SEC, opts.bpm);
   }
@@ -187,6 +188,8 @@ export class BackingRun implements BackingHandle {
   /** Schedule everything in the unwrapped window [from, to). */
   private scheduleWindow(from: number, to: number, now: number): void {
     for (const e of this.tl.countIn) if (e.beat >= from && e.beat < to) this.playAt(e, e.beat, now);
+    // A pickup is played once, before the first pass (looping returns to it through the pass's own end).
+    for (const e of this.tl.pickup) if (e.beat >= from && e.beat < to) this.playAt(e, e.beat, now);
 
     if (to > 0 && this.total > 0) {
       const a = Math.max(from, 0);

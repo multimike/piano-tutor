@@ -12,7 +12,7 @@ import { useApp } from '../../AppContext';
 import { renderWithApp, settle } from '../../testUtils';
 import type { Services } from '../../services';
 import { LibraryScreen } from '../LibraryScreen';
-import { LISTEN_NOTE } from './SongCard';
+import { LISTEN_NOTE, LISTEN_TUNE_NOTE } from './SongCard';
 import { PREVIEW_MIN_VOLUME } from './useSongPreview';
 import { PREVIEW_BARS, arrangementWindow, previewPlan, previewStart } from './songPreview';
 import { bandFile } from './testBandFile';
@@ -125,15 +125,55 @@ describe('songPreview (what Listen plays)', () => {
     expect(tl.events.some(e => e.type === 'note' && (e.part === 'band' || e.part === 'singer'))).toBe(false);
   });
 
-  it('a carol is a chord chart too: arrangement and band only', () => {
-    const carol = CHRISTMAS_SONGS[0];
-    const plan = previewPlan(carol);
-    expect(plan?.kind).toBe('backing');
-    if (plan?.kind !== 'backing') return;
-    const full = arrange(carol.chart, carol.defaultStyleId);
-    const set = new Set(full.notes.map(n => `${n.midi}@${n.startBeat}`));
-    expect(plan.options.arrangement.notes.every(n => set.has(`${n.midi}@${n.startBeat}`))).toBe(true);
-    expect(plan.options.tracks).toBeUndefined();
+  it('a carol plays its arrangement and band with its tune hummed (the singer track)', () => {
+    for (const carol of CHRISTMAS_SONGS) {
+      const plan = previewPlan(carol);
+      expect(plan?.kind).toBe('backing');
+      if (plan?.kind !== 'backing') return;
+      const full = arrange(carol.chart, carol.defaultStyleId);
+      const set = new Set(full.notes.map(n => `${n.midi}@${n.startBeat}`));
+      expect(plan.options.arrangement.notes.every(n => set.has(`${n.midi}@${n.startBeat}`))).toBe(true);
+      const tracks = plan.options.tracks ?? [];
+      expect(tracks.map(t => [t.part, t.sound]), carol.id).toEqual([['singer', 'voice']]);
+      const beats = carol.chart.beatsPerBar * PREVIEW_BARS;
+      // Every tune note up to the window's end, but not the pickup into what comes after it.
+      const all = carol.backingTracks![0].notes;
+      const pickupLen = Math.max(0, ...all.filter(n => n.startBeat < 0).map(n => -n.startBeat));
+      const tune = all.filter(n => n.startBeat < (pickupLen > 0 ? beats - pickupLen : beats));
+      expect(tracks[0].notes.map(n => [n.midi, n.startBeat]), carol.id).toEqual(tune.map(n => [n.midi, n.startBeat]));
+      expect(tracks[0].gain).toBeGreaterThan(0);
+    }
+  });
+
+  it('a carol\'s preview ends on the cadence, not on the pickup into the next pass', () => {
+    const weWish = CHRISTMAS_SONGS.find(s => s.id === 'carol-we-wish')!;
+    // The tune repeats its pickup (G4) at the end of each pass: beat 23 is the lead-in to pass 2.
+    expect(weWish.backingTracks![0].notes.some(n => n.startBeat === 23 && n.midi === 67)).toBe(true);
+    const plan = previewPlan(weWish);
+    if (plan?.kind !== 'backing') throw new Error('expected a backing plan');
+    const sung = plan.options.tracks![0].notes;
+    expect(sung[0]).toMatchObject({ startBeat: -1, midi: 67 });
+    expect(sung.at(-1)).toMatchObject({ startBeat: 21, midi: 72 });
+    const tl = buildBackingTimeline(plan.options);
+    const last = tl.events.filter(e => e.type === 'note' && e.part === 'singer').at(-1);
+    expect(last).toMatchObject({ beat: 21, midi: 72 });
+  });
+
+  it('a carol\'s pickup is heard: the preview leads in a beat early, with no count-in clicks', () => {
+    const tree = CHRISTMAS_SONGS.find(s => s.id === 'carol-christmas-tree')!;
+    const plan = previewPlan(tree);
+    if (plan?.kind !== 'backing') throw new Error('expected a backing plan');
+    expect(plan.options.countIn).toBe(false);
+    expect(plan.options.leadIn).toBe(true);
+    const tl = buildBackingTimeline(plan.options);
+    expect(tl.countIn).toEqual([]);
+    expect(tl.pickup.map(e => [e.beat, e.type === 'note' && e.part, e.type === 'note' && e.midi])).toEqual([[-0.5, 'singer', 55]]);
+    expect(tl.leadBeats).toBe(1);
+    expect(tl.events.some(e => e.type === 'note' && e.part === 'singer' && e.beat === 0)).toBe(true);
+    // A carol without a pickup starts on beat 0 as before.
+    const bells = buildBackingTimeline((previewPlan(CHRISTMAS_SONGS.find(s => s.id === 'carol-jingle-bells')!) as Extract<ReturnType<typeof previewPlan>, { kind: 'backing' }>).options);
+    expect(bells.pickup).toEqual([]);
+    expect(bells.leadBeats).toBe(0);
   });
 
   it('an imported song plays its whole part with its band and singer tracks', () => {
@@ -283,6 +323,19 @@ describe('LibraryScreen: Listen', () => {
     expect(o.arrangement.notes.every(n => arranged.has(`${n.midi}@${n.startBeat}`))).toBe(true);
   });
 
+  it('a carol says Listen includes the hummed tune, and plays it', async () => {
+    const { services } = renderWithApp(<LibraryScreen />);
+    await settle();
+    const { runs } = spyBacking(services);
+    const c = card(OTHER_ID);
+    expect(within(c).getByText(LISTEN_TUNE_NOTE)).toBeTruthy();
+    expect(within(c).queryByText(LISTEN_NOTE)).toBeNull();
+    expect(listenIn(OTHER_ID).getAttribute('title')).toBe(LISTEN_TUNE_NOTE);
+    fireEvent.click(listenIn(OTHER_ID));
+    await unlocked();
+    expect((runs[0].opts.tracks ?? []).map(t => t.part)).toEqual(['singer']);
+  });
+
   it('an imported song plays with its band and singer tracks, and has no "tune" note', async () => {
     const { services, profile } = renderWithApp(<LibraryScreen />);
     const song = bandSong();
@@ -291,6 +344,7 @@ describe('LibraryScreen: Listen', () => {
     fireEvent.click(screen.getByRole('button', { name: /^My imports/ }));
     const { runs } = spyBacking(services);
     expect(within(card(song.id)).queryByText(LISTEN_NOTE)).toBeNull();
+    expect(within(card(song.id)).queryByText(LISTEN_TUNE_NOTE)).toBeNull();
     fireEvent.click(listenIn(song.id));
     await unlocked();
     expect(runs).toHaveLength(1);

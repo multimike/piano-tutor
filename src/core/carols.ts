@@ -1,10 +1,12 @@
 /**
- * Built-in Christmas carols: public-domain traditional carols, CHORD CHARTS ONLY. No melody and no
- * lyrics, ever — the only words here are the titles.
+ * Built-in Christmas carols: public-domain traditional carols, as chord charts WITH their tune but
+ * never their lyrics — the only words here are the titles. Policy: a public-domain carol may carry its
+ * tune (core/carolTunes.ts), heard as a wordless singer part on the app's 'voice' sound (never lit,
+ * never scored). Every other built-in song stays a chord chart only: no melody, no lyrics.
  *
- * Charts start at the first full bar (a pickup note is the singer's, not a chord). Uneven chord
- * lengths use `:beats` (see core/chartText). Silent Night is written in 3/4 (each 6/8 bar = two 3/4
- * bars). All charts are in C so they sit under beginner hands.
+ * Charts start at the first full bar (a pickup note is the singer's, not a chord: the tune sings it
+ * during practice's count-in). Uneven chord lengths use `:beats` (see core/chartText). Silent Night is
+ * written in 3/4 (each 6/8 bar = two 3/4 bars). All charts are in C so they sit under beginner hands.
  *
  * Ship policy (courses spec §7): HIGH ships; MEDIUM and DRAFT ship only when every bar has been checked
  * against a public-domain score (`verified: true`). The check: the chord contains the beat-1 melody
@@ -17,15 +19,19 @@
  *    checked from it and the plain triad / dominant-7th harmony below follows the beat-1 rule (the
  *    harmonic function matches the sheet's at every change).
  *  - flutetunes.com "Up on the Housetop" (B. R. Hanby, 1864): melody and chord symbols.
+ *  - The tunes' own sources (three per carol) are listed in core/carolTunes.ts.
  *
  * Changes from the spec table after checking:
  *  - Jingle Bells verse bar 15 is F G7 (beat-1 melody is A, not in G7).
  *  - Deck the Halls: bars 3/7 are G7 C (beat 3 holds E), bars 4/8 end C:1 G7:1 C:2 (beat 1 holds C),
  *    bar 11 is Am D7 (E on beat 1, then the run to G), bar 15 is F G7.
- *  - O Christmas Tree is AABA = 16 bars (not 12), with a pickup; each A phrase ends G7:1 C:2.
+ *  - O Christmas Tree is AABA = 16 bars (not 12), with a pickup; each A phrase ends G7:1 C:2. Bar 9 is
+ *    C:1 F:2 (the held A on beat 2 is over IV in three public-domain scores).
  *  - Up on the Housetop has NO pickup (the tune starts on beat 1) and changes mid-bar in bars 3, 7, 8
  *    and 16 (the score's own chords).
+ *  - Jolly Old Saint Nicholas bar 15 is Dm:2 G7:2 (the beat-1 D is not in F; the sources imply ii–V).
  */
+import { carolTuneNotes, CAROL_TUNES } from './carolTunes';
 import { chartFromBars } from './chartText';
 import type { KeyName, Mode, Song } from './types';
 
@@ -39,8 +45,8 @@ export interface CarolInfo {
 /** Carol season (inclusive 'MM-DD', wraps the year end): mid-November to Twelfth Night. */
 export const CAROL_SEASON: { readonly from: string; readonly to: string } = { from: '11-15', to: '01-06' };
 
-export const CAROL_NOTES = "Chord chart only (traditional, public domain). The melody isn't included — sing or hum along.";
-export const CAROL_PICKUP_NOTE = ' Singers start with a short pickup note before the first chord.';
+export const CAROL_NOTES = 'Traditional, public domain. You play the chords and the app can hum the tune with you (no words): switch on Singer and play along.';
+export const CAROL_PICKUP_NOTE = ' The tune starts with a short pickup note in the count-in, just before your first chord.';
 
 interface CarolDef {
   id: string;
@@ -105,7 +111,7 @@ const DEFS: CarolDef[] = [
   {
     // German traditional (O Tannenbaum). A A B A, 4 bars each.
     id: 'carol-christmas-tree', title: 'O Christmas Tree', key: 'C', beatsPerBar: 3, bpm: 96, styleId: 'whole',
-    bars: 'C|C|G7|G7:1 C:2|C|C|G7|G7:1 C:2|C|G7|G7|C|C|C|G7|G7:1 C:2',
+    bars: 'C|C|G7|G7:1 C:2|C|C|G7|G7:1 C:2|C:1 F:2|G7|G7|C|C|C|G7|G7:1 C:2',
   },
   {
     // Hanby, 1864. Verse (8) + chorus (8).
@@ -115,7 +121,7 @@ const DEFS: CarolDef[] = [
   {
     // 19th-century American. Four 4-bar phrases.
     id: 'carol-jolly-old', title: 'Jolly Old Saint Nicholas', key: 'C', beatsPerBar: 4, bpm: 96, styleId: 'pulse',
-    bars: 'C|G7|C|C|F|C|G7|G7|C|G7|C|C|F|C|F G7|C',
+    bars: 'C|G7|C|C|F|C|G7|G7|C|G7|C|C|F|C|Dm:2 G7:2|C',
   },
 ];
 
@@ -127,7 +133,8 @@ export function carolShips(info: CarolInfo): boolean {
 }
 
 function carolSong(def: CarolDef, info: CarolInfo): Song {
-  return {
+  const tune = CAROL_TUNES[def.id];
+  const song: Song = {
     id: def.id,
     title: def.title,
     artist: 'Traditional',
@@ -137,6 +144,11 @@ function carolSong(def: CarolDef, info: CarolInfo): Song {
     tags: ['christmas', 'carol', def.beatsPerBar === 3 ? 'three-four' : 'four-four'],
     notes: CAROL_NOTES + (info.pickup ? CAROL_PICKUP_NOTE : ''),
   };
+  // The tune, hummed: the whole chart (every repeat), pickups included (see carolTuneNotes).
+  if (tune) {
+    song.backingTracks = [{ name: 'Tune', role: 'singer', sound: 'voice', notes: carolTuneNotes(tune, def.beatsPerBar, def.repeats ?? 1) }];
+  }
+  return song;
 }
 
 export const CHRISTMAS_SONGS: Song[] = DEFS.flatMap((def) => {

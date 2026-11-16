@@ -236,7 +236,8 @@ const SOMEONE_YOU_LOVED: Song = {
  *  - 'someone-you-loved-chords': title "Someone You Loved (chord loop)", artist "Lewis Capaldi",
  *    key Db major, 4/4, 110 bpm, chords Db Gb Ab Bbm one per bar, repeated 4 times,
  *    defaultStyleId 'pulse', notes: explain it's the chord loop only; import the real part as MIDI.
- *  - the Christmas carols (core/carols: public-domain carols, chord charts only, ids `carol-*`, tag 'christmas').
+ *  - the Christmas carols (core/carols: public-domain carols, chord charts with their tune hummed as a
+ *    wordless singer track — never lyrics; ids `carol-*`, tag 'christmas').
  */
 export const BUILTIN_SONGS: Song[] = [...PROGRESSIONS.map(progressionSong), SOMEONE_YOU_LOVED, ...CHRISTMAS_SONGS];
 

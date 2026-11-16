@@ -72,8 +72,16 @@ export interface BackingOptions {
   /** Drum pattern style id (core/patterns getStyle(id).drums); 'reference' falls back to 'pulse'. */
   styleId: string;
   loop: boolean;
-  /** Seconds of count-in clicks (one bar) before beat 0. Default true. */
+  /**
+   * One bar of count-in clicks before beat 0. Default true. Track notes at negative beats (a carol
+   * tune's pickup) are sung with it; without a count-in they are left out unless `leadIn` is set.
+   */
   countIn?: boolean;
+  /**
+   * Without a count-in: still play the tracks' pickup (notes at negative beats) as a short lead-in,
+   * starting on the whole beat at or before its first note. Used by the Library's Listen preview.
+   */
+  leadIn?: boolean;
   /**
    * Imported tracks heard with the backing (play-along only): 'band' = the file's backing tracks,
    * 'singer' = its vocal line. Notes are in song beats (same grid as the arrangement), so they follow

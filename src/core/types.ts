@@ -164,7 +164,8 @@ export interface Song {
   notes?: string;
   /**
    * Imported songs: the file's other tracks, heard as the band (role 'backing') or as the singer
-   * (role 'singer') in play-along. Never lit, never scored, never used for key/chord detection.
+   * (role 'singer') in play-along; built-in carols: their tune as one 'singer' track, hummed
+   * (core/carolTunes). Never lit, never scored, never used for key/chord detection.
    */
   backingTracks?: BackingTrack[];
   /** Recorded snippets: when it was played in and what kind of playing it was. */
@@ -190,7 +191,11 @@ export interface BackingTrack {
   name: string;
   role: 'backing' | 'singer';
   sound: TrackSound;
-  /** In song beats, on the same grid and pickup shift as Song.reference. */
+  /**
+   * In song beats, on the same grid and pickup shift as Song.reference. Built-in carols have no
+   * reference: their tune is on the chart's grid, with its pickup at negative beats (sung with the
+   * count-in, see backingTimeline pickup), so notes can start before beat 0.
+   */
   notes: NoteEvent[];
 }
 

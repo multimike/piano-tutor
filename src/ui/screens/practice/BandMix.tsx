@@ -1,5 +1,6 @@
 /**
- * "Band & singer": on/off and volume for an imported song's own backing and singer tracks.
+ * "Band & singer": on/off and volume for an imported song's own backing and singer tracks, or for a
+ * built-in carol's tune, hummed by the app (its singer, see core/carolTunes).
  * Sound only — nothing here lights a key. They are heard in play-along (wait mode pauses for the
  * learner, and a band would stall mid-phrase), and they always sit under the learner's own part
  * (the audio mix shares out a fixed budget across however many notes and tracks sound at once — see
@@ -29,6 +30,10 @@ export interface BandMixProps {
   mode: PracticeMode;
   /** The song is at the singer stage: nudge towards the recorded singer while it is off. */
   singerStage: boolean;
+  /** The singer is the app humming a built-in tune (a carol's), not a recording: the nudge says so. */
+  hummed?: boolean;
+  /** Why the song's singer is left out this time (a carol's tune under a style in another time), shown in its place. */
+  singerNote?: string;
   /** Profile + song: what this browser remembers for the panel (last levels, nudge dismissed). */
   memoryKey: string;
 }
@@ -117,9 +122,12 @@ export function BandMix(p: BandMixProps): JSX.Element {
           </div>
         );
       })}
+      {p.singerNote && <p className="small muted pr-mix-note">{p.singerNote}</p>}
       {nudge && (
         <div className="pr-mix-nudge">
-          <p className="small">Ready for a singer? Turn on the recorded singer and play along.</p>
+          <p className="small">
+            {p.hummed ? 'Ready for a singer? Turn on the hummed tune and play along.' : 'Ready for a singer? Turn on the recorded singer and play along.'}
+          </p>
           <div className="pr-mix-nudge-actions">
             <button type="button" className="btn btn-sm" disabled={p.disabled} onClick={() => set('singer', lastOn.singer)}>
               Turn on the singer
@@ -130,11 +138,11 @@ export function BandMix(p: BandMixProps): JSX.Element {
           </div>
         </div>
       )}
-      <p className="pr-hint small muted">
+      {rows.length > 0 && <p className="pr-hint small muted">
         {p.mode === 'wait'
           ? 'You’ll hear them when you play along — wait mode keeps them quiet so nothing runs ahead of you.'
           : 'They play along with you and stay under your own part. Never lit, never scored.'}
-      </p>
+      </p>}
     </section>
   );
 }

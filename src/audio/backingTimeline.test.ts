@@ -5,6 +5,7 @@ import type { Arrangement, NoteEvent } from '../core/types';
 import type { BackingOptions, BackingTrackPart } from './audioEngine';
 import { BackingRun, START_LEAD_SEC, type BackingSink } from './backingScheduler';
 import { importSongFromMidi, reduceReference } from '../midi/midiFile';
+import { CHRISTMAS_SONGS } from '../core/carols';
 import {
   BAND_BUDGET,
   REST_BUDGET,
@@ -38,7 +39,7 @@ function axisWhole(): Arrangement {
   return arrange(chartFromSymbols(['C', 'G', 'Am', 'F'], { key: 'C' }), 'whole');
 }
 
-type Opts = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn' | 'tracks'>;
+type Opts = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn' | 'tracks' | 'leadIn'>;
 const tl = (o: Partial<Opts> & { arrangement: Arrangement }) =>
   buildBackingTimeline({ hands: 'both', parts: NONE, styleId: 'whole', ...o });
 
@@ -360,6 +361,59 @@ describe('buildBackingTimeline: imported tracks', () => {
     for (let i = 1; i < t.events.length; i++) expect(t.events[i].beat).toBeGreaterThanOrEqual(t.events[i - 1].beat);
     expect(notesOf(t.events, 'band')).toHaveLength(3);
     expect(notesOf(t.events, 'singer')).toHaveLength(3);
+  });
+});
+
+describe('buildBackingTimeline: a pickup before beat 0 (a carol tune)', () => {
+  const we = CHRISTMAS_SONGS.find((x) => x.id === 'carol-we-wish')!;
+  const tree = CHRISTMAS_SONGS.find((x) => x.id === 'carol-christmas-tree')!;
+  const carolTl = (song: typeof we, o: Partial<Opts> = {}) =>
+    tl({ arrangement: arrange(song.chart, song.defaultStyleId), parts: { ...NONE, click: true }, tracks: [track('singer', 'voice', song.backingTracks![0].notes, 0.8)], ...o });
+
+  it('with the count-in: the pickup is sung at its negative beats, the clicks unchanged, the run starts a bar early', () => {
+    const t = carolTl(we);
+    expect(t.countIn.map((e) => [e.beat, e.type === 'drum' && e.drum])).toEqual([[-3, 'clickAccent'], [-2, 'click'], [-1, 'click']]);
+    expect(t.pickup.map((e) => [e.type, e.type === 'note' && e.part, e.beat, e.type === 'note' && e.midi, e.type === 'note' && e.beats])).toEqual([
+      ['note', 'singer', -1, 67, 1],
+    ]);
+    expect(t.leadBeats).toBe(3);
+    expect(t.events.every((e) => e.beat >= 0 && e.beat < t.totalBeats)).toBe(true);
+    // O Christmas Tree: the G3 eighth on the last half-beat of the count-in.
+    const tt = carolTl(tree);
+    expect(tt.pickup.map((e) => [e.beat, e.type === 'note' && e.midi])).toEqual([[-0.5, 55]]);
+    expect(tt.countIn.map((e) => e.beat)).toEqual([-3, -2, -1]);
+  });
+
+  it('with countIn off: no pickup, the run starts on beat 0', () => {
+    const t = carolTl(we, { countIn: false });
+    expect(t.countIn).toEqual([]);
+    expect(t.pickup).toEqual([]);
+    expect(t.leadBeats).toBe(0);
+    expect(t.events.every((e) => e.beat >= 0)).toBe(true);
+  });
+
+  it('a lead-in without a count-in (Listen): the pickup alone, from its first whole beat', () => {
+    const t = carolTl(tree, { countIn: false, leadIn: true });
+    expect(t.countIn).toEqual([]);
+    expect(t.pickup.map((e) => e.beat)).toEqual([-0.5]);
+    expect(t.leadBeats).toBe(1);
+    expect(carolTl(we, { countIn: false, leadIn: true }).leadBeats).toBe(1);
+    // Nothing to lead in with: the run starts on beat 0 as before.
+    expect(tl({ arrangement: axisWhole(), countIn: false, leadIn: true }).leadBeats).toBe(0);
+  });
+
+  it('the pickup back into bar 1 is in the pass itself, so every loop has it', () => {
+    const t = carolTl(tree);
+    const singer = notesOf(t.events, 'singer');
+    expect(singer.slice(-2).map((n) => [n.midi, n.beat, n.beats])).toEqual([[60, 46, 1.5], [55, 47.5, 0.5]]);
+    const w = notesOf(carolTl(we).events, 'singer');
+    expect(w.filter((n) => n.midi === 67 && n.beat % 24 === 23).map((n) => n.beat)).toEqual([23, 47, 71]);
+  });
+
+  it('a pickup more than a bar early is left out', () => {
+    const t = tl({ arrangement: axisWhole(), tracks: [track('singer', 'voice', [note(60, -5, 1), note(62, -1, 1), note(64, 0, 1)])] });
+    expect(t.pickup.map((e) => e.beat)).toEqual([-1]);
+    expect(notesOf(t.events, 'singer').map((n) => n.beat)).toEqual([0]);
   });
 });
 

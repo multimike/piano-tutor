@@ -8,7 +8,11 @@ import { newSongProgress, STAGE_INFO } from '../../../practice/coach';
 import { createTestServices, renderWithApp, settle } from '../../testUtils';
 import { bandFile } from '../library/testBandFile';
 import { PracticeScreen } from '../PracticeScreen';
-import { backingTracksFor, DEFAULT_BAND_MIX, DEFAULT_SINGER_MIX, hasTrackRole, stageGoal, trackMix } from './helpers';
+import { CHRISTMAS_SONGS } from '../../../core/carols';
+import { arrange } from '../../../core/patterns';
+import {
+  backingTracksFor, DEFAULT_BAND_MIX, DEFAULT_SINGER_MIX, hasTrackRole, hummedTune, stageGoal, swungTune, trackMix, tuneFits,
+} from './helpers';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -269,5 +273,167 @@ describe('PracticeScreen: band & singer', () => {
     setup(song);
     await settle();
     expect(screen.queryByRole('heading', { name: 'Band & singer' })).toBeNull();
+  });
+});
+
+// ─── Carols: the tune, hummed by the app ───────────────────────────────────
+
+const carol = (id: string): Song => CHRISTMAS_SONGS.find(s => s.id === id)!;
+
+function setupCarol(song: Song, progress?: SongProgress) {
+  const services = createTestServices();
+  const profile = services.profiles.create('Sam', '🎹');
+  services.profiles.setLastProfileId(profile.id);
+  if (progress) services.profiles.update(profile.id, p => ({ ...p, songProgress: { ...p.songProgress, [song.id]: progress } }));
+  const startBacking = vi.spyOn(services.audio, 'startBacking');
+  renderWithApp(<PracticeScreen songId={song.id} />, { services, withProfile: false });
+  return { services, startBacking };
+}
+
+describe('carols: a singer part (the hummed tune)', () => {
+  it('every carol has a singer part and no band; the helpers treat it like an import\'s singer', () => {
+    for (const s of CHRISTMAS_SONGS) {
+      expect(hasTrackRole(s, 'singer'), s.id).toBe(true);
+      expect(hasTrackRole(s, 'backing'), s.id).toBe(false);
+      expect(hummedTune(s), s.id).toBe(true);
+      // Quiet until the singer stage, like a recorded singer; the learner's level wins.
+      expect(trackMix(s, progressAt(s, 'pattern'))).toEqual({ backing: 0, singer: 0 });
+      const mix = trackMix(s, progressAt(s, 'singer'));
+      expect(mix).toEqual({ backing: 0, singer: DEFAULT_SINGER_MIX });
+      const parts = backingTracksFor(s, mix);
+      expect(parts.map(p => [p.part, p.sound, p.gain])).toEqual([['singer', 'voice', DEFAULT_SINGER_MIX]]);
+      expect(parts[0].notes).toBe(s.backingTracks![0].notes);
+    }
+    expect(hummedTune(bandSong())).toBe(false);
+  });
+
+  it('the stage goal says "play along with the tune" for a carol', () => {
+    const s = carol('carol-silent-night');
+    expect(stageGoal('singer', s)).toBe(`${STAGE_INFO.singer.goal}, or play along with the tune`);
+    expect(stageGoal('noLights', s)).toBe(STAGE_INFO.noLights.goal);
+  });
+
+  it('play-along hums the tune with the band (pickup in the count-in); the steps stay the chords', async () => {
+    const s = carol('carol-we-wish');
+    const { startBacking } = setupCarol(s, progressAt(s, 'singer'));
+    await settle();
+    expect(screen.getByRole('switch', { name: 'Singer' }).getAttribute('aria-checked')).toBe('true');
+    expect(screen.queryByRole('switch', { name: 'Backing' })).toBeNull();
+    expect(screen.getByText('Tune')).toBeTruthy();
+    expect(screen.getByText(/or play along with the tune/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    expect(startBacking).toHaveBeenCalledTimes(1);
+    const opts = startBacking.mock.calls[0][0] as BackingOptions;
+    expect(opts.countIn).toBe(true);
+    expect(opts.tracks?.map(t => [t.part, t.sound, t.gain])).toEqual([['singer', 'voice', DEFAULT_SINGER_MIX]]);
+    expect(opts.tracks![0].notes[0]).toMatchObject({ startBeat: -1, midi: 67 });
+    // Never lit or scored: the steps are the arrangement's chords, not the tune.
+    expect(opts.arrangement.notes).toEqual(arrange(s.chart, s.defaultStyleId).notes);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
+  it('the singer volume reaches the backing, and switching it off leaves the tune out', async () => {
+    const s = carol('carol-jingle-bells');
+    const { startBacking } = setupCarol(s, progressAt(s, 'singer', { singer: 0.35 }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    expect((startBacking.mock.calls[0][0] as BackingOptions).tracks?.map(t => t.gain)).toEqual([0.35]);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await settle();
+    fireEvent.click(screen.getByRole('switch', { name: 'Singer' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    expect((startBacking.mock.calls.at(-1)![0] as BackingOptions).tracks).toBeUndefined();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
+  it('wait mode never starts the tune, as for an imported singer', async () => {
+    const s = carol('carol-christmas-tree');
+    const { startBacking } = setupCarol(s, progressAt(s, 'chords'));
+    await settle();
+    expect(screen.getByText(/You’ll hear them when you play along/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    expect(startBacking).not.toHaveBeenCalled();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
+  it('the tune is fitted to the style: left out when a 4/4 carol is remixed as a waltz, swung with a swung style', () => {
+    const bells = carol('carol-jingle-bells');
+    const mix = trackMix(bells, progressAt(bells, 'singer'));
+    const tune = bells.backingTracks![0].notes;
+    // Its own style (and any other 4/4 one): the tune as written.
+    const own = arrange(bells.chart, bells.defaultStyleId);
+    expect(tuneFits(bells, own)).toBe(true);
+    expect(backingTracksFor(bells, mix, { arrangement: own, styleId: bells.defaultStyleId })[0].notes).toBe(tune);
+    // Waltz re-times it to 3/4: a 4/4 tune would drift and be cut off, so it rests.
+    const waltz = arrange(bells.chart, 'waltz');
+    expect(waltz.chart.beatsPerBar).toBe(3);
+    expect(tuneFits(bells, waltz)).toBe(false);
+    expect(backingTracksFor(bells, mix, { arrangement: waltz, styleId: 'waltz' })).toEqual([]);
+    // A 3/4 carol as a waltz keeps its tune.
+    const night = carol('carol-silent-night');
+    expect(tuneFits(night, arrange(night.chart, 'waltz'))).toBe(true);
+    // Swing: offbeat 8ths move to x + 0.66 (starts and ends), on the beat stays put.
+    const swung = backingTracksFor(bells, mix, { arrangement: arrange(bells.chart, 'swing'), styleId: 'swing' })[0].notes;
+    expect(swung).toHaveLength(tune.length);
+    tune.forEach((n, i) => {
+      const off = (x: number) => Math.abs(x - Math.floor(x) - 0.5) < 1e-9;
+      const start = off(n.startBeat) ? Math.floor(n.startBeat) + 0.66 : n.startBeat;
+      const endAt = n.startBeat + n.beats;
+      const end = off(endAt) ? Math.floor(endAt) + 0.66 : endAt;
+      expect(swung[i].startBeat).toBeCloseTo(start, 9);
+      expect(swung[i].beats).toBeCloseTo(end - start, 9);
+    });
+    expect(tune.some(n => Math.abs(n.startBeat % 1 - 0.5) < 1e-9)).toBe(true);
+    // The pickup before beat 0 swings too (O Christmas Tree's at -0.5).
+    const [pickup] = swungTune([{ midi: 55, startBeat: -0.5, beats: 0.5, velocity: 80, hand: 'R' }], 0.66);
+    expect(pickup.startBeat).toBeCloseTo(-0.34, 9);
+    expect(pickup.beats).toBeCloseTo(0.34, 9);
+    // An import's tracks always go through untouched.
+    const band = bandSong();
+    const bandParts = backingTracksFor(band, { backing: 0.7, singer: 0.8 }, { arrangement: waltz, styleId: 'swing' });
+    expect(bandParts.map(p => p.notes)).toEqual(band.backingTracks!.map(t => t.notes));
+  });
+
+  it('a 4/4 carol remixed as a waltz rests its tune in play-along, and says why', async () => {
+    const s = carol('carol-jingle-bells');
+    const { startBacking } = setupCarol(s, { ...progressAt(s, 'singer'), styleId: 'waltz' });
+    await settle();
+    expect(screen.queryByRole('switch', { name: 'Singer' })).toBeNull();
+    expect(screen.getByText('The tune is written in 4/4, so it rests while this style plays in 3/4.')).toBeTruthy();
+    expect(screen.queryByText(/Turn on the hummed tune/)).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    expect(startBacking).toHaveBeenCalledTimes(1);
+    expect((startBacking.mock.calls[0][0] as BackingOptions).tracks).toBeUndefined();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
+  it('a carol remixed in a swung style hums its eighths swung', async () => {
+    const s = carol('carol-christmas-tree');
+    const { startBacking } = setupCarol(s, { ...progressAt(s, 'singer'), styleId: 'swing' });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    const notes = (startBacking.mock.calls[0][0] as BackingOptions).tracks![0].notes;
+    expect(notes[0].startBeat).toBeCloseTo(-0.34, 9);
+    expect(notes.some(n => Math.abs(n.startBeat - Math.floor(n.startBeat) - 0.5) < 1e-9)).toBe(false);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
+  it('the singer-stage nudge offers the hummed tune', async () => {
+    const s = carol('carol-housetop');
+    setupCarol(s, progressAt(s, 'singer', { singer: 0 }));
+    await settle();
+    expect(screen.getByText('Ready for a singer? Turn on the hummed tune and play along.')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Turn on the singer' }));
+    expect(screen.getByRole('switch', { name: 'Singer' }).getAttribute('aria-checked')).toBe('true');
   });
 });

@@ -30,6 +30,11 @@
  *   than its budget — see importedGains. They are only ever heard: nothing here lights keys or feeds
  *   scoring (the arrangement's steps are the learner's part alone).
  * - countIn: one bar of clicks at beats -beatsPerBar … -1 (accent on the first).
+ * - pickup: imported / built-in tracks' notes at negative beats (a carol's tune starting before bar 1),
+ *   played once before beat 0 — with the count-in when it is on, or, without one, as a short lead-in
+ *   when `leadIn` asks for it (the Library preview); otherwise left out. The count-in clicks keep
+ *   their beats either way. The pickup back into bar 1 on every loop is the track's own notes at the
+ *   end of the pass (see core/carolTunes).
  */
 import { accompanimentNotes, drumPatternFor, getStyle, hasStyle, playerNotes } from '../core/patterns';
 import type { Arrangement, DrumPattern, HandsMode, NoteEvent } from '../core/types';
@@ -58,6 +63,13 @@ export interface BackingTimeline {
   events: TimelineEvent[];
   /** Count-in clicks (negative beats), empty when countIn is false. */
   countIn: TimelineEvent[];
+  /**
+   * Track notes before beat 0 (negative beats, at most one bar early), played once before the first
+   * pass: with the count-in, or as a lead-in (BackingOptions.leadIn). Empty otherwise.
+   */
+  pickup: TimelineEvent[];
+  /** How many beats before beat 0 the run starts: a bar with a count-in, the lead-in's whole beats, else 0. */
+  leadBeats: number;
   totalBeats: number;
   beatsPerBar: number;
   /** Style whose drums are used (after the 'reference' / unknown → 'pulse' fallback). */
@@ -178,7 +190,7 @@ function lowest(notes: NoteEvent[]): NoteEvent | undefined {
   return best;
 }
 
-type TimelineOptions = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn' | 'tracks'>;
+type TimelineOptions = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn' | 'tracks' | 'leadIn'>;
 
 /** A track's effective mix level: clamped to 0–1, non-finite = 0 (off). */
 function trackLevel(t: BackingTrackPart): number {
@@ -304,10 +316,11 @@ export function importedGains(
 }
 
 /**
- * The imported tracks' notes inside one pass [0, total), lengths cut at the end of the pass, each with
- * its balanced gain (importedGains: the band shares BAND_BUDGET, the singer SINGER_BUDGET).
+ * The imported tracks' notes inside one pass [from, total), lengths cut at the end of the pass, each
+ * with its balanced gain (importedGains: the band shares BAND_BUDGET, the singer SINGER_BUDGET).
+ * `from` < 0 keeps a pickup's notes before beat 0 too (at their own negative beats).
  */
-export function trackEvents(tracks: readonly BackingTrackPart[] | undefined, total: number): TimelineEvent[] {
+export function trackEvents(tracks: readonly BackingTrackPart[] | undefined, total: number, from = 0): TimelineEvent[] {
   type Note = Extract<TimelineEvent, { type: 'note' }>;
   const groups: Record<'band' | 'singer', { ev: Note; weight: number; level: number }[]> = { band: [], singer: [] };
   for (const t of tracks ?? []) {
@@ -315,8 +328,8 @@ export function trackEvents(tracks: readonly BackingTrackPart[] | undefined, tot
     if (level <= 0) continue;
     const weight = heardLevel(t.sound);
     for (const n of t.notes) {
-      if (!Number.isFinite(n.startBeat) || !Number.isFinite(n.midi) || n.startBeat < -EPS || n.startBeat >= total - EPS) continue;
-      const beat = Math.max(0, n.startBeat);
+      if (!Number.isFinite(n.startBeat) || !Number.isFinite(n.midi) || n.startBeat < Math.min(from, 0) - EPS || n.startBeat >= total - EPS) continue;
+      const beat = n.startBeat > -EPS ? Math.max(0, n.startBeat) : n.startBeat;
       const beats = Math.max(0, Math.min(Number.isFinite(n.beats) ? n.beats : 0, total - beat));
       const ev: Note = { type: 'note', part: t.part, beat, beats, midi: n.midi, velocity: n.velocity, instrument: t.sound, gain: 0 };
       groups[t.part === 'singer' ? 'singer' : 'band'].push({ ev, weight, level });
@@ -400,9 +413,12 @@ export function buildBackingTimeline(opts: TimelineOptions): BackingTimeline {
     });
   }
 
-  // Imported band / singer tracks.
+  // Imported band / singer tracks, and their pickup before beat 0 when it will be heard (count-in or lead-in).
+  const withPickup = opts.countIn !== false || opts.leadIn === true;
+  const pickup: TimelineEvent[] = [];
   // A loop, not push(...spread): a long imported song can hold more notes than the call stack takes args.
-  for (const e of trackEvents(opts.tracks, total)) events.push(e);
+  for (const e of trackEvents(opts.tracks, total, withPickup ? -bpb : 0)) (e.beat < -EPS ? pickup : events).push(e);
+  pickup.sort((a, b) => a.beat - b.beat);
 
   // Bass (not while the rest of the part or the imported band plays its own).
   const bassFrom = bandBassEnd(opts.tracks, bpb);
@@ -449,8 +465,10 @@ export function buildBackingTimeline(opts: TimelineOptions): BackingTimeline {
       countIn.push({ type: 'drum', part: 'countIn', beat: i - bpb, drum: i === 0 ? 'clickAccent' : 'click', velocity: 100 });
     }
   }
+  // With a count-in the run starts a bar early; a lead-in only reaches back to the pickup's first whole beat.
+  const leadBeats = countIn.length > 0 ? bpb : pickup.length > 0 ? Math.min(bpb, Math.ceil(-pickup[0].beat - EPS)) : 0;
 
-  return { events: inPass, countIn, totalBeats: total, beatsPerBar: bpb, drumStyleId };
+  return { events: inPass, countIn, pickup, leadBeats, totalBeats: total, beatsPerBar: bpb, drumStyleId };
 }
 
 /** Index of the first event with beat >= `beat` (events sorted by beat). */

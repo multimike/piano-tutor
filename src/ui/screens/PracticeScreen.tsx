@@ -27,7 +27,7 @@ import { BandMix, type MixRole } from './practice/BandMix';
 import { Controls } from './practice/Controls';
 import {
   asRefLevel, backingTracksFor, refLevelLabel, chordLoop, defaultMode, defaultRefLevel, EMPTY, handsLabel, hasTrackRole, isImported, keyboardRange,
-  stageGoal, trackMix, type RefLevel,
+  hummedTune, stageGoal, trackMix, tuneFits, type RefLevel,
 } from './practice/helpers';
 import { LiveFeedback } from './practice/LiveFeedback';
 import { PracticeSummary } from './practice/SessionSummary';
@@ -121,7 +121,10 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   const mixSave = useRef<{ timer: ReturnType<typeof setTimeout>; flush: () => void } | null>(null);
   const draft = mixDraft?.songId === song.id ? mixDraft.mix : undefined;
   const mix = trackMix(song, { stage: progress.stage, mix: draft ? { ...progress.mix, ...draft } : progress.mix });
-  const roles = { backing: imported && hasTrackRole(song, 'backing'), singer: imported && hasTrackRole(song, 'singer') };
+  // An import's own tracks, or a built-in carol's hummed tune (its singer, see core/carolTunes). The
+  // tune rests when the chosen style re-times the song to another bar length (a 4/4 carol as a waltz).
+  const tuneRests = !tuneFits(song, arrangement);
+  const roles = { backing: hasTrackRole(song, 'backing'), singer: hasTrackRole(song, 'singer') && !tuneRests };
   const trackNames = (role: 'backing' | 'singer') => (song.backingTracks ?? []).filter(t => t.role === role).map(t => t.name);
   // The latest draft, so two changes before the next render (e.g. two quick toggles) both count.
   const draftRef = useRef(draft);
@@ -151,7 +154,8 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   const cfg = (tempoFactor = tempo): SessionConfig => ({
     arrangement, mode, hands, tempoFactor, guideLevel, styleId: imported ? 'reference' : styleId, loopBeats: loop.beats,
     // Heard in play-along only (the session ignores them in wait mode); never lit or scored.
-    tracks: imported && mode === 'playalong' ? backingTracksFor(song, mix) : undefined,
+    // A carol's tune is fitted to the arrangement: left out on another grid, swung with a swung style.
+    tracks: mode === 'playalong' ? backingTracksFor(song, mix, { arrangement, styleId }) : undefined,
   });
 
   // ── Actions ─────────────────────────────────────────────────────────────
@@ -425,7 +429,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                     ? { mode: jamProgression.mode, keyName: jam.key, knownKeys: jamKnownKeys, onKey: pickKey }
                     : undefined}
                 />
-                {(roles.backing || roles.singer) && (
+                {(roles.backing || roles.singer || tuneRests) && (
                   <BandMix
                     roles={roles}
                     names={{ backing: trackNames('backing'), singer: trackNames('singer') }}
@@ -434,6 +438,10 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                     disabled={busy}
                     mode={mode}
                     singerStage={progress.stage === 'singer'}
+                    hummed={hummedTune(song)}
+                    singerNote={tuneRests
+                      ? `The tune is written in ${song.chart.beatsPerBar}/4, so it rests while this style plays in ${chart.beatsPerBar}/4.`
+                      : undefined}
                     memoryKey={`${profile.id}:${song.id}`}
                   />
                 )}

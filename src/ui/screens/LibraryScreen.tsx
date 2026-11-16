@@ -199,7 +199,7 @@ function Library({ preview }: { preview: SongPreview }): JSX.Element {
             <section className="lib-group" aria-labelledby="lib-carols-h">
               <h2 id="lib-carols-h" className="lib-group-title">Christmas carols</h2>
               <p className="muted lib-panel-intro">
-                Traditional carols as chord charts — no melody and no words, so sing or hum the tune while you play.
+                Traditional carols: you play the chords, and the app can hum the tune along with you — no words.
               </p>
               <div className="lib-grid">
                 {CAROLS.map(song => <SongCard key={song.id} song={song} />)}

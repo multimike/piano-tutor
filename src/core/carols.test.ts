@@ -90,19 +90,45 @@ describe('CHRISTMAS_SONGS', () => {
     }
   });
 
-  it('says it is a chord chart only, with the pickup sentence only for pickup carols', () => {
+  it('says the tune is hummed with no words, with the pickup sentence only for pickup carols', () => {
+    expect(CAROL_NOTES).toMatch(/hum the tune/);
+    expect(CAROL_NOTES).toMatch(/no words/);
     for (const s of CHRISTMAS_SONGS) {
-      expect(s.notes, s.id).toContain('Chord chart only');
       const pickup = info(s.id)!.pickup;
       expect(s.notes, s.id).toBe(CAROL_NOTES + (pickup ? CAROL_PICKUP_NOTE : ''));
       expect(s.notes!.includes('pickup'), s.id).toBe(pickup);
     }
   });
 
-  it('carries no melody or lyrics: chords only, no reference part', () => {
+  it('carries its tune as one hummed singer track (never lit or scored: no reference part)', () => {
     for (const s of CHRISTMAS_SONGS) {
       expect(s.reference, s.id).toBeUndefined();
-      expect(s.backingTracks, s.id).toBeUndefined();
+      expect(s.backingTracks?.map((t) => [t.name, t.role, t.sound]), s.id).toEqual([['Tune', 'singer', 'voice']]);
+      const notes = s.backingTracks![0].notes;
+      const bpb = s.chart.beatsPerBar;
+      for (const n of notes) {
+        expect(n.startBeat, s.id).toBeGreaterThanOrEqual(-bpb);
+        expect(n.startBeat + n.beats, s.id).toBeLessThanOrEqual(s.chart.totalBeats + 1e-9);
+        expect(n.velocity, s.id).toBeGreaterThanOrEqual(1);
+        expect(n.velocity, s.id).toBeLessThanOrEqual(127);
+        expect(n.hand, s.id).toBe('R');
+      }
+      // Notes before beat 0 are exactly the pickup carols' pickups.
+      expect(notes.some((n) => n.startBeat < 0), s.id).toBe(info(s.id)!.pickup);
+      // A track reaches across the whole chart, every repeat included.
+      expect(Math.max(...notes.map((n) => n.startBeat + n.beats)), s.id).toBeGreaterThan(s.chart.totalBeats - bpb);
     }
+  });
+
+  it('has the corrected charts: O Christmas Tree bar 9 is C:1 F:2, Jolly Old bar 15 is Dm:2 G7:2', () => {
+    const bar = (id: string, n: number) => {
+      const s = CHRISTMAS_SONGS.find((x) => x.id === id)!;
+      const bpb = s.chart.beatsPerBar;
+      return s.chart.events
+        .filter((e) => e.startBeat >= (n - 1) * bpb && e.startBeat < n * bpb)
+        .map((e) => `${chordSymbol(e.chord, s.chart.key, s.chart.mode)}:${e.beats}`);
+    };
+    expect(bar('carol-christmas-tree', 9)).toEqual(['C:1', 'F:2']);
+    expect(bar('carol-jolly-old', 15)).toEqual(['Dm:2', 'G7:2']);
   });
 });

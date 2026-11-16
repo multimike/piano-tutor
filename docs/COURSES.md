@@ -19,7 +19,8 @@ Content files import only `../types`, and only as types. Small local helper func
   computer keyboard (A S D F G H J K, with Z and X to change octave). Practice goals that ask for a mode or
   tempo are waived without MIDI, and a both-hands step falls back to the right hand, so the right hand must
   always have notes.
-- **Christmas content is public-domain carols only, as chord charts.** Never melody or lyrics.
+- **Christmas content is public-domain carols only, as chord charts.** Never lyrics. A carol's tune
+  (core/carolTunes) is hummed, wordless, when it is practised from the Library; course text never quotes it.
 
 ## Ids are forever
 

@@ -86,8 +86,10 @@ Core/practice/profile modules are pure TypeScript with unit tests (Vitest). Only
 - Times in **beats** (quarter notes) inside charts/arrangements; **ms** (`performance.now()`) for live input.
 - MIDI 60 = C4. Hands: 'L' / 'R'.
 - No `any`. No new runtime dependencies beyond React.
-- No copyrighted melodies, lyrics or signature parts are shipped. Built-in songs are chord charts;
-  real parts come from the user's own MIDI imports and recorded snippets.
+- No copyrighted melodies, lyrics or signature parts are shipped. Built-in songs are chord charts,
+  apart from the public-domain Christmas carols, which also carry their tune (`core/carolTunes`) as a
+  wordless singer track (never lyrics); real parts come from the user's own MIDI imports and recorded
+  snippets.
 
 ## UI
 
