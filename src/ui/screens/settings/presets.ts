@@ -79,6 +79,8 @@ export interface LightDevicePreset {
   highest: Midi;
   /** Short setup note shown under the picker. */
   help: string;
+  /** One line for when the test chord didn't light (onboarding), before searching every channel. */
+  noLightHint?: string;
 }
 
 /**
@@ -98,6 +100,7 @@ export const LIGHT_DEVICE_PRESETS: LightDevicePreset[] = [
     highest: 96,
     help: 'Lights use the keyboard\'s "Navigate" channel (FUNCTION → MIDI → Navi. Ch), which is 04 after every power-on. ' +
       'If the lit notes still sound, press PART SELECT until both navigate channels are silent.',
+    noLightHint: 'Its Navigate channel must be 04 — check FUNCTION → MIDI → Navi. Ch on the keyboard.',
   },
 ];
 
@@ -109,4 +112,15 @@ export function matchLightDevice(cfg: { channel: number; lowest: Midi; highest: 
 /** A preset that fits one of the connected outputs (e.g. "CASIO USB-MIDI" → Casio LK). */
 export function suggestLightDevice(outputNames: string[]): LightDevicePreset | undefined {
   return LIGHT_DEVICE_PRESETS.find(p => outputNames.some(n => p.outputPattern.test(n)));
+}
+
+/**
+ * The output lit keys most likely go to: one matching a known lit-key keyboard, else the main output
+ * (when connected), else the only one connected. Undefined when it's anyone's guess.
+ */
+export function likelyLightOutput(outputs: { id: string; name: string }[], mainOutputId?: string): string | undefined {
+  const known = outputs.find(o => suggestLightDevice([o.name]));
+  if (known) return known.id;
+  if (mainOutputId && outputs.some(o => o.id === mainOutputId)) return mainOutputId;
+  return outputs.length === 1 ? outputs[0].id : undefined;
 }

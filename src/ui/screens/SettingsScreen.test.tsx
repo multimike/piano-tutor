@@ -142,7 +142,7 @@ describe('SettingsScreen', () => {
     expect(settingsOf(services, profile!.id).lights.outputId).toBe('out-1');
   });
 
-  it('"Find my channel" flashes channel 1, then 2, and saves the channel on Yes', async () => {
+  it('"Find my channel" lights channel 1, then 2 (turning 1 off first), and saves the channel on Yes', async () => {
     const { services, profile, getByLabelText, getByRole, findByRole } = renderWithApp(<SettingsScreen />, { services: servicesWithPiano() });
     await settle();
     const send = vi.spyOn(services.midi, 'send');
@@ -151,17 +151,20 @@ describe('SettingsScreen', () => {
 
     const dialog = await findByRole('dialog', { name: 'Find my channel' });
     expect(send).toHaveBeenCalledWith([0x90, 60, 127], 'out-1');
-    expect(within(dialog).getByText('Did middle C light up?')).toBeTruthy();
+    expect(within(dialog).getByText('Is middle C lit?')).toBeTruthy();
+    expect(within(dialog).getByText('It stays lit until you answer.')).toBeTruthy();
 
+    send.mockClear();
     fireEvent.click(within(dialog).getByRole('button', { name: 'No' }));
-    expect(send).toHaveBeenCalledWith([0x91, 60, 127], 'out-1');
-    const onCalls = send.mock.calls.filter(([bytes]) => (bytes[0] & 0xf0) === 0x90).map(([bytes]) => bytes[0] & 0x0f);
-    expect(onCalls).toEqual([0, 1]);
+    expect(send.mock.calls.map(([b]) => b)).toEqual([[0x80, 60, 0], [0x91, 60, 127]]);
+    expect(within(dialog).getByText('Channel 2 of 16')).toBeTruthy();
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Flash again' }));
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Light it again' }));
     expect(send.mock.calls.filter(([bytes]) => bytes[0] === 0x91)).toHaveLength(2);
 
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Yes, it lit up' }));
+    send.mockClear();
+    fireEvent.click(within(dialog).getByRole('button', { name: "Yes, it's lit" }));
+    expect(send).toHaveBeenCalledWith([0x81, 60, 0], 'out-1'); // the answer turns it off
     const lights = settingsOf(services, profile!.id).lights;
     expect(lights.channel).toBe(2);
     expect(lights.enabled).toBe(true);
@@ -188,21 +191,48 @@ describe('SettingsScreen', () => {
     expect(send).toHaveBeenLastCalledWith([0xb3, 7, 100], 'out-1'); // volume restored on dispose
   });
 
-  it('"Flash again" ends the previous flash first, so its late note-off cannot cut the new one short', async () => {
-    const { services, getByLabelText, getByRole } = renderWithApp(<SettingsScreen />, { services: servicesWithPiano() });
+  it('the probe stays lit (steady) until answered, goes dark after the safety timeout, and closing turns it off', async () => {
+    const { services, getByLabelText, getByRole, queryByRole } = renderWithApp(<SettingsScreen />, { services: servicesWithPiano() });
     await settle();
     fireEvent.change(getByLabelText('Output'), { target: { value: 'out-1' } });
     vi.useFakeTimers();
     const send = vi.spyOn(services.midi, 'send');
     fireEvent.click(getByRole('button', { name: 'Find my channel' }));
     const dialog = getByRole('dialog', { name: 'Find my channel' });
-    act(() => { vi.advanceTimersByTime(500); });
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Flash again' }));
+    act(() => { vi.advanceTimersByTime(9_000); });
+    expect(send.mock.calls.map(([b]) => b)).toEqual([[0x90, 60, 127]]); // no blinking, still lit
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Light it again' }));
     expect(send.mock.calls.map(([b]) => b)).toEqual([[0x90, 60, 127], [0x80, 60, 0], [0x90, 60, 127]]);
-    act(() => { vi.advanceTimersByTime(300); }); // the first flash's old deadline
-    expect(send).toHaveBeenCalledTimes(3); // new flash still lit
-    act(() => { vi.advanceTimersByTime(300); });
+    act(() => { vi.advanceTimersByTime(9_000); }); // the first probe's old deadline has passed
+    expect(send).toHaveBeenCalledTimes(3);
+    act(() => { vi.advanceTimersByTime(1_000); }); // safety net
     expect(send).toHaveBeenLastCalledWith([0x80, 60, 0], 'out-1');
+    expect(within(dialog).getByText(/It went dark to be safe/)).toBeTruthy();
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Light it again' }));
+    expect(send).toHaveBeenLastCalledWith([0x90, 60, 127], 'out-1');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close' }));
+    expect(queryByRole('dialog')).toBeNull();
+    expect(send).toHaveBeenLastCalledWith([0x80, 60, 0], 'out-1');
+    act(() => { vi.advanceTimersByTime(20_000); });
+    expect(send).toHaveBeenLastCalledWith([0x80, 60, 0], 'out-1');
+  });
+
+  it('"Find my channel": after channel 16 it says so kindly and can start over from channel 1', async () => {
+    const { services, getByLabelText, getByRole } = renderWithApp(<SettingsScreen />, { services: servicesWithPiano() });
+    await settle();
+    fireEvent.change(getByLabelText('Output'), { target: { value: 'out-1' } });
+    const send = vi.spyOn(services.midi, 'send');
+    fireEvent.click(getByRole('button', { name: 'Find my channel' }));
+    const dialog = getByRole('dialog', { name: 'Find my channel' });
+    await settle(); // the first probe waits a macrotask (so StrictMode's double mount sends it once)
+    for (let i = 0; i < 16; i++) fireEvent.click(within(dialog).getByRole('button', { name: 'No' }));
+    expect(within(dialog).getByText('No luck on any channel this time.')).toBeTruthy();
+    const ons = send.mock.calls.filter(([b]) => (b[0] & 0xf0) === 0x90).map(([b]) => (b[0] & 0x0f) + 1);
+    expect(ons).toEqual(Array.from({ length: 16 }, (_, i) => i + 1));
+    expect(send).toHaveBeenLastCalledWith([0x8f, 60, 0], 'out-1'); // channel 16 turned off
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Try again from channel 1' }));
+    expect(send).toHaveBeenLastCalledWith([0x90, 60, 127], 'out-1');
   });
 
   it('a saved lights output that is unplugged can\'t be tested or probed, and says so kindly', async () => {

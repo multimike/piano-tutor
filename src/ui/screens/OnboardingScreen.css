@@ -139,3 +139,20 @@
 .ob-finder .ob-detector { width: 100%; }
 .ob-finder-problem { display: block; margin-top: 4px; }
 .ob-finder-actions { display: flex; gap: 8px; }
+
+/* Lit keys set-up (Keyboard step) */
+.ob-lit {
+  width: 100%; display: flex; flex-direction: column; gap: 10px;
+  padding: 12px 14px; border-radius: var(--radius-sm); background: var(--surface-2); border: 1px solid var(--line);
+}
+.ob-lit p { margin: 0; }
+.ob-lit-out { overflow-wrap: anywhere; }
+.ob-lit-pick { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.ob-lit-pick select { max-width: 100%; }
+.ob-lit-status { display: flex; flex-direction: column; align-items: flex-start; gap: 6px; }
+.ob-lit-status:empty { display: none; }
+.ob-lit-status:focus { outline: none; }
+.ob-lit-status:focus-visible { outline: 2px solid var(--accent); outline-offset: 4px; border-radius: 4px; }
+.ob-lit-q { font-weight: 600; }
+.ob-lit-done { display: flex; align-items: center; gap: 10px; }
+.ob-lit-actions { display: flex; flex-wrap: wrap; gap: 8px; }

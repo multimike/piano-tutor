@@ -7,9 +7,10 @@ import { CATALOG } from '../../../courses/registry';
 import { useApp, useProfile } from '../../AppContext';
 import { Segmented } from '../../components/common';
 import { useHeldNotes, useNoteInput } from '../../hooks';
-import { describeRange } from '../settings/presets';
+import { describeRange, likelyLightOutput } from '../settings/presets';
 import { KeyMap } from './KeyMap';
 import { KeyRangeFinder } from './KeyRangeFinder';
+import { LitKeysSetup } from './LitKeysSetup';
 
 interface Heard { midi: Midi; source: InputSource; inputId?: string }
 
@@ -145,10 +146,15 @@ const SIZES = [
 
 export type LitAnswer = 'yes' | 'no' | '';
 
-export function KeyboardStep({ headingId, onNext, onBack, lit: litProp, onLitChange }: StepProps & {
+export function KeyboardStep({
+  headingId, onNext, onBack, lit: litProp, onLitChange, litLater: litLaterProp, onLitLaterChange,
+}: StepProps & {
   /** The lit-keys answer, kept by the onboarding screen so Back/Next doesn't forget it. */
   lit?: LitAnswer;
   onLitChange?: (answer: LitAnswer) => void;
+  /** "Set up later" for the lit keys, kept by the onboarding screen too. */
+  litLater?: boolean;
+  onLitLaterChange?: (later: boolean) => void;
 }): JSX.Element {
   const { updateProfile, midiStatus } = useApp();
   const profile = useProfile();
@@ -156,12 +162,16 @@ export function KeyboardStep({ headingId, onNext, onBack, lit: litProp, onLitCha
   const [litLocal, setLitLocal] = useState<LitAnswer>(() => (lights.enabled || lights.outputId ? 'yes' : ''));
   const lit = litProp ?? litLocal;
   const setLit = (a: LitAnswer) => { setLitLocal(a); onLitChange?.(a); };
+  const [litLaterLocal, setLitLaterLocal] = useState(false);
+  const litLater = litLaterProp ?? litLaterLocal;
+  const setLitLater = (later: boolean) => { setLitLaterLocal(later); onLitLaterChange?.(later); };
   const size = SIZES.find(s => s.lowest === keyboardLowest && s.highest === keyboardHighest)?.keys ?? 0;
 
   const setRange = (lowest: Midi, highest: Midi) => {
     updateProfile(p => {
       const l = p.settings.lights;
-      // Lit keys aren't set up yet: their range is simply the keyboard's (Settings can change it later).
+      // Lit keys aren't set up yet (or were set up with the keyboard's range): their range is simply the
+      // keyboard's (Settings can change it later).
       const follow = !l.enabled || (l.lowest === p.settings.keyboardLowest && l.highest === p.settings.keyboardHighest);
       return {
         ...p,
@@ -179,13 +189,8 @@ export function KeyboardStep({ headingId, onNext, onBack, lit: litProp, onLitCha
     if (s) setRange(s.lowest, s.highest);
   };
 
-  /** Pick the output the lit keys will use, so Settings → Lit keys is ready to go (lights stay off for now). */
-  const likelyOutput = (): string | undefined => {
-    const outs = midiStatus.outputs;
-    const chosen = profile.settings.midiOutputId;
-    if (chosen && outs.some(o => o.id === chosen)) return chosen;
-    return outs.length === 1 ? outs[0].id : undefined;
-  };
+  /** Pick the output the lit keys will use (they stay off until the check below says they work). */
+  const likelyOutput = (): string | undefined => likelyLightOutput(midiStatus.outputs, profile.settings.midiOutputId);
 
   const answerLit = (answer: LitAnswer) => {
     setLit(answer);
@@ -231,14 +236,10 @@ export function KeyboardStep({ headingId, onNext, onBack, lit: litProp, onLitCha
           options={[{ value: 'yes', label: 'Yes, it lights up' }, { value: 'no', label: 'No' }]}
         />
         <div aria-live="polite" className="ob-q-answer">
-          {lit === 'yes' && (
-            <p className="small">
-              Lovely — they make great guides. We'll start with the guide on screen so you can play straight away.
-              After your first loop, Settings → Lit keys can find the right channel for your keyboard in a minute.
-            </p>
-          )}
+          {lit === 'yes' && <p className="small">Lovely — they make great guides. Let's get them working.</p>}
           {lit === 'no' && <p className="small">No problem — the keyboard on screen will show you where to play.</p>}
         </div>
+        {lit === 'yes' && <LitKeysSetup later={litLater} onLaterChange={setLitLater} />}
       </div>
 
       <div className="ob-actions">

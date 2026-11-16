@@ -2,8 +2,13 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { GuideFrame, LightConfig } from '../core/types';
 import {
   DEFAULT_LIGHT_CONFIG,
+  holdChord,
+  MAX_DROPPED_OFFS,
   MidiChannelLightDriver,
+  PROBE_HOLD_MS,
   probeChannel,
+  rememberDroppedOffs,
+  resendDroppedOffs,
 } from './drivers';
 
 interface Sent {
@@ -400,7 +405,7 @@ describe('probeChannel', () => {
     vi.advanceTimersByTime(500);
     stop();
     expect(m.take()).toEqual([[0x90, 60, 127], [0x80, 60, 0]]);
-    probeChannel(m, 'o', 1, 60, 600); // "Flash again"
+    probeChannel(m, 'o', 1, 60, 600); // "Light it again"
     vi.advanceTimersByTime(300); // the first probe's old 600 ms deadline has passed
     expect(m.take()).toEqual([[0x90, 60, 127]]); // still lit
     vi.advanceTimersByTime(300);
@@ -416,5 +421,98 @@ describe('probeChannel', () => {
     probeChannel(m, 'o', 2, 128);
     vi.runAllTimers();
     expect(m.sent).toEqual([]);
+  });
+
+  it('by default stays lit (steady) until stopped, with a ~10 s safety net that calls onExpire', () => {
+    expect(PROBE_HOLD_MS).toBe(10_000);
+    const m = fakeMidi();
+    const expired = vi.fn();
+    probeChannel(m, 'o', 3, undefined, undefined, undefined, expired);
+    vi.advanceTimersByTime(PROBE_HOLD_MS - 1);
+    expect(m.take()).toEqual([[0x92, 60, 127]]); // one note-on, nothing else: no blinking
+    expect(expired).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1);
+    expect(m.take()).toEqual([[0x82, 60, 0]]);
+    expect(expired).toHaveBeenCalledTimes(1);
+  });
+
+  it('a stopped probe never calls onExpire', () => {
+    const m = fakeMidi();
+    const expired = vi.fn();
+    const stop = probeChannel(m, 'o', 1, 60, 1000, undefined, expired);
+    stop();
+    vi.runAllTimers();
+    expect(expired).not.toHaveBeenCalled();
+    expect(m.take()).toEqual([[0x90, 60, 127], [0x80, 60, 0]]);
+  });
+});
+
+describe('holdChord', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('lights the notes steadily (muting first), then turns them off and restores the volume', () => {
+    const m = fakeMidi();
+    const end = vi.fn();
+    holdChord(m, cfg({ enabled: false, channel: 4, muteChannel: true }), [60, 64, 67], 1500, end);
+    expect(m.take()).toEqual([[0xb3, 7, 0], [0x93, 60, 100], [0x93, 64, 100], [0x93, 67, 100]]);
+    vi.advanceTimersByTime(1499);
+    expect(m.take()).toEqual([]);
+    vi.advanceTimersByTime(1);
+    expect(m.take()).toEqual([[0x83, 60, 0], [0x83, 64, 0], [0x83, 67, 0], [0xb3, 123, 0], [0xb3, 7, 100]]);
+    expect(end).toHaveBeenCalledTimes(1);
+  });
+
+  it('stop() ends it at once (once), without onEnd; no mute when told not to', () => {
+    const m = fakeMidi();
+    const end = vi.fn();
+    const stop = holdChord(m, cfg({ channel: 2, muteChannel: false }), [60], 1500, end);
+    expect(m.take()).toEqual([[0x91, 60, 100]]);
+    stop();
+    stop();
+    vi.runAllTimers();
+    expect(m.take()).toEqual([[0x81, 60, 0], [0xb1, 123, 0]]);
+    expect(end).not.toHaveBeenCalled();
+  });
+});
+
+describe('rememberDroppedOffs / resendDroppedOffs', () => {
+  it('keeps only dropped light-offs, per output, and sends them in order once the output is back', () => {
+    const plugged = new Set(['a', 'b']);
+    const sent: [number[], string | undefined][] = [];
+    const midi = { send: (b: number[], id?: string) => { if (!id || !plugged.has(id)) return false; sent.push([b, id]); return true; } };
+    const out = rememberDroppedOffs(midi);
+    plugged.delete('a');
+    out.send([0x90, 60, 127], 'a'); // a dropped note-on is not replayed
+    out.send([0xb3, 7, 0], 'a'); // nor a mute
+    out.send([0x83, 60, 0], 'a');
+    out.send([0xb3, 123, 0], 'a');
+    out.send([0xb3, 7, 100], 'a');
+    out.send([0x80, 62, 0], 'b'); // delivered: nothing to keep
+    sent.splice(0);
+    resendDroppedOffs(midi); // 'a' still missing: kept
+    expect(sent).toEqual([]);
+    plugged.add('a');
+    resendDroppedOffs(midi);
+    expect(sent).toEqual([[[0x83, 60, 0], 'a'], [[0xb3, 123, 0], 'a'], [[0xb3, 7, 100], 'a']]);
+    sent.splice(0);
+    resendDroppedOffs(midi);
+    expect(sent).toEqual([]);
+  });
+
+  it(`keeps at most ${MAX_DROPPED_OFFS} per output (the latest)`, () => {
+    let up = false;
+    const sent: number[][] = [];
+    const midi = { send: (b: number[]) => { if (!up) return false; sent.push(b); return true; } };
+    const out = rememberDroppedOffs(midi);
+    for (let i = 0; i < MAX_DROPPED_OFFS + 10; i++) out.send([0x80, i, 0], 'x');
+    up = true;
+    resendDroppedOffs(midi);
+    expect(sent).toHaveLength(MAX_DROPPED_OFFS);
+    expect(sent[0]).toEqual([0x80, 10, 0]);
   });
 });

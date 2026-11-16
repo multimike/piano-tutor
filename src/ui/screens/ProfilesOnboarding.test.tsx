@@ -74,7 +74,9 @@ describe('ProfilesScreen + OnboardingScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Yes, it lights up' }));
     // The answer doesn't pull the learner out of the "first loop in a minute" flow…
     expect(screen.queryByRole('button', { name: /Settings/ })).toBeNull();
-    expect(screen.getByText(/Settings → Lit keys can find the right channel/)).toBeTruthy();
+    // No MIDI here: the lit-keys set-up waits for the keyboard (and can be left for later).
+    expect(screen.getByText(/we'll set up the lights as soon as it shows up/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Set up later' })).toBeTruthy();
     expect(currentScreen().name).toBe('onboarding');
     expect(services.profiles.get(created.id)?.settings.lights.enabled).toBe(false);
     fireEvent.click(screen.getByRole('button', { name: 'Next' }));
@@ -91,7 +93,7 @@ describe('ProfilesScreen + OnboardingScreen', () => {
     expect(currentScreen()).toEqual({ name: 'practice', songId: `path-${LEARNING_PATH[0].id}` });
   });
 
-  it('a lit-keys "yes" picks the piano as the lights output (lights stay off until set up)', async () => {
+  it('a lit-keys "yes" picks the piano as the lights output (lights stay off until the check says they work)', async () => {
     const services = createTestServices();
     const output = { id: 'out-1', name: 'Test Piano', manufacturer: 'Acme', type: 'output', state: 'connected', send: () => undefined };
     const access = { sysexEnabled: false, inputs: new Map(), outputs: new Map([[output.id, output]]), onstatechange: null };
@@ -104,6 +106,7 @@ describe('ProfilesScreen + OnboardingScreen', () => {
     fireEvent.click(screen.getByRole('button', { name: /^Next/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Yes, it lights up' }));
     expect(services.profiles.get(created.id)?.settings.lights).toMatchObject({ enabled: false, outputId: 'out-1' });
+    expect(await screen.findByText('Is middle C lit?')).toBeTruthy(); // an unknown keyboard: the channel search starts
     fireEvent.click(screen.getByRole('button', { name: 'No' }));
     expect(services.profiles.get(created.id)?.settings.lights.outputId).toBeUndefined();
   });

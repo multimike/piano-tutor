@@ -6,7 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, useSyncExternalStore }
 import type { AudioEngine } from '../../audio/audioEngine';
 import type { PianoSampleStatus } from '../../audio/pianoSamples';
 import type { LightConfig, MidiPortInfo, PianoSound, ProfileSettings } from '../../core/types';
-import { MidiChannelLightDriver } from '../../lights/drivers';
+import { holdChord, type StopProbe } from '../../lights/drivers';
 import { GUIDE_LEVELS } from '../../lights/guide';
 import { exportProfileBackup } from '../../profile/backup';
 import { useApp, useProfile } from '../AppContext';
@@ -97,14 +97,10 @@ export function SettingsScreen(): JSX.Element {
   const [wizardOpen, setWizardOpen] = useState(false);
   const [lightNote, setLightNote] = useState('');
   const [testing, setTesting] = useState(false);
-  const testRef = useRef<{ driver: MidiChannelLightDriver; timer: ReturnType<typeof setTimeout> } | null>(null);
+  const testRef = useRef<StopProbe | null>(null);
 
   const stopTest = () => {
-    const t = testRef.current;
-    if (!t) return;
-    clearTimeout(t.timer);
-    t.driver.clear();
-    t.driver.dispose();
+    testRef.current?.();
     testRef.current = null;
   };
 
@@ -125,17 +121,14 @@ export function SettingsScreen(): JSX.Element {
     services.lights?.clear();
     // When the app's own driver is running it already mutes this channel; don't mute/unmute twice.
     const appDriverMutes = lights.enabled;
-    const driver = new MidiChannelLightDriver(services.midi, {
-      ...lights, enabled: true, outputId: lightsOutput, muteChannel: lights.muteChannel && !appDriverMutes,
-    });
-    driver.render({ now: TEST_CHORD, next: [], colour: [], safe: [], flash: [] });
-    const timer = setTimeout(() => {
-      stopTest();
+    testRef.current = holdChord(services.midi, {
+      ...lights, outputId: lightsOutput, muteChannel: lights.muteChannel && !appDriverMutes,
+    }, TEST_CHORD, TEST_LIGHTS_MS, () => {
+      testRef.current = null;
       if (!mounted.current) return;
       setTesting(false);
       setLightNote(`Did C, E and G light up? If not, try "Find my channel".`);
-    }, TEST_LIGHTS_MS);
-    testRef.current = { driver, timer };
+    });
     setTesting(true);
     setLightNote(`Lighting a C major chord on channel ${lights.channel}…`);
   };

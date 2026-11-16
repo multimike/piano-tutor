@@ -3,7 +3,7 @@
  */
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Midi, MidiPortInfo, Profile } from '../core/types';
-import { MidiChannelLightDriver } from '../lights/drivers';
+import { MidiChannelLightDriver, resendDroppedOffs } from '../lights/drivers';
 import { MidiManager } from '../midi/midiIO';
 import type { Screen, Services } from './services';
 
@@ -137,6 +137,9 @@ export function AppProvider({ services, children }: { services: Services; childr
       lightsRef.current?.resync();
     });
     const off = midi.onDevicesChanged(connected => {
+      // Lit keys turned off while the keyboard was unplugged (a lit-key check left mid-way): send
+      // those turn-offs now it is back — before anything (resync, a check) lights it again.
+      resendDroppedOffs(midi);
       refresh();
       // A piano switched on / re-plugged forgets its light-channel mute and lit keys.
       if (connected.length) lightsRef.current?.resync();

@@ -15,6 +15,7 @@ export function OnboardingScreen(): JSX.Element {
   const headingId = useId();
   const [step, setStep] = useState(0);
   const [lit, setLit] = useState<LitAnswer>(() => (profile.settings.lights.enabled || profile.settings.lights.outputId ? 'yes' : ''));
+  const [litLater, setLitLater] = useState(false);
   const firstRender = useRef(true);
 
   // Move focus to the new step's heading so screen-reader and keyboard users land in the right place.
@@ -23,7 +24,8 @@ export function OnboardingScreen(): JSX.Element {
     document.getElementById(headingId)?.focus();
   }, [step, headingId]);
 
-  // Nothing lights up here, but leave the keys dark whatever happened before.
+  // Only the Keyboard step's lit-keys check lights anything (and cleans up after itself); leave the
+  // keys dark whatever happened before.
   useEffect(() => {
     services.lights?.clear();
     return () => { services.lights?.clear(); };
@@ -62,7 +64,7 @@ export function OnboardingScreen(): JSX.Element {
 
       <div className="card ob-card">
         {step === 0 && <ConnectStep headingId={headingId} onNext={next} />}
-        {step === 1 && <KeyboardStep headingId={headingId} onNext={next} onBack={prev} lit={lit} onLitChange={setLit} />}
+        {step === 1 && <KeyboardStep headingId={headingId} onNext={next} onBack={prev} lit={lit} onLitChange={setLit} litLater={litLater} onLitLaterChange={setLitLater} />}
         {step === 2 && <PlayStep headingId={headingId} onBack={prev} />}
       </div>
     </section>

@@ -96,7 +96,8 @@ Core/practice/profile modules are pure TypeScript with unit tests (Vitest). Only
 Single-page app, no router library: `Screen` union in `ui/services.ts`, state in `AppContext`.
 
 - **Profiles** — pick/create (name + emoji avatar + colour), delete (confirm), export/import JSON.
-- **Onboarding** (new profile) — connect piano (or use computer keyboard), keyboard size, lit keys yes/no,
+- **Onboarding** (new profile) — connect piano (or use computer keyboard), keyboard size, lit keys yes/no (yes →
+  set up and checked on the spot: known model preset or channel search, so lit keys are on before the first loop),
   then straight into the first path step: "Play your first chord loop" within ~1 minute.
 - **Home** — big "Continue" button; active songs (max 3, with stage + role); warm-up memory game; learning
   path progress ("you can now play N progressions"); days played this week; repertoire.

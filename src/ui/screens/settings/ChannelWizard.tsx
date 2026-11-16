@@ -1,14 +1,12 @@
 /**
- * "Find my channel" wizard: lights middle C on channel 1, 2, … 16 and asks whether it lit up.
- * Yes → onFound(channel). No → next channel. "Flash again" repeats the current channel.
- * Each new flash first ends the previous one (so its pending note-off can't cut the new one short);
- * closing ends it too. While the output is unplugged nothing is sent and the answers wait.
+ * "Find my channel" wizard: lights middle C on channel 1, 2, … 16 and asks whether it is lit.
+ * Yes → onFound(channel). No → next channel. The note stays lit (steady) until the learner answers;
+ * the probing and its clean-up live in useChannelProbe (shared with onboarding).
+ * While the output is unplugged nothing is sent and the answers wait.
  */
-import { useEffect, useRef, useState } from 'react';
-import { PROBE_NOTE, probeChannel, type LightMidiOut, type StopProbe } from '../../../lights/drivers';
+import type { LightMidiOut } from '../../../lights/drivers';
 import { Modal } from '../../components/common';
-
-type Phase = 'asking' | 'exhausted';
+import { PROBE_CHANNELS, useChannelProbe } from './lightChecks';
 
 export function ChannelWizard({ midi, outputId, outputName, connected = true, onFound, onClose }: {
   midi: LightMidiOut;
@@ -19,66 +17,21 @@ export function ChannelWizard({ midi, outputId, outputName, connected = true, on
   onFound: (channel: number) => void;
   onClose: () => void;
 }): JSX.Element {
-  const [channel, setChannel] = useState(1);
-  const [phase, setPhase] = useState<Phase>('asking');
-  const [flashes, setFlashes] = useState(0);
-  const probed = useRef(false);
-  const stopRef = useRef<StopProbe | null>(null);
-  const channelRef = useRef(channel);
-  channelRef.current = channel;
+  const probe = useChannelProbe({ midi, outputId, connected });
+  const { channel, phase } = probe;
 
-  const stopFlash = () => {
-    stopRef.current?.();
-    stopRef.current = null;
-  };
-
-  const probe = (ch: number) => {
-    stopFlash();
-    stopRef.current = probeChannel(midi, outputId, ch, PROBE_NOTE);
-    setFlashes(n => n + 1);
-  };
-
-  // First flash as soon as the wizard opens (guarded so StrictMode's double effect sends it once).
-  // When opened (or left open) while the output is unplugged, the first flash waits for it.
-  useEffect(() => {
-    if (probed.current || !connected || phase !== 'asking') return;
-    probed.current = true;
-    probe(channelRef.current);
-  }, [connected]); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Closing mid-flash turns middle C off straight away.
-  useEffect(() => () => stopFlash(), []); // eslint-disable-line react-hooks/exhaustive-deps
-
-  // Unplugged mid-way: the next flash should happen once it is back.
-  useEffect(() => {
-    if (!connected) probed.current = false;
-  }, [connected]);
-
-  const no = () => {
-    if (channel >= 16) { setPhase('exhausted'); return; }
-    const next = channel + 1;
-    setChannel(next);
-    probe(next);
-  };
-
-  const restart = () => {
-    setPhase('asking');
-    setChannel(1);
-    probe(1);
-  };
-
-  const footer = phase === 'asking'
+  const footer = phase !== 'exhausted'
     ? (
       <>
-        <button type="button" className="btn btn-ghost" onClick={() => probe(channel)} disabled={!connected}>Flash again</button>
-        <button type="button" className="btn" onClick={no} disabled={!connected}>No</button>
-        <button type="button" className="btn btn-primary" onClick={() => onFound(channel)}>Yes, it lit up</button>
+        <button type="button" className="btn btn-ghost" onClick={probe.again} disabled={!connected}>Light it again</button>
+        <button type="button" className="btn" onClick={probe.next} disabled={!connected}>No</button>
+        <button type="button" className="btn btn-primary" onClick={() => onFound(probe.found())}>Yes, it's lit</button>
       </>
     )
     : (
       <>
         <button type="button" className="btn btn-ghost" onClick={onClose}>Close</button>
-        <button type="button" className="btn btn-primary" onClick={restart} disabled={!connected}>Try again from channel 1</button>
+        <button type="button" className="btn btn-primary" onClick={probe.restart} disabled={!connected}>Try again from channel 1</button>
       </>
     );
 
@@ -90,23 +43,27 @@ export function ChannelWizard({ midi, outputId, outputName, connected = true, on
           switch it on — we'll pick up from channel {channel} as soon as it's back.
         </p>
       )}
-      {phase === 'asking' ? (
+      {phase !== 'exhausted' ? (
         <div className="stack st-wiz">
           <p className="muted small">
             Sending to <strong>{outputName}</strong>. Watch the key just left of the middle of your keyboard —
             you might hear it too, that's fine.
           </p>
           <div className="st-wiz-step" aria-live="polite" aria-atomic="true">
-            <span className="chip chip-accent mono">Channel {channel} of 16</span>
-            <p className="st-wiz-q">Did middle C light up?</p>
-            <span className="cm-sr-only">Flash {flashes} sent.</span>
+            <span className="chip chip-accent mono">Channel {channel} of {PROBE_CHANNELS}</span>
+            <p className="st-wiz-q">Is middle C lit?</p>
+            <span className="cm-sr-only">Middle C sent {probe.sent} {probe.sent === 1 ? 'time' : 'times'}.</span>
           </div>
           <div className="st-wiz-dots" aria-hidden="true">
-            {Array.from({ length: 16 }, (_, i) => (
+            {Array.from({ length: PROBE_CHANNELS }, (_, i) => (
               <i key={i} className={i + 1 < channel ? 'done' : i + 1 === channel ? 'on' : undefined} />
             ))}
           </div>
-          <p className="muted small">It blinks for about half a second. Missed it? Press "Flash again".</p>
+          <p className="muted small">
+            {probe.lit || !connected || probe.sent === 0
+              ? 'It stays lit until you answer.'
+              : 'It went dark to be safe — press "Light it again" to see it once more.'}
+          </p>
         </div>
       ) : (
         <div className="stack st-wiz" aria-live="polite">

@@ -412,32 +412,38 @@ export class MidiChannelLightDriver implements LightDriver {
   }
 }
 
-/** Default probe note (middle C) and duration. */
+/** Default probe note (middle C). */
 export const PROBE_NOTE = 60;
-export const PROBE_MS = 600;
+/**
+ * Probes stay lit (steady, no blinking) until the learner answers — this is only the safety net
+ * that turns a forgotten probe off by itself.
+ */
+export const PROBE_HOLD_MS = 10_000;
 
 /** Ends a probe early: cancels its scheduled note-off and sends the note-off now (once). */
 export type StopProbe = () => void;
 
 /**
- * Probe helper for the settings wizard: light `note` on `channel` (1–16) for `ms`, then turn it off.
+ * Probe helper for the channel finder: light `note` on `channel` (1–16), steadily, until the
+ * returned stop is called — or, as a safety net, until `ms` have passed (then `onExpire` runs).
  * Used to find which channel lights the keys on the user's model.
  * Invalid channels/notes are ignored (the returned stop is then a no-op). `timers` is injectable.
- * Call the returned stop before probing again ("Flash again"), so the earlier probe's pending
- * note-off can't cut the new flash short, and when the wizard closes.
+ * Call the returned stop when the learner answers, before probing again (so the earlier probe's
+ * pending note-off can't cut the new one short), and when the finder goes away.
  */
 export function probeChannel(
   midi: LightMidiOut,
   outputId: string,
   channel: number,
   note: Midi = PROBE_NOTE,
-  ms: number = PROBE_MS,
+  ms: number = PROBE_HOLD_MS,
   timers?: LightTimers,
+  onExpire?: () => void,
 ): StopProbe {
   if (!Number.isInteger(channel) || channel < 1 || channel > 16) return () => undefined;
   if (!Number.isInteger(note) || note < 0 || note > 127) return () => undefined;
   const ch = channel - 1;
-  const duration = Number.isFinite(ms) && ms > 0 ? ms : PROBE_MS;
+  const duration = Number.isFinite(ms) && ms > 0 ? ms : PROBE_HOLD_MS;
   midi.send([0x90 | ch, note, 127], outputId);
   let done = false;
   const off = (): void => {
@@ -447,10 +453,106 @@ export function probeChannel(
   };
   const st = timers?.setTimeout ?? globalThis.setTimeout;
   const ct = timers?.clearTimeout ?? globalThis.clearTimeout;
-  const handle = st(off, duration);
+  const handle = st(() => {
+    off();
+    onExpire?.();
+  }, duration);
   return () => {
     if (done) return;
     ct(handle);
     off();
   };
+}
+
+/**
+ * Light `notes` steadily through a temporary MidiChannelLightDriver with `config` (lit keys need not
+ * be switched on), for `ms` — then, or when the returned stop is called, turn them off, send all
+ * notes off and give the channel its volume back (when the config mutes it). `onEnd` runs only when
+ * the time runs out. Used for "Test lights" and the onboarding check.
+ * Pass `muteChannel: false` when the app's own driver already mutes this channel, so the channel
+ * isn't un-muted under it afterwards.
+ */
+export function holdChord(
+  midi: LightMidiOut,
+  config: LightConfig,
+  notes: Midi[],
+  ms: number,
+  onEnd?: () => void,
+  timers?: LightTimers,
+): StopProbe {
+  const driver = new MidiChannelLightDriver(midi, { ...config, enabled: true }, timers);
+  driver.render({ now: notes, next: [], colour: [], safe: [], flash: [] });
+  let done = false;
+  const end = (): void => {
+    if (done) return;
+    done = true;
+    driver.dispose(); // clears (note-offs + all notes off), then restores the volume if it muted
+  };
+  const st = timers?.setTimeout ?? globalThis.setTimeout;
+  const ct = timers?.clearTimeout ?? globalThis.clearTimeout;
+  const handle = st(() => {
+    end();
+    onEnd?.();
+  }, Number.isFinite(ms) && ms > 0 ? ms : PROBE_HOLD_MS);
+  return () => {
+    if (done) return;
+    ct(handle);
+    end();
+  };
+}
+
+/**
+ * Light-off messages (note-off, all notes off, channel volume back) that could not be delivered
+ * because the output was unplugged — kept per MIDI out and output, so they can be sent once the
+ * keyboard is back (a USB keyboard on its own power keeps its keys lit while unplugged).
+ */
+const droppedOffs = new WeakMap<LightMidiOut, Map<string, number[][]>>();
+/** At most this many dropped messages are kept per output (oldest go first). */
+export const MAX_DROPPED_OFFS = 64;
+
+function isLightOff(bytes: number[]): boolean {
+  const status = bytes[0] & 0xf0;
+  if (status === 0x80) return true;
+  if (status === 0x90) return bytes[2] === 0;
+  // CC123 all notes off, or CC7 giving a muted channel its volume back.
+  return status === 0xb0 && (bytes[1] === 123 || (bytes[1] === 7 && bytes[2] > 0));
+}
+
+/**
+ * Wrap `midi` so light-off messages it drops (send returned false) are remembered for
+ * resendDroppedOffs. Everything else passes straight through.
+ */
+export function rememberDroppedOffs(midi: LightMidiOut): LightMidiOut {
+  return {
+    send(bytes, outputId) {
+      const delivered = midi.send(bytes, outputId);
+      if (delivered === false && outputId && isLightOff(bytes)) {
+        let byOutput = droppedOffs.get(midi);
+        if (!byOutput) {
+          byOutput = new Map();
+          droppedOffs.set(midi, byOutput);
+        }
+        const list = byOutput.get(outputId) ?? [];
+        list.push([...bytes]);
+        if (list.length > MAX_DROPPED_OFFS) list.splice(0, list.length - MAX_DROPPED_OFFS);
+        byOutput.set(outputId, list);
+      }
+      return delivered;
+    },
+  };
+}
+
+/**
+ * Send the remembered light-offs (in order) to the outputs that are back. Call when the device
+ * list changes, before anything lights the keyboard again. Messages to outputs still missing stay.
+ */
+export function resendDroppedOffs(midi: LightMidiOut): void {
+  const byOutput = droppedOffs.get(midi);
+  if (!byOutput) return;
+  for (const [outputId, list] of [...byOutput]) {
+    let i = 0;
+    while (i < list.length && midi.send(list[i], outputId) !== false) i++;
+    if (i === list.length) byOutput.delete(outputId);
+    else byOutput.set(outputId, list.slice(i));
+  }
 }
