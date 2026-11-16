@@ -88,6 +88,13 @@ export interface BackingOptions {
    * setBpm. `gain` 0–1 is the learner's mix level (0 = off). See backingTimeline.ts.
    */
   tracks?: BackingTrackPart[];
+  /**
+   * Level multipliers on top of the normal balance (default 1): `piano` = the app's piano part
+   * (accompaniment, guide, rest), `singer` = the singer / a carol's hummed tune. The Library's Listen
+   * uses them to bring the tune forward: in practice the learner's own piano leads, in a preview nobody
+   * plays, so the tune would otherwise sit under the chords.
+   */
+  levels?: { piano?: number; singer?: number };
   /** Called (on the main thread, approximately on time) at each beat with the current beat number. */
   onBeat?: (beat: number) => void;
   onEnd?: () => void;

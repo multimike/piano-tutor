@@ -14,7 +14,7 @@ import type { Services } from '../../services';
 import { LibraryScreen } from '../LibraryScreen';
 import { LISTEN_NOTE, LISTEN_TUNE_NOTE } from './SongCard';
 import { PREVIEW_MIN_VOLUME } from './useSongPreview';
-import { PREVIEW_BARS, arrangementWindow, previewPlan, previewStart } from './songPreview';
+import { PREVIEW_BARS, PREVIEW_PIANO_LEVEL, PREVIEW_SINGER_LEVEL, arrangementWindow, previewPlan, previewStart } from './songPreview';
 import { bandFile } from './testBandFile';
 
 const SONG_ID = 'someone-you-loved-chords';
@@ -108,14 +108,15 @@ describe('songPreview (what Listen plays)', () => {
     expect(o.arrangement.totalBeats).toBe(beats);
   });
 
-  it('the backing sounds every note of the part at full level, with drums and bass (and no guide)', () => {
+  it('the backing sounds every note of the part at full level (stepped back when a singer leads), with drums and bass (and no guide)', () => {
     for (const song of [builtin(SONG_ID), bandSong()]) {
       const plan = previewPlan(song);
       if (plan?.kind !== 'backing') throw new Error('expected a backing plan');
       const tl = buildBackingTimeline(plan.options);
       const part = tl.events.filter(e => e.type === 'note' && e.part === 'accompaniment');
       expect(part).toHaveLength(plan.options.arrangement.notes.length);
-      expect(part.every(e => e.type === 'note' && e.gain === 1)).toBe(true);
+      const level = plan.options.levels?.piano ?? 1;
+      expect(part.every(e => e.type === 'note' && e.gain === level)).toBe(true);
       expect(tl.events.some(e => e.type === 'drum' && e.part === 'drums')).toBe(true);
       expect(tl.events.some(e => e.type === 'note' && e.part === 'guide')).toBe(false);
       expect(tl.countIn).toEqual([]);
@@ -157,6 +158,27 @@ describe('songPreview (what Listen plays)', () => {
     const tl = buildBackingTimeline(plan.options);
     const last = tl.events.filter(e => e.type === 'note' && e.part === 'singer').at(-1);
     expect(last).toMatchObject({ beat: 21, midi: 72 });
+  });
+
+  it('Listen brings a tune forward: the hummed tune leads, the piano steps back (songs without one unchanged)', () => {
+    const bells = CHRISTMAS_SONGS.find(s => s.id === 'carol-jingle-bells')!;
+    const plan = previewPlan(bells);
+    if (plan?.kind !== 'backing') throw new Error('expected a backing plan');
+    expect(plan.options.levels).toEqual({ piano: PREVIEW_PIANO_LEVEL, singer: PREVIEW_SINGER_LEVEL });
+    const loud = buildBackingTimeline(plan.options);
+    const plain = buildBackingTimeline({ ...plan.options, levels: undefined });
+    const sum = (tl: typeof loud, part: string) =>
+      tl.events.reduce((a, e) => a + (e.type === 'note' && e.part === part ? e.gain : 0), 0);
+    expect(sum(loud, 'singer')).toBeCloseTo(sum(plain, 'singer') * PREVIEW_SINGER_LEVEL, 6);
+    expect(sum(loud, 'accompaniment')).toBeCloseTo(sum(plain, 'accompaniment') * PREVIEW_PIANO_LEVEL, 6);
+    // At the first downbeat the tune note is now louder than any one piano note under it.
+    const at0 = loud.events.filter(e => e.type === 'note' && e.beat === 0);
+    const tune = Math.max(...at0.filter(e => e.type === 'note' && e.part === 'singer').map(e => (e.type === 'note' ? e.gain : 0)));
+    const piano = Math.max(...at0.filter(e => e.type === 'note' && e.part === 'accompaniment').map(e => (e.type === 'note' ? e.gain : 0)));
+    expect(tune).toBeGreaterThan(piano * 0.25);
+    // A built-in song without a tune keeps the normal balance.
+    const plainSong = previewPlan(BUILTIN_SONGS[0]);
+    if (plainSong?.kind === 'backing') expect(plainSong.options.levels).toBeUndefined();
   });
 
   it('a carol\'s pickup is heard: the preview leads in a beat early, with no count-in clicks', () => {

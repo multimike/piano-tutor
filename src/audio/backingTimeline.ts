@@ -190,7 +190,12 @@ function lowest(notes: NoteEvent[]): NoteEvent | undefined {
   return best;
 }
 
-type TimelineOptions = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn' | 'tracks' | 'leadIn'>;
+type TimelineOptions = Pick<BackingOptions, 'arrangement' | 'hands' | 'parts' | 'styleId' | 'countIn' | 'tracks' | 'leadIn' | 'levels'>;
+
+/** A BackingOptions.levels multiplier: absent or invalid = 1, clamped to 0–4. */
+function levelOf(x: number | undefined): number {
+  return x !== undefined && Number.isFinite(x) ? Math.min(4, Math.max(0, x)) : 1;
+}
 
 /** A track's effective mix level: clamped to 0–1, non-finite = 0 (off). */
 function trackLevel(t: BackingTrackPart): number {
@@ -453,6 +458,17 @@ export function buildBackingTimeline(opts: TimelineOptions): BackingTimeline {
           t = pieceEnd;
         }
       }
+    }
+  }
+
+  // Level multipliers (BackingOptions.levels): the app's piano part and the singer.
+  const pianoLevel = levelOf(opts.levels?.piano);
+  const singerLevel = levelOf(opts.levels?.singer);
+  if (pianoLevel !== 1 || singerLevel !== 1) {
+    for (const e of [...events, ...pickup]) {
+      if (e.type !== 'note') continue;
+      if (e.part === 'accompaniment' || e.part === 'guide' || e.part === 'rest') e.gain *= pianoLevel;
+      else if (e.part === 'singer') e.gain *= singerLevel;
     }
   }
 

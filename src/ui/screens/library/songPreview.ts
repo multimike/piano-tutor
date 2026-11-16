@@ -26,6 +26,13 @@ import { DEFAULT_BAND_MIX, DEFAULT_SINGER_MIX, backingTracksFor } from '../pract
 
 /** Bars a "Listen" preview plays. */
 export const PREVIEW_BARS = 8;
+/**
+ * Listen's balance when a song has a singer (a carol's hummed tune, an import's vocal line): the tune
+ * leads and the piano steps back (−6 dB piano, about +7 dB tune). In practice the learner's own piano
+ * leads, so the singer is kept under it; in a preview nobody plays and the tune is what you recognise.
+ */
+export const PREVIEW_PIANO_LEVEL = 0.5;
+export const PREVIEW_SINGER_LEVEL = 2.2;
 
 const EPS = 1e-6;
 
@@ -178,6 +185,7 @@ export function previewPlan(song: Song): PreviewPlan | null {
       countIn: false,
       // A pickup (notes before beat 0) is heard as a short lead-in into bar 1.
       leadIn: true,
+      ...(tracks.some(t => t.part === 'singer') ? { levels: { piano: PREVIEW_PIANO_LEVEL, singer: PREVIEW_SINGER_LEVEL } } : {}),
     },
   };
 }
