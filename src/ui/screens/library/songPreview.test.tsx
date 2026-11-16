@@ -15,7 +15,7 @@ import { useApp } from '../../AppContext';
 import { renderWithApp, settle } from '../../testUtils';
 import type { Services } from '../../services';
 import { LibraryScreen } from '../LibraryScreen';
-import { LISTEN_NOTE, LISTEN_TUNE_NOTE } from './SongCard';
+import { LISTEN_NOTE, LISTEN_TUNE_NOTE, LISTEN_WORDS_NOTE } from './SongCard';
 import { PREVIEW_MIN_VOLUME } from './useSongPreview';
 import { PREVIEW_BARS, PREVIEW_PIANO_LEVEL, PREVIEW_SINGER_LEVEL, arrangementWindow, previewPlan, previewStart } from './songPreview';
 import { bandFile } from './testBandFile';
@@ -380,14 +380,15 @@ describe('LibraryScreen: Listen', () => {
     expect(o.arrangement.notes.every(n => arranged.has(`${n.midi}@${n.startBeat}`))).toBe(true);
   });
 
-  it('a carol says Listen includes the hummed tune, and plays it', async () => {
+  it('a carol says Listen includes the hummed tune (its words are in Practice), and plays it', async () => {
     const { services } = renderWithApp(<LibraryScreen />);
     await settle();
     const { runs } = spyBacking(services);
     const c = card(OTHER_ID);
-    expect(within(c).getByText(LISTEN_TUNE_NOTE)).toBeTruthy();
+    expect(within(c).getByText(LISTEN_WORDS_NOTE)).toBeTruthy();
     expect(within(c).queryByText(LISTEN_NOTE)).toBeNull();
-    expect(listenIn(OTHER_ID).getAttribute('title')).toBe(LISTEN_TUNE_NOTE);
+    expect(within(c).queryByText(LISTEN_TUNE_NOTE)).toBeNull();
+    expect(listenIn(OTHER_ID).getAttribute('title')).toBe(LISTEN_WORDS_NOTE);
     fireEvent.click(listenIn(OTHER_ID));
     await unlocked();
     expect((runs[0].opts.tracks ?? []).map(t => t.part)).toEqual(['singer']);
@@ -447,6 +448,7 @@ describe('LibraryScreen: Listen', () => {
     const { runs } = spyBacking(services);
     expect(within(card(song.id)).queryByText(LISTEN_NOTE)).toBeNull();
     expect(within(card(song.id)).queryByText(LISTEN_TUNE_NOTE)).toBeNull();
+    expect(within(card(song.id)).queryByText(LISTEN_WORDS_NOTE)).toBeNull();
     fireEvent.click(listenIn(song.id));
     await unlocked();
     expect(runs).toHaveLength(1);

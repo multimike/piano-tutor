@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestServices, pressKey, readFixture, renderWithApp, settle } from '../testUtils';
 import { LibraryScreen } from './LibraryScreen';
 import { chordPreview, titleFromFileName } from './library/libraryUtils';
-import { LISTEN_TUNE_NOTE } from './library/SongCard';
+import { LISTEN_WORDS_NOTE } from './library/SongCard';
 import { BUILTIN_SONGS } from '../../core/curriculum';
 import { CHRISTMAS_SONGS } from '../../core/carols';
 import { SWEDISH_CHRISTMAS_SONGS } from '../../core/julsanger';
@@ -220,7 +220,7 @@ describe('LibraryScreen Christmas carols', () => {
     expect(within(julGroup).getByRole('heading', { level: 3, name: 'Räven raskar över isen' })).toBeTruthy();
   });
 
-  it('a Swedish song card: its Swedish title, the tune\'s author, Christmas and 3/4 chips, a Listen with the tune', async () => {
+  it('a Swedish song card: its Swedish title, the tune\'s author, Christmas and 3/4 chips, a Listen with the tune (the words in Practice)', async () => {
     atDate('2026-07-01');
     renderWithApp(<LibraryScreen />);
     await settle();
@@ -231,7 +231,8 @@ describe('LibraryScreen Christmas carols', () => {
     expect(within(tomte).getByText('Traditionell')).toBeTruthy();
     expect(within(tomte).getByText('Christmas')).toBeTruthy();
     expect(within(tomte).getByText('3/4')).toBeTruthy();
-    expect(within(tomte).getByText(LISTEN_TUNE_NOTE)).toBeTruthy();
+    expect(within(tomte).getByText(LISTEN_WORDS_NOTE)).toBeTruthy();
+    expect(within(tomte).getByText('Words: traditional')).toBeTruthy();
     const staffan = card('jul-staffan');
     expect(within(staffan).getByText('A minor')).toBeTruthy();
     expect(within(card('jul-glans-over-sjo')).getByText('Alice Tegnér')).toBeTruthy();

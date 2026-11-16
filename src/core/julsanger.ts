@@ -1,8 +1,9 @@
 /**
  * Built-in Swedish Christmas songs (svenska julsånger): ten public-domain songs, built like the English
- * carols (core/carols.ts) — chord charts WITH their tune (core/julsangerTunes.ts), hummed as a wordless
- * singer part on the app's 'voice' sound (never lit, never scored), and never any lyrics: the only words
- * are the Swedish titles.
+ * carols (core/carols.ts) — chord charts WITH their tune (core/julsangerTunes.ts), hummed as a singer
+ * part on the app's 'voice' sound (never lit, never scored), and, where the text is public domain too,
+ * their words (core/lyrics/julsangerLyrics.ts: traditional, or every author died in 1955 or earlier),
+ * shown as Practice's karaoke line — never sung by the app.
  *
  * Every tune is public domain: traditional (Hej tomtegubbar, Nu är det jul igen, Räven raskar över isen,
  * Staffan var en stalledräng), or by a composer who died in 1955 or earlier (Emmy Köhler d. 1925, Teodoro
@@ -27,10 +28,13 @@ import { CAROL_PICKUP_NOTE } from './carols';
 import { tuneNotes } from './carolTunes';
 import { chartFromBars } from './chartText';
 import { JULSANG_TUNES } from './julsangerTunes';
+import { JULSANG_LYRICS } from './lyrics/julsangerLyrics';
 import type { KeyName, Mode, Song } from './types';
 
 /** The start of every Swedish song's notes; a sentence on who wrote the tune follows. */
 export const JUL_NOTES = 'Swedish Christmas song — you play the chords, and the app can hum the tune with you (no words): switch on Singer and play along.';
+/** The same for a song that has its words: the app still hums, and the words run along on screen. */
+export const JUL_WORDS_NOTES = 'Swedish Christmas song — you play the chords, and the app can hum the tune with you (switch on Singer and play along), with the words on screen to sing.';
 
 interface JulDef {
   id: string;
@@ -56,37 +60,37 @@ const DEFS: JulDef[] = [
   {
     // Two 4-bar phrases, the second with its own pickup inside bar 4.
     id: 'jul-nu-tandas', title: 'Nu tändas tusen juleljus', artist: 'Emmy Köhler', credit: 'Emmy Köhler (1898)',
-    key: 'C', beatsPerBar: 4, bpm: 96, styleId: 'arpeggio', repeats: 2, pickup: true,
+    key: 'C', beatsPerBar: 4, bpm: 96, styleId: 'arpeggio', repeats: 4, pickup: true,
     bars: 'C G|F C|F G7|C|C G7|C F|G7|C',
   },
   {
     // A polska, AABA (16 bars).
     id: 'jul-hej-tomtegubbar', title: 'Hej tomtegubbar', artist: TRAD, credit: '',
-    key: 'C', beatsPerBar: 3, bpm: 116, styleId: 'waltz', repeats: 2, pickup: false,
+    key: 'C', beatsPerBar: 3, bpm: 116, styleId: 'waltz', repeats: 1, pickup: false,
     bars: 'C|C|G7|C|C|C|G7|C|C:1 G:2|C:1 G:2|C:1 G:2|D7:1 G:2|C|C|G7|C',
   },
   {
     // Two 4-bar strains, each repeat written out (16 bars).
     id: 'jul-nu-ar-det-jul-igen', title: 'Nu är det jul igen', artist: TRAD, credit: '',
-    key: 'C', beatsPerBar: 3, bpm: 120, styleId: 'waltz', repeats: 2, pickup: false,
+    key: 'C', beatsPerBar: 3, bpm: 120, styleId: 'waltz', repeats: 1, pickup: false,
     bars: 'C|C|C|C|C|C|C|C|F|C|G7|G7:1 C:2|F|C|G7|G7:1 C:2',
   },
   {
     // A polska and singing game: A A B C B' (16 bars).
     id: 'jul-raven-raskar', title: 'Räven raskar över isen', artist: TRAD, credit: '',
-    key: 'C', beatsPerBar: 3, bpm: 116, styleId: 'waltz', repeats: 2, pickup: false,
+    key: 'C', beatsPerBar: 3, bpm: 116, styleId: 'waltz', repeats: 4, pickup: false,
     bars: 'C|F:1 C:2|C|F:1 C:2|C|C|C:2 G7:1|G7:1 C:2|C|G7|G7|C|C|C|C:2 G7:1|G7:1 C:2',
   },
   {
     // The familiar minor tune: 14 bars of 2/4 as 7 bars of 4/4.
     id: 'jul-staffan', title: 'Staffan var en stalledräng', artist: TRAD, credit: '',
-    key: 'A', mode: 'minor', beatsPerBar: 4, bpm: 76, styleId: 'half', repeats: 3, pickup: false,
+    key: 'A', mode: 'minor', beatsPerBar: 4, bpm: 76, styleId: 'half', repeats: 4, pickup: false,
     bars: 'Am|Am E7|Dm:1 Am:1 E7:2|E7:1 Am:1 E7:2|Am:2 E7:1 Am:1|Am Dm|E7:1 Am:3',
   },
   {
     // Neapolitan (Cottrau, c. 1849), the Swedish Lucia form: the first half once, the second twice (24 bars).
     id: 'jul-sankta-lucia', title: 'Sankta Lucia', artist: 'Teodoro Cottrau', credit: 'Teodoro Cottrau (Naples, c. 1849)',
-    key: 'C', beatsPerBar: 3, bpm: 92, styleId: 'arpeggio', repeats: 3, pickup: false,
+    key: 'C', beatsPerBar: 3, bpm: 92, styleId: 'arpeggio', repeats: 4, pickup: false,
     bars: 'C|G7|G7|C|Am|Dm|G7|C|C|Dm|G7|C|C|Dm|G7|G7:1 C:2|C|Dm|G7|C|C|Dm|G7|G7:1 C:2',
   },
   {
@@ -98,7 +102,7 @@ const DEFS: JulDef[] = [
   {
     // 12 bars of 2/4 (the 4-bar closing tag included) as 6 bars of 4/4.
     id: 'jul-tomtarnas-julnatt', title: 'Tomtarnas julnatt', artist: 'Vilhelm Sefve', credit: 'Vilhelm Sefve (1898)',
-    key: 'C', beatsPerBar: 4, bpm: 100, styleId: 'pulse', repeats: 4, pickup: false,
+    key: 'C', beatsPerBar: 4, bpm: 100, styleId: 'pulse', repeats: 8, pickup: false,
     bars: 'C|C:1 G7:1 C:1 G7:1|Dm|Dm:1 C:1 G7:1 C:1|C|C:1 G7:1 C:2',
   },
   {
@@ -119,15 +123,20 @@ const DEFS: JulDef[] = [
   },
 ];
 
-/** A song's notes: what it is, who wrote the tune, and (for a pickup song) where the tune starts. */
-export function julNotes(def: Pick<JulDef, 'credit' | 'pickup'>): string {
+/**
+ * A song's notes: what it is (with or without its words), who wrote the tune, and (for a pickup song)
+ * where the tune starts. Who wrote the words is the lyrics' own credit line.
+ */
+export function julNotes(def: Pick<JulDef, 'credit' | 'pickup'>, withWords = false): string {
   const credit = def.credit ? ` Tune by ${def.credit}, public domain.` : ' Traditional, public domain.';
-  return JUL_NOTES + credit + (def.pickup ? CAROL_PICKUP_NOTE : '');
+  return (withWords ? JUL_WORDS_NOTES : JUL_NOTES) + credit + (def.pickup ? CAROL_PICKUP_NOTE : '');
 }
 
 function julSong(def: JulDef): Song {
   const tune = JULSANG_TUNES[def.id];
   if (!tune) throw new Error(`${def.id} has no tune`);
+  // The words (public domain only), one verse per pass: Practice's karaoke line (core/lyrics).
+  const lyrics = JULSANG_LYRICS[def.id];
   return {
     id: def.id,
     title: def.title,
@@ -136,9 +145,10 @@ function julSong(def: JulDef): Song {
     chart: chartFromBars(def.bars, { key: def.key, mode: def.mode, beatsPerBar: def.beatsPerBar, bpm: def.bpm, repeats: def.repeats }),
     defaultStyleId: def.styleId,
     tags: ['christmas', 'swedish', def.beatsPerBar === 3 ? 'three-four' : 'four-four'],
-    notes: julNotes(def),
+    notes: julNotes(def, !!lyrics),
     // The tune, hummed: the whole chart (every verse), pickups included (see tuneNotes).
     backingTracks: [{ name: 'Tune', role: 'singer', sound: 'voice', notes: tuneNotes(tune, def.beatsPerBar, def.repeats) }],
+    ...(lyrics ? { lyrics } : {}),
   };
 }
 

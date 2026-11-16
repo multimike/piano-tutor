@@ -14,6 +14,11 @@
  * takes it at Start (SessionConfig.transpose) and the monitored piano follows AudioEngine.setLiveTranspose
  * while this screen is open. With a MIDI piano not heard through the app it is off (its own speaker
  * would clash with the band).
+ *
+ * Words: a carol or Swedish song with public-domain words (Song.lyrics) shows them as a karaoke line
+ * above the chord strip (practice/KaraokeLine), timed by the session (PracticeSession.lyricBeat), the
+ * verses carrying on through the loops. The Words switch (Controls) is remembered per profile
+ * (settings.showWords); Key and Transpose don't touch the words, and the lit keys never change for them.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { safeBpm } from '../../audio/tempoMap';
@@ -37,8 +42,9 @@ import { BandMix, type MixRole } from './practice/BandMix';
 import { Controls } from './practice/Controls';
 import {
   asRefLevel, backingTracksFor, refLevelLabel, chordLoop, defaultMode, defaultRefLevel, EMPTY, handsLabel, hasTrackRole, isImported, keyboardRange,
-  hummedTune, stageGoal, trackMix, tuneFits, type RefLevel,
+  hummedTune, songLyricLayout, stageGoal, trackMix, tuneFits, type RefLevel,
 } from './practice/helpers';
+import { KaraokeLine } from './practice/KaraokeLine';
 import { LiveFeedback } from './practice/LiveFeedback';
 import { PracticeSummary } from './practice/SessionSummary';
 import { usePracticeSession, type SessionConfig } from './practice/usePracticeSession';
@@ -204,6 +210,13 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
     const pending = mixSave.current;
     if (pending) { clearTimeout(pending.timer); pending.flush(); }
   }, [song.id]);
+
+  // ── Words (the karaoke line) ────────────────────────────────────────────
+  // A carol's or Swedish song's public-domain words, on the tune as the singer sings it here: none when
+  // a remix re-times the tune (it rests, and the words with it). Key and Transpose don't touch them.
+  const words = useMemo(() => songLyricLayout(song, arrangement, imported ? 'reference' : styleId), [song, arrangement, imported, styleId]);
+  const wordsOn = profile.settings.showWords !== false;
+  const setWordsOn = (on: boolean) => updateProfile(p => ({ ...p, settings: { ...p.settings, showWords: on } }));
 
   const cfg = (tempoFactor = tempo): SessionConfig => ({
     arrangement, mode, hands, tempoFactor, guideLevel, styleId: imported ? 'reference' : styleId, loopBeats: loop.beats,
@@ -372,6 +385,14 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
       ) : (
         <>
           <section className="card pr-stage" aria-label="Your piano">
+            {words && wordsOn && (
+              <KaraokeLine
+                layout={words}
+                beat={session.lyricBeat}
+                active={playing || view.status === 'listening'}
+                lang={song.tags.includes('swedish') ? 'sv' : undefined}
+              />
+            )}
             <ChordStrip
               chart={loop.chart}
               currentIndex={stripIndex}
@@ -517,6 +538,11 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
                     onOpenSettings: () => navigate({ name: 'settings' }),
                     max: MAX_TRANSPOSE,
                   }}
+                  words={song.lyrics ? {
+                    on: wordsOn,
+                    onChange: setWordsOn,
+                    note: words ? undefined : 'The words follow the tune, which rests in this feel — go back to the original feel to see them.',
+                  } : undefined}
                 />
                 {(roles.backing || roles.singer || tuneRests) && (
                   <BandMix
@@ -547,6 +573,7 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
                   ))}
                 </ol>
                 {song.notes && <p className="small muted">{song.notes}</p>}
+                {song.lyrics && <p className="small muted pr-words-credit">{song.lyrics.credit}</p>}
                 <p className="small"><strong>Goal right now:</strong> {stageGoal(progress.stage, song)}.</p>
                 {progress.sessions > 0 && (
                   <p className="small muted">

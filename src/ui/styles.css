@@ -13,6 +13,7 @@
   --accent-strong: #b86d0e;
   --accent-soft: #f7dfb8;
   --accent-ink: #5a3504;
+  --lyric-sung: #9a5a0a;     /* karaoke words already sung: accent-strong darkened to read at body size (5.3:1 on surface) */
   --teal: #2c7c74;
   --teal-soft: #cfe8e3;
   --good: #3f8a4c;
@@ -53,6 +54,7 @@
     --accent-strong: #ffbb5c;
     --accent-soft: #4a3418;
     --accent-ink: #ffe2b8;
+    --lyric-sung: #ffbb5c;
     --teal: #5fb8ae;
     --teal-soft: #1e3a37;
     --good: #6cc07a;
@@ -70,7 +72,7 @@
 :root[data-theme='dark'] {
   --bg: #15120e; --surface: #1f1a15; --surface-2: #2a231c; --ink: #f3ebdf; --ink-2: #d6cbbd; --muted: #a3968a;
   --line: #3a3128; --accent: #f0a640; --accent-strong: #ffbb5c; --accent-soft: #4a3418; --accent-ink: #ffe2b8;
-  --teal: #5fb8ae; --teal-soft: #1e3a37; --good: #6cc07a; --good-soft: #1f3a24; --warn: #f09a5c; --warn-soft: #43281a;
+  --lyric-sung: #ffbb5c; --teal: #5fb8ae; --teal-soft: #1e3a37; --good: #6cc07a; --good-soft: #1f3a24; --warn: #f09a5c; --warn-soft: #43281a;
   --danger: #f07a66; --key-white: #efe7db; --key-white-edge: #a99c8c; --key-black: #0d0b09;
   --shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 8px 24px rgb(0 0 0 / 35%);
   color-scheme: dark;

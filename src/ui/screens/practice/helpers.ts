@@ -1,6 +1,7 @@
 /** Pure helpers for the practice screen (no React, no browser APIs). */
 import type { BackingTrackPart } from '../../../audio/audioEngine';
 import { swingPosition } from '../../../audio/backingTimeline';
+import { safeLyricLayout, type LyricLayout } from '../../../core/lyrics';
 import { getStyle, hasStyle, playerNotes } from '../../../core/patterns';
 import { chordAtBeat } from '../../../core/theory';
 import type {
@@ -404,4 +405,15 @@ export function stageGoal(stage: SongStage, song: Song): string {
   const goal = STAGE_INFO[stage].goal;
   if (stage !== 'singer' || !hasTrackRole(song, 'singer')) return goal;
   return hummedTune(song) ? `${goal}, or play along with the tune` : `${goal}, or play along with the recorded singer`;
+}
+
+/**
+ * The words of a song for Practice's karaoke line, laid out on its tune as the singer sings it in this
+ * arrangement (swung with a swung style, like swungTune), or null: no words, words that don't fit the
+ * tune, or a style that re-times the song so the tune (and so the words) rests (see tuneFits).
+ */
+export function songLyricLayout(song: Song, arrangement: Arrangement, styleId: string): LyricLayout | null {
+  if (!song.lyrics || !tuneFits(song, arrangement)) return null;
+  const swing = hasStyle(styleId) ? getStyle(styleId).swing : 0.5;
+  return safeLyricLayout(song, Math.abs(swing - 0.5) < 1e-9 ? {} : { beatMap: (b) => swingPosition(b, swing) });
 }

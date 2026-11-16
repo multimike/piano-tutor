@@ -1,7 +1,8 @@
 /**
- * The tunes of the built-in Christmas carols (core/carols.ts): public-domain melodies, NEVER lyrics.
- * Each is heard in practice and in the Library's Listen as a wordless singer part (the 'voice' sound),
- * like an imported song's singer track: never lit, never scored. The encoding, parseTune and tuneNotes
+ * The tunes of the built-in Christmas carols (core/carols.ts): public-domain melodies, notes only (the
+ * words, where public domain, are in core/lyrics/carolLyrics.ts, aligned one syllable per note of these
+ * tunes; see core/lyrics). Each is heard in practice and in the Library's Listen as a hummed singer part
+ * (the 'voice' sound, no words sung), like an imported song's singer track: never lit, never scored. The encoding, parseTune and tuneNotes
  * below are shared with the Swedish Christmas songs' tunes (core/julsangerTunes.ts).
  *
  * Encoding: one pass of the carol's chart, in C, on the chart's own grid (one chart beat = one beat

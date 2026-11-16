@@ -312,6 +312,25 @@ describe('persistence', () => {
     expect(new ProfileStore(storage).get(p.id)!.settings.pianoSound).toBe('synth');
   });
 
+  it('keeps the Words choice (absent = on), dropping anything that is not true / false', () => {
+    const base = { id: 'x', name: 'X' };
+    expect(normalizeProfile(base)!.settings.showWords).toBeUndefined();
+    expect(normalizeProfile({ ...base, settings: { showWords: false } })!.settings.showWords).toBe(false);
+    expect(normalizeProfile({ ...base, settings: { showWords: true } })!.settings.showWords).toBe(true);
+    expect(normalizeProfile({ ...base, settings: { showWords: 'no' } })!.settings.showWords).toBeUndefined();
+    expect(normalizeProfile({ ...base, settings: { showWords: 0 } })!.settings.showWords).toBeUndefined();
+    // Round-trips through storage (and an export / import) per profile.
+    const storage = new MemoryStorage();
+    const store = new ProfileStore(storage);
+    const p = store.create('Sam');
+    const q = store.create('Kim');
+    store.update(p.id, (x) => ({ ...x, settings: { ...x.settings, showWords: false } }));
+    const reloaded = new ProfileStore(storage);
+    expect(reloaded.get(p.id)!.settings.showWords).toBe(false);
+    expect(reloaded.get(q.id)!.settings.showWords).toBeUndefined();
+    expect(normalizeProfile(JSON.parse(JSON.stringify(reloaded.get(p.id))))!.settings.showWords).toBe(false);
+  });
+
   it('tolerates corrupt storage: starts empty and keeps a backup', () => {
     const storage = new MemoryStorage();
     storage.setItem(STORAGE_KEY, '{not json');

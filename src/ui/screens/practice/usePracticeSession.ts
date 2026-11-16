@@ -187,6 +187,14 @@ export interface PracticeSession {
   listen(cfg: SessionConfig): void;
   stopListening(): void;
   clearResult(): void;
+  /**
+   * The song beat the words follow (Practice's karaoke line), read on demand (e.g. each animation
+   * frame): play-along — the backing's beat (negative in the count-in), counted on through loops (pass L
+   * of the chart is at L × the loop length), the same clock as the chord strip and the singer; wait mode
+   * — the current step's beat, counted on through loops (the line moves as the learner plays); Listen
+   * first — the listen playback's beat. null when nothing is playing (or the backing hasn't started).
+   */
+  lyricBeat(): number | null;
 }
 
 export function usePracticeSession(songId: string): PracticeSession {
@@ -622,6 +630,27 @@ export function usePracticeSession(songId: string): PracticeSession {
 
   const clearResult = useCallback(() => setResult(null), []);
 
+  const lyricBeat = useCallback((): number | null => {
+    const l = listenRef.current;
+    if (l) return l.startBeat + (perf() - l.t0) / l.msPerBeat;
+    const rt = rtRef.current;
+    if (!rt || rt.stopping) return null;
+    const engine = rt.engine;
+    const len = engine.loopLengthBeats();
+    if (rt.cfg.mode === 'wait') {
+      const st = engine.getState();
+      const step = rt.cfg.arrangement.steps[st.stepIndex];
+      return step ? st.loops * len + step.startBeat : null;
+    }
+    const backing = rt.backing;
+    if (!backing) return null;
+    const songBeat = backing.currentBeat();
+    if (songBeat < 0 || !(len > 0)) return songBeat; // the count-in
+    // Which time round the loop: the engine's session beat, as syncToBacking finds it.
+    const k = Math.max(0, Math.round((engine.msToBeat(perf()) - songBeat) / len));
+    return songBeat + k * len;
+  }, []);
+
   // ── Unmount: stop everything, keep what was played ──────────────────────
 
   useEffect(() => {
@@ -637,7 +666,7 @@ export function usePracticeSession(songId: string): PracticeSession {
     };
   }, [services]);
 
-  return { view, result, start, stop, listen, stopListening, clearResult };
+  return { view, result, start, stop, listen, stopListening, clearResult, lyricBeat };
 }
 
 /** True when the played notes are exactly the asked notes (order-insensitive, duplicates ignored). */

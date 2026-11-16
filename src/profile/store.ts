@@ -295,6 +295,8 @@ function normalizeSettings(x: unknown): ProfileSettings {
   if (typeof r.midiInputId === 'string') out.midiInputId = r.midiInputId;
   if (typeof r.midiOutputId === 'string') out.midiOutputId = r.midiOutputId;
   if (r.pianoSound === 'recorded' || r.pianoSound === 'synth') out.pianoSound = r.pianoSound;
+  // Words (Practice's karaoke line): absent = on; only a real true / false is kept.
+  if (typeof r.showWords === 'boolean') out.showWords = r.showWords;
   return out;
 }
 

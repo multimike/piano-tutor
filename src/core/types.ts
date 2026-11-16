@@ -170,6 +170,27 @@ export interface Song {
   backingTracks?: BackingTrack[];
   /** Recorded snippets: when it was played in and what kind of playing it was. */
   snippet?: SnippetInfo;
+  /**
+   * Built-in carols and Swedish songs only: the public-domain words, one verse per pass of the tune,
+   * shown as Practice's karaoke line (see core/lyrics). Absent = no words (the tune is still hummed).
+   */
+  lyrics?: SongLyrics;
+}
+
+/**
+ * The words of a built-in song, aligned to its hummed tune (core/lyrics: one syllable per tune note).
+ * Public domain only: traditional, or every author / translator died in 1955 or earlier.
+ */
+export interface SongLyrics {
+  /** Who wrote the words (and translator), with years, e.g. 'Words: Emmy Köhler (1898)'. Shown small. */
+  credit: string;
+  /**
+   * One entry per verse; each verse is sung over one pass of the tune (pickup + bars). Tokens are
+   * separated by whitespace: syllables of a word joined by '-' ("tom-te-gub-bar"), each taking ONE tune
+   * note; '_' = the syllable before is held over the next note too (also inside a word: "Glo-_-ri-a");
+   * '/' on its own = a line break; punctuation stays on its syllable ("glas-en,").
+   */
+  verses: string[];
 }
 
 export interface SnippetInfo {
@@ -416,6 +437,8 @@ export interface ProfileSettings {
   pianoSound?: PianoSound;
   defaultGuideLevel: GuideLevel;
   sessionMinutes: number;
+  /** Practice's karaoke line (the words of a song that has them). Absent = on. */
+  showWords?: boolean;
 }
 
 export interface PracticeDay {

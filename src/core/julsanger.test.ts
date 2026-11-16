@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { CAROL_PICKUP_NOTE, CHRISTMAS_SONGS } from './carols';
 import { BUILTIN_SONGS, findSong } from './curriculum';
-import { JUL_NOTES, JUL_PICKUP, SWEDISH_CHRISTMAS_SONGS } from './julsanger';
+import { JUL_NOTES, JUL_PICKUP, JUL_WORDS_NOTES, SWEDISH_CHRISTMAS_SONGS } from './julsanger';
 import { JULSANG_TUNES } from './julsangerTunes';
 import { arrange, getStyle, hasStyle } from './patterns';
 import { songInKey } from './songKey';
@@ -12,14 +12,14 @@ import { hasPlayerNotes } from '../practice/engine';
 
 /** Title, tune's author, meter, bars per pass, verses, pickup and key of each song, as checked against the scores. */
 const EXPECTED: Record<string, { title: string; artist: string; meter: 3 | 4; bars: number; repeats: number; pickup: boolean; key: string }> = {
-  'jul-nu-tandas': { title: 'Nu tändas tusen juleljus', artist: 'Emmy Köhler', meter: 4, bars: 8, repeats: 2, pickup: true, key: 'C' },
-  'jul-hej-tomtegubbar': { title: 'Hej tomtegubbar', artist: 'Traditionell', meter: 3, bars: 16, repeats: 2, pickup: false, key: 'C' },
-  'jul-nu-ar-det-jul-igen': { title: 'Nu är det jul igen', artist: 'Traditionell', meter: 3, bars: 16, repeats: 2, pickup: false, key: 'C' },
-  'jul-raven-raskar': { title: 'Räven raskar över isen', artist: 'Traditionell', meter: 3, bars: 16, repeats: 2, pickup: false, key: 'C' },
-  'jul-staffan': { title: 'Staffan var en stalledräng', artist: 'Traditionell', meter: 4, bars: 7, repeats: 3, pickup: false, key: 'Am' },
-  'jul-sankta-lucia': { title: 'Sankta Lucia', artist: 'Teodoro Cottrau', meter: 3, bars: 24, repeats: 3, pickup: false, key: 'C' },
+  'jul-nu-tandas': { title: 'Nu tändas tusen juleljus', artist: 'Emmy Köhler', meter: 4, bars: 8, repeats: 4, pickup: true, key: 'C' },
+  'jul-hej-tomtegubbar': { title: 'Hej tomtegubbar', artist: 'Traditionell', meter: 3, bars: 16, repeats: 1, pickup: false, key: 'C' },
+  'jul-nu-ar-det-jul-igen': { title: 'Nu är det jul igen', artist: 'Traditionell', meter: 3, bars: 16, repeats: 1, pickup: false, key: 'C' },
+  'jul-raven-raskar': { title: 'Räven raskar över isen', artist: 'Traditionell', meter: 3, bars: 16, repeats: 4, pickup: false, key: 'C' },
+  'jul-staffan': { title: 'Staffan var en stalledräng', artist: 'Traditionell', meter: 4, bars: 7, repeats: 4, pickup: false, key: 'Am' },
+  'jul-sankta-lucia': { title: 'Sankta Lucia', artist: 'Teodoro Cottrau', meter: 3, bars: 24, repeats: 4, pickup: false, key: 'C' },
   'jul-glans-over-sjo': { title: 'Gläns över sjö och strand', artist: 'Alice Tegnér', meter: 4, bars: 26, repeats: 2, pickup: false, key: 'C' },
-  'jul-tomtarnas-julnatt': { title: 'Tomtarnas julnatt', artist: 'Vilhelm Sefve', meter: 4, bars: 6, repeats: 4, pickup: false, key: 'C' },
+  'jul-tomtarnas-julnatt': { title: 'Tomtarnas julnatt', artist: 'Vilhelm Sefve', meter: 4, bars: 6, repeats: 8, pickup: false, key: 'C' },
   'jul-jul-stralande-jul': { title: 'Jul, jul, strålande jul', artist: 'Gustaf Nordqvist', meter: 3, bars: 32, repeats: 2, pickup: false, key: 'C' },
   'jul-hosianna': { title: 'Hosianna, Davids son', artist: 'Abbé Vogler', meter: 4, bars: 32, repeats: 1, pickup: true, key: 'C' },
 };
@@ -121,12 +121,15 @@ describe('SWEDISH_CHRISTMAS_SONGS', () => {
     }
   });
 
-  it('says the tune is hummed with no words, who wrote it, and the pickup sentence only for pickup songs', () => {
+  it('says the tune is hummed (with no words, or with the words on screen), who wrote it, and the pickup sentence only for pickup songs', () => {
     expect(JUL_NOTES).toMatch(/hum the tune/);
     expect(JUL_NOTES).toMatch(/no words/);
+    expect(JUL_WORDS_NOTES).toMatch(/hum the tune/);
+    expect(JUL_WORDS_NOTES).toMatch(/words on screen/);
+    expect(JUL_WORDS_NOTES).not.toMatch(/no words/);
     for (const s of SWEDISH_CHRISTMAS_SONGS) {
       const e = EXPECTED[s.id];
-      expect(s.notes!.startsWith(JUL_NOTES), s.id).toBe(true);
+      expect(s.notes!.startsWith(s.lyrics ? JUL_WORDS_NOTES : JUL_NOTES), s.id).toBe(true);
       expect(s.notes!.endsWith(CAROL_PICKUP_NOTE), s.id).toBe(e.pickup);
       expect(s.notes!.includes(e.artist === 'Traditionell' ? 'Traditional, public domain.' : `Tune by ${e.artist}`), s.id).toBe(true);
       expect(JUL_PICKUP.has(s.id), s.id).toBe(e.pickup);

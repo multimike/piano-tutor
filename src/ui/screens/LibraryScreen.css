@@ -51,6 +51,8 @@
   margin: 0; color: var(--ink-2); font-size: 0.9rem;
 }
 .lib-dot { color: var(--muted); }
+/* Who wrote a song's words (songs with a karaoke line). */
+.lib-words-credit { margin: 0; color: var(--muted); font-size: 0.85rem; overflow-wrap: anywhere; }
 
 .lib-numerals { margin: 0; font-weight: 650; color: var(--ink); letter-spacing: 0.02em; }
 .lib-feel { margin: 0; color: var(--teal); font-style: italic; font-size: 0.92rem; }

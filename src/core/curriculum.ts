@@ -264,7 +264,8 @@ export function notesInKey(song: Song, chart: ChordChart): string | undefined {
  *    key Db major, 4/4, 110 bpm, chords Db Gb Ab Bbm one per bar, repeated 4 times,
  *    defaultStyleId 'pulse', notes: explain it's the chord loop only; import the real part as MIDI.
  *  - the Christmas carols (core/carols: public-domain carols, chord charts with their tune hummed as a
- *    wordless singer track — never lyrics; ids `carol-*`, tag 'christmas');
+ *    singer track and, where public domain, their words for Practice's karaoke line; ids `carol-*`,
+ *    tag 'christmas');
  *  - the Swedish Christmas songs (core/julsanger: public-domain svenska julsånger, built like the carols;
  *    ids `jul-*`, tags 'christmas' and 'swedish').
  */

@@ -405,9 +405,11 @@ describe('buildBackingTimeline: a pickup before beat 0 (a carol tune)', () => {
   it('the pickup back into bar 1 is in the pass itself, so every loop has it', () => {
     const t = carolTl(tree);
     const singer = notesOf(t.events, 'singer');
-    expect(singer.slice(-2).map((n) => [n.midi, n.beat, n.beats])).toEqual([[60, 46, 1.5], [55, 47.5, 0.5]]);
+    const end = tree.chart.totalBeats; // whole 48-beat passes (one per verse)
+    expect(singer.slice(-2).map((n) => [n.midi, n.beat, n.beats])).toEqual([[60, end - 2, 1.5], [55, end - 0.5, 0.5]]);
     const w = notesOf(carolTl(we).events, 'singer');
-    expect(w.filter((n) => n.midi === 67 && n.beat % 24 === 23).map((n) => n.beat)).toEqual([23, 47, 71]);
+    const passes = we.chart.totalBeats / 24;
+    expect(w.filter((n) => n.midi === 67 && n.beat % 24 === 23).map((n) => n.beat)).toEqual(Array.from({ length: passes }, (_, k) => 24 * k + 23));
   });
 
   it('a pickup more than a bar early is left out', () => {

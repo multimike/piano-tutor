@@ -88,7 +88,9 @@ Core/practice/profile modules are pure TypeScript with unit tests (Vitest). Only
 - No `any`. No new runtime dependencies beyond React.
 - No copyrighted melodies, lyrics or signature parts are shipped. Built-in songs are chord charts,
   apart from the public-domain Christmas carols and Swedish Christmas songs, which also carry their tune
-  (`core/carolTunes`, `core/julsangerTunes`) as a wordless singer track (never lyrics); real parts come from the user's own MIDI imports and recorded
+  (`core/carolTunes`, `core/julsangerTunes`) as a hummed singer track, and their public-domain words
+  (`core/lyrics/*`: traditional, or every author / translator died in 1955 or earlier) as Practice's karaoke
+  line, never sung by the app; real parts come from the user's own MIDI imports and recorded
   snippets.
 
 ## UI

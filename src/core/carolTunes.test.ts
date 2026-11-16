@@ -95,29 +95,32 @@ describe('tuneNotes (the singer track)', () => {
     for (const s of CHRISTMAS_SONGS) expect(trackOverlaps(track(s.id)), s.id).toEqual([]);
   });
 
-  it('We Wish: pickup in the count-in, then three identical passes, each ending C5 (2 beats) + the G4 pickup', () => {
+  it('We Wish: pickup in the count-in, then identical passes (one per verse), each ending C5 (2 beats) + the G4 pickup', () => {
     const notes = track('carol-we-wish');
+    const passes = CHRISTMAS_SONGS.find((s) => s.id === 'carol-we-wish')!.chart.totalBeats / 24;
+    expect(passes).toBeGreaterThanOrEqual(3);
     expect(notes[0]).toMatchObject({ midi: g4, startBeat: -1, beats: 1 });
     const pass = (k: number) => notes.filter((n) => n.startBeat >= 24 * k - 1 && n.startBeat < 24 * k + 23).map((n) => [n.midi, n.startBeat - 24 * k, n.beats]);
-    expect(pass(1)).toEqual(pass(0));
-    expect(pass(2)).toEqual(pass(0));
-    for (const k of [0, 1, 2]) {
+    for (let k = 1; k < passes; k++) expect(pass(k)).toEqual(pass(0));
+    for (let k = 0; k < passes; k++) {
       const end = 24 * (k + 1);
       expect(notes.filter((n) => n.startBeat >= end - 3 && n.startBeat < end).map((n) => [n.midi, n.startBeat, n.beats])).toEqual([
         [c5, end - 3, 2],
         [g4, end - 1, 1],
       ]);
     }
-    expect(notes.at(-1)!.startBeat + notes.at(-1)!.beats).toBe(72);
+    expect(notes.at(-1)!.startBeat + notes.at(-1)!.beats).toBe(24 * passes);
   });
 
   it('O Christmas Tree: G3 eighth in the count-in, and at the end the last C4 is shortened for the G3 back into bar 1', () => {
     const notes = track('carol-christmas-tree');
     const g3 = parseNoteName('G3');
     expect(notes[0]).toMatchObject({ midi: g3, startBeat: -0.5, beats: 0.5 });
+    const end = CHRISTMAS_SONGS.find((s) => s.id === 'carol-christmas-tree')!.chart.totalBeats; // whole 48-beat passes
+    expect(end % 48).toBe(0);
     expect(notes.slice(-2).map((n) => [n.midi, n.startBeat, n.beats])).toEqual([
-      [parseNoteName('C4'), 46, 1.5],
-      [g3, 47.5, 0.5],
+      [parseNoteName('C4'), end - 2, 1.5],
+      [g3, end - 0.5, 0.5],
     ]);
   });
 

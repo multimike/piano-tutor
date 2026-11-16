@@ -1,6 +1,6 @@
 /**
- * Practice set-up: mode, hands, tempo, guide level, feel (style / remix) or reference level, then Key
- * and Transpose side by side.
+ * Practice set-up: mode, hands, tempo, guide level, feel (style / remix) or reference level, Words (a
+ * song with words: its karaoke line on or off), then Key and Transpose side by side.
  * Jam songs show "Pattern" (swap to a sibling jam) instead of the remix feel, and their Key navigates to
  * the sibling jam: the song id fixes both, so choosing either is a navigation, never a profile write.
  * Every other song's Key moves the song itself (saved per song; the screen re-arranges in place), and
@@ -43,6 +43,15 @@ export interface ControlsProps {
   songKey?: KeyChoice & { detected: boolean };
   /** Practice's Transpose (the app's sound only). */
   transpose?: TransposeControl;
+  /** Songs with words: the karaoke line on or off (remembered per profile). */
+  words?: WordsControl;
+}
+
+export interface WordsControl {
+  on: boolean;
+  onChange(on: boolean): void;
+  /** Why the words can't follow just now (e.g. a remix re-times the tune), shown as the hint. */
+  note?: string;
 }
 
 export interface KeyChoice {
@@ -290,6 +299,8 @@ export function Controls(p: ControlsProps): JSX.Element {
         </div>
       )}
 
+      {p.words && <WordsSwitch w={p.words} />}
+
       {(keyChoice || p.transpose) && (
         <div className="pr-pitch">
           {keyChoice && (
@@ -309,6 +320,38 @@ export function Controls(p: ControlsProps): JSX.Element {
         </div>
       )}
     </section>
+  );
+}
+
+/**
+ * Words: the karaoke line above the chords, on or off. Only what is shown changes (the singer, if on,
+ * keeps humming), so it is never disabled.
+ */
+function WordsSwitch({ w }: { w: WordsControl }): JSX.Element {
+  const id = useId();
+  return (
+    <div className="pr-control pr-words-control">
+      <div className="row-between">
+        <span className="pr-label" id={`${id}-l`}>Words</span>
+        <button
+          type="button"
+          role="switch"
+          className="pr-switch"
+          aria-checked={w.on}
+          aria-labelledby={`${id}-l`}
+          aria-describedby={`${id}-hint`}
+          onClick={() => w.onChange(!w.on)}
+        >
+          <span className="pr-switch-thumb" aria-hidden="true" />
+          <span className="pr-switch-text" aria-hidden="true">{w.on ? 'On' : 'Off'}</span>
+        </button>
+      </div>
+      <p id={`${id}-hint`} className="pr-hint small muted">
+        {w.note ?? (w.on
+          ? 'The words run along above the chords, a line at a time — sing along if you like.'
+          : 'Switch on to see the words above the chords.')}
+      </p>
+    </div>
   );
 }
 

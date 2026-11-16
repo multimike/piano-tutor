@@ -37,6 +37,9 @@ const SONGS = BUILTIN.filter(s => !isChristmas(s));
 const CAROLS = BUILTIN.filter(s => isChristmas(s) && !isSwedish(s));
 const JULSANGER = BUILTIN.filter(s => isChristmas(s) && isSwedish(s));
 const CHRISTMAS_COUNT = CAROLS.length + JULSANGER.length;
+/** Whether some of the songs have their words (Practice's karaoke line), for the groups' intros. */
+const CAROLS_WORDS = CAROLS.some(s => s.lyrics);
+const JUL_WORDS = JULSANGER.some(s => s.lyrics);
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 /** The season banner's count: "7 carols and 10 Swedish Christmas songs". */
 const SEASON_COUNT = [
@@ -210,7 +213,9 @@ function Library({ preview }: { preview: SongPreview }): JSX.Element {
             <section className="lib-group" aria-labelledby="lib-carols-h">
               <h2 id="lib-carols-h" className="lib-group-title">Christmas carols</h2>
               <p className="muted lib-panel-intro">
-                Traditional carols: you play the chords, and the app can hum the tune along with you — no words.
+                {CAROLS_WORDS
+                  ? 'Traditional carols: you play the chords, the app can hum the tune along with you, and the words run along on screen in Practice.'
+                  : 'Traditional carols: you play the chords, and the app can hum the tune along with you — no words.'}
               </p>
               <div className="lib-grid">
                 {CAROLS.map(song => <SongCard key={song.id} song={song} />)}
@@ -221,7 +226,8 @@ function Library({ preview }: { preview: SongPreview }): JSX.Element {
             <section className="lib-group" aria-labelledby="lib-jul-h">
               <h2 id="lib-jul-h" className="lib-group-title" lang="sv">Svenska julsånger</h2>
               <p className="muted lib-panel-intro">
-                Swedish Christmas songs — dance round the tree, Lucia and the classics. Chords to play, the tune hummed along.
+                Swedish Christmas songs — dance round the tree, Lucia and the classics. Chords to play, the tune hummed along
+                {JUL_WORDS ? ', and the words on screen in Practice.' : '.'}
               </p>
               <div className="lib-grid">
                 {JULSANGER.map(song => <SongCard key={song.id} song={song} />)}

@@ -1,8 +1,9 @@
 /**
  * Course: Christmas Carols (`christmas-carols`, prefix `xm-`), in season 15 Nov – 6 Jan.
  * Public-domain traditional carols. The lessons teach the chords; the course text never quotes a
- * melody or lyrics. (The carols' tunes, never their lyrics, live in core/carolTunes and are hummed,
- * wordless, when the carol is practised from the Library.) The only words used are a carol's title.
+ * melody or lyrics. (The carols' tunes live in core/carolTunes and are hummed when the carol is
+ * practised from the Library, with their public-domain words on screen as Practice's karaoke line, from
+ * core/lyrics/carolLyrics; course text never quotes them.) The only words used here are a carol's title.
  *
  * Each carol lesson teaches the built-in song `carol-<slug>` (core/carols.ts, package F), so the
  * completion panel can offer "Add to my songs". Only carols that ship in CHRISTMAS_SONGS may have a
@@ -21,7 +22,7 @@
 import type { ChartSpec, Course, Lesson, PracticeGoal, PracticeStep, QuizSpec } from '../types';
 
 const HELPFUL = ['fs-first-play-along'];
-/** The carols' tune: you play the chords; the Library's carol can hum it with you (never any words). */
+/** The carols' tune: you play the chords; the Library's carol can hum it with you, with its words as Practice's karaoke line. */
 const CHART_ONLY = 'You play the chords — sing or hum the tune along. Practise the carol from the Library and the app can hum it with you.';
 const PICKUP = 'Singers start with a short pickup note — play your first chord as they land on the next strong beat.';
 
@@ -538,7 +539,7 @@ export const CHRISTMAS_CAROLS: Course = {
   tagline: 'Accompany the carols everyone knows.',
   description:
     'Public-domain Christmas carols: you play the chords to accompany singers or hum along yourself, and in ' +
-    'the Library the app can hum the tune with you (no words). Start with easy three-chord versions, then play the full charts.',
+    'the Library the app can hum the tune with you, with the words on screen to sing. Start with easy three-chord versions, then play the full charts.',
   icon: 'carol',
   season: { from: '11-15', to: '01-06' },
   units: [

@@ -21,6 +21,35 @@
 .pr-keyboard { border-radius: var(--radius-sm); }
 .pr-stage-celebrate { padding: 12px; }
 
+/*
+ * The karaoke line (songs with words), above the chord strip: the line being sung, the syllable now
+ * underlined on a soft amber, the ones already sung in the accent ink, the next line small below.
+ * Only the highlight moves (no transitions). Words wrap between words (a word's syllables are
+ * adjacent spans with no space, so they never part); a very long word still wraps rather than
+ * scrolling the page sideways at 375px.
+ */
+.pr-words {
+  display: flex; flex-direction: column; gap: 2px; min-width: 0;
+  padding: 8px 12px; border-radius: var(--radius-sm);
+  background: var(--surface); border: 1px solid var(--line); border-left: 3px solid var(--accent);
+}
+.pr-words-verse { margin: 0; font-size: 0.74rem; color: var(--muted); letter-spacing: 0.02em; }
+.pr-words-line {
+  margin: 0; min-height: 1.4em; max-width: 100%;
+  font-family: var(--font-display); font-size: 1.3rem; font-weight: 600; line-height: 1.4; color: var(--ink);
+  overflow-wrap: anywhere;
+}
+.pr-syl { border-radius: 4px; }
+.pr-syl-sung { color: var(--lyric-sung); }
+.pr-syl-now {
+  color: var(--accent-ink); background: var(--accent-soft);
+  text-decoration: underline; text-decoration-thickness: 2px; text-underline-offset: 0.18em; text-decoration-color: var(--accent);
+}
+.pr-words-next { margin: 0; font-size: 0.86rem; line-height: 1.35; color: var(--muted); overflow-wrap: anywhere; }
+@media (forced-colors: active) {
+  .pr-syl-now { background: Highlight; color: HighlightText; }
+}
+
 .pr-status { min-height: 64px; display: flex; align-items: center; }
 .pr-status > * { width: 100%; margin: 0; }
 
@@ -231,8 +260,12 @@
   .pr-now-chord strong { font-size: 1.8rem; }
   .pr-live-stats .stat-value { font-size: 1.3rem; }
   .pr-sum-actions .btn { flex: 1 1 auto; }
+  .pr-words { padding: 6px 10px; }
+  .pr-words-line { font-size: 1.12rem; }
+  .pr-words-next { font-size: 0.8rem; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pr-countin-n, .pr-change { animation: none; }
   .pr-switch, .pr-switch-thumb { transition: none; }
+  .pr-words, .pr-words * { transition: none; animation: none; }
 }

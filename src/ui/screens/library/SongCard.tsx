@@ -11,6 +11,8 @@ import { useSongPreview } from './useSongPreview';
 export const LISTEN_NOTE = "Chords and band only — the tune isn't included.";
 /** The same for a built-in song that brings its tune (the Christmas carols and Swedish Christmas songs). */
 export const LISTEN_TUNE_NOTE = 'Chords, band and the tune, hummed — no words.';
+/** The same for one that has its words too: Listen hums, and the words are Practice's karaoke line. */
+export const LISTEN_WORDS_NOTE = 'Chords, band and the tune, hummed — the words show in Practice.';
 
 export interface SongCardProps {
   song: Song;
@@ -57,8 +59,11 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
     }
   };
 
-  // Built-in songs say what Listen plays: chords and band only, or (carols) with the hummed tune.
-  const builtinNote = song.source === 'builtin' ? (hasTrackRole(song, 'singer') ? LISTEN_TUNE_NOTE : LISTEN_NOTE) : null;
+  // Built-in songs say what Listen plays: chords and band only, or (carols) with the hummed tune (and
+  // where its words are, for a song that has them).
+  const builtinNote = song.source === 'builtin'
+    ? (hasTrackRole(song, 'singer') ? (song.lyrics ? LISTEN_WORDS_NOTE : LISTEN_TUNE_NOTE) : LISTEN_NOTE)
+    : null;
   const metaParts = [song.artist, keyLabel(song), bpmLabel(song.chart.bpm), song.chart.beatsPerBar === 3 ? '3/4' : undefined, feelLabel(song)]
     .filter((x): x is string => !!x);
 
@@ -83,6 +88,8 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
           </Fragment>
         ))}
       </p>
+
+      {song.lyrics && <p className="lib-words-credit">{song.lyrics.credit}</p>}
 
       {children}
 

@@ -1,8 +1,10 @@
 /**
- * Built-in Christmas carols: public-domain traditional carols, as chord charts WITH their tune but
- * never their lyrics — the only words here are the titles. Policy: a public-domain carol may carry its
- * tune (core/carolTunes.ts), heard as a wordless singer part on the app's 'voice' sound (never lit,
- * never scored). Every other built-in song stays a chord chart only: no melody, no lyrics.
+ * Built-in Christmas carols: public-domain traditional carols, as chord charts WITH their tune and,
+ * where the text is public domain too, their words. Policy: a public-domain carol may carry its tune
+ * (core/carolTunes.ts), hummed as a singer part on the app's 'voice' sound (never lit, never scored),
+ * and its public-domain words (core/lyrics/carolLyrics.ts: traditional, or every author / translator
+ * died in 1955 or earlier), shown as Practice's karaoke line — never sung by the app. Every other
+ * built-in song stays a chord chart only: no melody, no lyrics.
  *
  * Charts start at the first full bar (a pickup note is the singer's, not a chord: the tune sings it
  * during practice's count-in). Uneven chord lengths use `:beats` (see core/chartText). Silent Night is
@@ -33,6 +35,7 @@
  */
 import { tuneNotes, CAROL_TUNES } from './carolTunes';
 import { chartFromBars } from './chartText';
+import { CAROL_LYRICS } from './lyrics/carolLyrics';
 import type { KeyName, Mode, Song } from './types';
 
 export interface CarolInfo {
@@ -46,6 +49,8 @@ export interface CarolInfo {
 export const CAROL_SEASON: { readonly from: string; readonly to: string } = { from: '11-15', to: '01-06' };
 
 export const CAROL_NOTES = 'Traditional, public domain. You play the chords and the app can hum the tune with you (no words): switch on Singer and play along.';
+/** The same for a carol that has its words: the app still hums, and the words run along on screen. */
+export const CAROL_WORDS_NOTES = 'Traditional, public domain. You play the chords and the app can hum the tune with you (switch on Singer and play along), with the words on screen to sing.';
 export const CAROL_PICKUP_NOTE = ' The tune starts with a short pickup note in the count-in, just before your first chord.';
 
 interface CarolDef {
@@ -89,39 +94,40 @@ export const CAROL_INFO: CarolInfo[] = [
 
 const DEFS: CarolDef[] = [
   {
-    // Pierpont, 1857. Verse (16) + chorus (16).
+    // Pierpont, 1857. Verse (16) + chorus (16), once: all 4 verses would be about 4.6 minutes, so verses 2–4
+    // come on the practice loop (see core/lyrics/carolLyrics).
     id: 'carol-jingle-bells', title: 'Jingle Bells', key: 'C', beatsPerBar: 4, bpm: 112, styleId: 'pulse',
     bars: 'C|C|C|F|F|G|G7|C|C|C|C|F|F|G7|F G7|C|' + 'C|C|C|C|F|C|D7|G7|C|C|C|C|F|C|G7|C',
   },
   {
-    // Gruber, 1818. 12 bars of 6/8 written as 24 bars of 3/4.
+    // Gruber, 1818. 12 bars of 6/8 written as 24 bars of 3/4. Once per verse (3 verses).
     id: 'carol-silent-night', title: 'Silent Night', key: 'C', beatsPerBar: 3, bpm: 100, styleId: 'arpeggio',
-    bars: 'C|C|C|C|G7|G7|C|C|F|F|C|C|F|F|C|C|G7|G7|C|C|C|G7|C|C',
+    bars: 'C|C|C|C|G7|G7|C|C|F|F|C|C|F|F|C|C|G7|G7|C|C|C|G7|C|C', repeats: 3,
   },
   {
-    // English traditional. The opening 8-bar section, played three times.
+    // English traditional. The opening 8-bar section, once per verse (5 verses).
     id: 'carol-we-wish', title: 'We Wish You a Merry Christmas', key: 'C', beatsPerBar: 3, bpm: 112, styleId: 'waltz',
-    bars: 'C|F|D7|G7|E7|Am|F:1 G7:2|C', repeats: 3,
+    bars: 'C|F|D7|G7|E7|Am|F:1 G7:2|C', repeats: 5,
   },
   {
-    // Welsh traditional (Nos Galan). A A B A, 4 bars each.
+    // Welsh traditional (Nos Galan). A A B A, 4 bars each. Once per verse (3 verses).
     id: 'carol-deck-halls', title: 'Deck the Halls', key: 'C', beatsPerBar: 4, bpm: 108, styleId: 'pulse',
-    bars: 'C|C|G7 C|C:1 G7:1 C:2|C|C|G7 C|C:1 G7:1 C:2|G7|C|Am D7|G|C|C|F G7|C:1 G7:1 C:2',
+    bars: 'C|C|G7 C|C:1 G7:1 C:2|C|C|G7 C|C:1 G7:1 C:2|G7|C|Am D7|G|C|C|F G7|C:1 G7:1 C:2', repeats: 3,
   },
   {
-    // German traditional (O Tannenbaum). A A B A, 4 bars each.
+    // German traditional (O Tannenbaum). A A B A, 4 bars each. Once per verse (5 verses).
     id: 'carol-christmas-tree', title: 'O Christmas Tree', key: 'C', beatsPerBar: 3, bpm: 96, styleId: 'whole',
-    bars: 'C|C|G7|G7:1 C:2|C|C|G7|G7:1 C:2|C:1 F:2|G7|G7|C|C|C|G7|G7:1 C:2',
+    bars: 'C|C|G7|G7:1 C:2|C|C|G7|G7:1 C:2|C:1 F:2|G7|G7|C|C|C|G7|G7:1 C:2', repeats: 5,
   },
   {
-    // Hanby, 1864. Verse (8) + chorus (8).
+    // Hanby, 1864. Verse (8) + chorus (8), once per verse (6 verses).
     id: 'carol-housetop', title: 'Up on the Housetop', key: 'C', beatsPerBar: 4, bpm: 108, styleId: 'pulse',
-    bars: 'C|C|F C|G7|C|C|F C|G7 C|F|C|G7|C|C|F|C|G7 C',
+    bars: 'C|C|F C|G7|C|C|F C|G7 C|F|C|G7|C|C|F|C|G7 C', repeats: 6,
   },
   {
-    // 19th-century American. Four 4-bar phrases.
+    // 19th-century American. Four 4-bar phrases, once per verse (3 verses).
     id: 'carol-jolly-old', title: 'Jolly Old Saint Nicholas', key: 'C', beatsPerBar: 4, bpm: 96, styleId: 'pulse',
-    bars: 'C|G7|C|C|F|C|G7|G7|C|G7|C|C|F|C|Dm:2 G7:2|C',
+    bars: 'C|G7|C|C|F|C|G7|G7|C|G7|C|C|F|C|Dm:2 G7:2|C', repeats: 3,
   },
 ];
 
@@ -134,6 +140,7 @@ export function carolShips(info: CarolInfo): boolean {
 
 function carolSong(def: CarolDef, info: CarolInfo): Song {
   const tune = CAROL_TUNES[def.id];
+  const lyrics = tune ? CAROL_LYRICS[def.id] : undefined;
   const song: Song = {
     id: def.id,
     title: def.title,
@@ -142,8 +149,10 @@ function carolSong(def: CarolDef, info: CarolInfo): Song {
     chart: chartFromBars(def.bars, { key: def.key, mode: def.mode, beatsPerBar: def.beatsPerBar, bpm: def.bpm, repeats: def.repeats }),
     defaultStyleId: def.styleId,
     tags: ['christmas', 'carol', def.beatsPerBar === 3 ? 'three-four' : 'four-four'],
-    notes: CAROL_NOTES + (info.pickup ? CAROL_PICKUP_NOTE : ''),
+    notes: (lyrics ? CAROL_WORDS_NOTES : CAROL_NOTES) + (info.pickup ? CAROL_PICKUP_NOTE : ''),
   };
+  // The words (public domain only), one verse per pass: Practice's karaoke line (core/lyrics).
+  if (lyrics) song.lyrics = lyrics;
   // The tune, hummed: the whole chart (every repeat), pickups included (see tuneNotes).
   if (tune) {
     song.backingTracks = [{ name: 'Tune', role: 'singer', sound: 'voice', notes: tuneNotes(tune, def.beatsPerBar, def.repeats ?? 1) }];

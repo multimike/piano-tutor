@@ -1,9 +1,11 @@
 /**
- * The tunes of the built-in Swedish Christmas songs (core/julsanger.ts): public-domain melodies, NEVER
- * lyrics, hummed as a wordless singer part like the carols' tunes. Same encoding as core/carolTunes.ts
- * (parseTune / tuneNotes): one pass of the song's chart, on the chart's own grid, '|' between bars;
- * `PITCH[:beats][~]` a note ('~' ties it into the next bar), `r[:beats]` a rest; `pickup` = the notes
- * sung before bar 1 (sung again at the end of every pass, leading back into bar 1).
+ * The tunes of the built-in Swedish Christmas songs (core/julsanger.ts): public-domain melodies, notes
+ * only (the words, where public domain, are in core/lyrics/julsangerLyrics.ts, one syllable per note of
+ * these tunes; see core/lyrics), hummed as a singer part (no words sung) like the carols' tunes. Same
+ * encoding as core/carolTunes.ts (parseTune / tuneNotes): one pass of the song's chart, on the chart's
+ * own grid, '|' between bars; `PITCH[:beats][~]` a note ('~' ties it into the next bar), `r[:beats]` a
+ * rest; `pickup` = the notes sung before bar 1 (sung again at the end of every pass, leading back into
+ * bar 1).
  *
  * Transcription (Nov 2026): each tune was taken from a public-domain score, checked note by note against
  * a different one, and every disagreement settled with a third (Staffan: two independent readings of one

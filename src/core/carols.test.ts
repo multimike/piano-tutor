@@ -1,18 +1,18 @@
 import { describe, expect, it } from 'vitest';
-import { CAROL_INFO, CAROL_NOTES, CAROL_PICKUP_NOTE, CHRISTMAS_SONGS, carolShips } from './carols';
+import { CAROL_INFO, CAROL_NOTES, CAROL_PICKUP_NOTE, CAROL_WORDS_NOTES, CHRISTMAS_SONGS, carolShips } from './carols';
 import { arrange, getStyle, hasStyle } from './patterns';
 import { chordSymbol, parseChordSymbol } from './theory';
 import { hasPlayerNotes } from '../practice/engine';
 
-/** Bars (per pass) × repeats from the courses spec §7 table, as checked against the scores. */
+/** Bars (per pass) from the courses spec §7 table, as checked against the scores; repeats = the verses of its words. */
 const EXPECTED: Record<string, { meter: 3 | 4; bars: number; repeats?: number; pickup: boolean }> = {
   'carol-jingle-bells': { meter: 4, bars: 32, pickup: false },
-  'carol-silent-night': { meter: 3, bars: 24, pickup: false },
-  'carol-we-wish': { meter: 3, bars: 8, repeats: 3, pickup: true },
-  'carol-deck-halls': { meter: 4, bars: 16, pickup: false },
-  'carol-christmas-tree': { meter: 3, bars: 16, pickup: true },
-  'carol-housetop': { meter: 4, bars: 16, pickup: false },
-  'carol-jolly-old': { meter: 4, bars: 16, pickup: false },
+  'carol-silent-night': { meter: 3, bars: 24, repeats: 3, pickup: false },
+  'carol-we-wish': { meter: 3, bars: 8, repeats: 5, pickup: true },
+  'carol-deck-halls': { meter: 4, bars: 16, repeats: 3, pickup: false },
+  'carol-christmas-tree': { meter: 3, bars: 16, repeats: 5, pickup: true },
+  'carol-housetop': { meter: 4, bars: 16, repeats: 6, pickup: false },
+  'carol-jolly-old': { meter: 4, bars: 16, repeats: 3, pickup: false },
 };
 
 const info = (id: string) => CAROL_INFO.find((c) => c.id === id);
@@ -90,12 +90,15 @@ describe('CHRISTMAS_SONGS', () => {
     }
   });
 
-  it('says the tune is hummed with no words, with the pickup sentence only for pickup carols', () => {
+  it('says the tune is hummed (with no words, or with the words on screen), the pickup sentence only for pickup carols', () => {
     expect(CAROL_NOTES).toMatch(/hum the tune/);
     expect(CAROL_NOTES).toMatch(/no words/);
+    expect(CAROL_WORDS_NOTES).toMatch(/hum the tune/);
+    expect(CAROL_WORDS_NOTES).toMatch(/words on screen/);
+    expect(CAROL_WORDS_NOTES).not.toMatch(/no words/);
     for (const s of CHRISTMAS_SONGS) {
       const pickup = info(s.id)!.pickup;
-      expect(s.notes, s.id).toBe(CAROL_NOTES + (pickup ? CAROL_PICKUP_NOTE : ''));
+      expect(s.notes, s.id).toBe((s.lyrics ? CAROL_WORDS_NOTES : CAROL_NOTES) + (pickup ? CAROL_PICKUP_NOTE : ''));
       expect(s.notes!.includes('pickup'), s.id).toBe(pickup);
     }
   });

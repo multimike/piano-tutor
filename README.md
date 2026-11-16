@@ -37,10 +37,12 @@ npm run build     # production build in dist/
 - **Profiles** are saved on this computer, in this browser (localStorage + IndexedDB). Export a profile to a JSON file as a backup.
 - **Sound**: the app's piano is a recorded grand piano (1.1 MB of samples, loaded once and then cached by the browser) with a little room sound. Until it has loaded, or if it can't load, the app uses its built-in synth piano, which you can also pick in Settings → Sound ("Classic synth").
 
-No copyrighted melodies, lyrics or signature parts are included. Built-in songs are chord charts only, apart from the public-domain Christmas songs' tunes below.
+No copyrighted melodies, lyrics or signature parts are included. Built-in songs are chord charts only, apart from the public-domain Christmas songs' tunes and words below.
 Piano samples: Salamander Grand Piano V3 by Alexander Holm (CC BY 3.0), via Tone.js — see `public/samples/piano/LICENSE.txt`.
-The Christmas carols (Library → Songs → Christmas) are public-domain: you play the chords, and the app can hum the tune along with you (never any words). Each chart was checked bar by bar against a public-domain score, and each tune transcribed from one public-domain score, checked note by note against a second, with a third settling any differences.
-Svenska julsånger, ten public-domain Swedish Christmas songs (Nu tändas tusen juleljus, Hej tomtegubbar, Sankta Lucia, Gläns över sjö och strand and more), sit right after the carols and work the same way: chords to play, the tune hummed along, no words.
+The Christmas carols (Library → Songs → Christmas) are public-domain: you play the chords, and the app can hum the tune along with you. Each chart was checked bar by bar against a public-domain score, and each tune transcribed from one public-domain score, checked note by note against a second, with a third settling any differences.
+Svenska julsånger, ten public-domain Swedish Christmas songs (Nu tändas tusen juleljus, Hej tomtegubbar, Sankta Lucia, Gläns över sjö och strand and more), sit right after the carols and work the same way: chords to play, the tune hummed along.
+
+Words: in Practice, the Christmas songs show their words as a karaoke line above the chords, all verses, one verse per time through the tune (Words switch under "How you'll play"; on by default). Only public-domain texts are used: traditional, or every author and translator died in 1955 or earlier (Sankta Lucia is Sigrid Elmblad's older text). Each text was checked against an old print, and its sources are noted in `src/core/lyrics/`. Where a later verse has more syllables than the tune has notes (Jingle Bells verses 2–4, Up on the Housetop, Staffan), two quick syllables share a note, shown joined with ‿ as hymnals print it. Songs that would run over about 4 minutes with every verse (Jingle Bells, Gläns över sjö och strand) sing the remaining verses as Practice loops round.
 
 Adding a course: see [docs/COURSES.md](docs/COURSES.md). Adding a progression or a pattern to Jam: see [docs/JAM.md](docs/JAM.md).
 
