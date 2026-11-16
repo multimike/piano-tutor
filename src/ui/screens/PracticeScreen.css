@@ -98,6 +98,18 @@
 .pr-remix-dots { display: inline-flex; gap: 3px; align-items: center; }
 .pr-remix-dots i { width: 6px; height: 6px; border-radius: 999px; background: var(--line); }
 .pr-remix-dots i.on { background: var(--accent); }
+.pr-remix-groups { display: grid; gap: 12px; }
+.pr-remix-section { min-width: 0; }
+.pr-remix-group {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 6px;
+  font-size: 0.85rem; font-weight: 650; color: var(--muted); margin: 0 0 6px;
+}
+.pr-remix-chip { font-size: 0.72rem; }
+.pr-jam-link { margin-top: 8px; }
+.pr-where .pr-card-title { margin-bottom: 0; }
+.pr-where-list { display: flex; flex-wrap: wrap; gap: 8px; }
+.pr-where-list .btn { white-space: normal; text-align: left; }
+@media (max-width: 600px) { .pr-where-list .btn { width: 100%; } }
 
 .pr-setup-main { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
 

@@ -197,6 +197,13 @@
 .lib-group { display: flex; flex-direction: column; gap: 12px; min-width: 0; margin-top: 12px; }
 .lib-group-title { margin: 0; overflow-wrap: anywhere; }
 
+/* Progressions tab: groups of cards; library-only progressions use ProgressionCard. */
+.lib-prog-group { margin-top: 8px; }
+.lib-group-blurb { margin: 2px 0 0; }
+.lib-prog-chords { margin: 0; color: var(--ink-2); }
+.lib-heard { margin: 0; }
+.lib-prog-known { margin: 0; display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+
 .lib-season {
   display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; min-width: 0;
 }

@@ -3,6 +3,8 @@
  * Rules (checked by content.test.ts): unique ids, title ≤ 40 and text ≤ 160 chars, actions point at
  * existing courses and lessons, and labels never start with "Continue" or match /Play .* again/.
  * "Little and often" is the built-in fallback in tipModel, so it is not listed here.
+ * Jam tips (`jam-any-loop`, `sheet-new-chords`, `sheet-new-key`) open a jam song id
+ * (`jam-<progressionId>--<key>--<styleId>`, see core/songIds) through the existing `practice` action.
  */
 import type { TechniqueTip } from './types';
 
@@ -13,6 +15,14 @@ export const TECHNIQUE_TIPS: TechniqueTip[] = [
   { id: 'keep-going', level: 1, title: 'Keep the beat going', text: 'If you miss a chord, skip it and catch the next one.' },
   { id: 'soft-hands', level: 1, title: 'Soft hands', text: 'Curved fingers, loose wrists, shoulders down.' },
   { id: 'say-names', level: 1, title: 'Say the names', text: 'Say each chord name out loud as you play it.' },
+  {
+    id: 'jam-any-loop',
+    level: 1,
+    title: 'Any pattern, any chords',
+    text: 'Jam puts any pattern on any chord progression, in any key. Start with a pattern from the sheets.',
+    action: { label: 'Try a jam', target: { to: 'practice', songId: 'jam-pop-axis--G--broken-octave' } },
+    requires: { chords: ['G', 'D', 'Em', 'C'] },
+  },
   {
     id: 'first-steps-anytime',
     level: 1,
@@ -46,6 +56,22 @@ export const TECHNIQUE_TIPS: TechniqueTip[] = [
     action: { label: 'Try it in the Colour lab', target: { to: 'colour', songId: 'prog-pop-axis' } },
   },
   { id: 'count-three', level: 2, title: 'Count out loud in 3', text: 'Waltzes and many carols count 1 2 3.' },
+  {
+    id: 'sheet-new-chords',
+    level: 2,
+    title: 'Your pattern, new chords',
+    text: 'Put Broken over octaves on the Minor Sway: E minor, D, C, D. Same hand shape, a darker mood.',
+    action: { label: 'Jam it', target: { to: 'practice', songId: 'jam-minor-sway--E--broken-octave' } },
+    requires: { styles: [{ styleId: 'broken-octave', mastery: 0.6 }] },
+  },
+  {
+    id: 'sheet-new-key',
+    level: 2,
+    title: 'Same pattern, new key',
+    text: 'Take Rocking 8ths to D: D, A, B minor, G. One new black key — C#, in the A chord.',
+    action: { label: 'Try it in D', target: { to: 'practice', songId: 'jam-pop-axis--D--rocking' } },
+    requires: { styles: [{ styleId: 'rocking', mastery: 0.6 }] },
+  },
 
   // ─── Level 3 ───────────────────────────────────────────────────────────────
   {

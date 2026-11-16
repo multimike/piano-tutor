@@ -7,6 +7,13 @@
  * step for styles whose left hand does something new (arpeggio, alberti, reggae, bossa), then both
  * hands in Play along. Recap: a 'style' drill (this style plus earlier ones) and one fixed quiz.
  *
+ * Unit 5 (`rp-sheet`, "Pop piano patterns") teaches the five patterns from the learner's G-major sheets
+ * (styles broken-octave, rocking, cascade, ballad-sync, kick-bass), all on G – D – E minor – C, as a
+ * ladder in miniature: the pattern on ONE chord first (G, held for the whole chart), then the whole loop
+ * with the right hand, the left hand alone where it has its own rhythm, then both hands with the band.
+ * On these four chords the engine plays the sheets' own right-hand shapes (patterns.sheetVoicingApplies),
+ * so what the lesson lights is what the sheet shows. Chord charts and patterns only: no melodies, no lyrics.
+ *
  * Ids are forever (see docs/COURSES.md). Content files import only ../types, type-only.
  */
 import type { ChartSpec, Course, Lesson, PracticeGoal, PracticeStep, QuizSpec, RecapCard, Step } from '../types';
@@ -20,6 +27,8 @@ const WALTZ_G: ChartSpec = { from: 'numerals', numerals: ['I', 'IV', 'I', 'V'], 
 const MINOR_FALL: ChartSpec = { from: 'song', songId: 'prog-minor-fall' };
 const JAZZ_251: ChartSpec = { from: 'song', songId: 'prog-jazz-251' };
 const SOUL_AMEN: ChartSpec = { from: 'song', songId: 'prog-plagal-soul' };
+/** One chord (G) for four bars: a new pattern before the chords move. */
+const ONE_G: ChartSpec = { from: 'bars', bars: 'G | % | % | %', key: 'G', beatsPerBar: 4 };
 
 // ─── Small builders (data only) ─────────────────────────────────────────────
 
@@ -550,6 +559,200 @@ const RP_GOSPEL: Lesson = {
   recap: [styleDrillCard('style', ['gospel', 'ballad-push']), quizCard('gospel-passing', GOSPEL_QUIZ)],
 };
 
+// ─── Unit 5: Pop piano patterns (the G-major sheets) ────────────────────────
+// Every lesson: r1 read (G, D, Em, C + "Hear the right hand" on one chord), the pattern on one chord,
+// the whole loop, the left hand alone where it has its own rhythm, both hands with the band, then d1.
+
+const SHEET_STYLES = ['broken-octave', 'rocking', 'cascade', 'ballad-sync', 'kick-bass'];
+
+const OCTAVE_BASS_QUIZ: QuizSpec = {
+  question: 'In Broken over octaves, the left hand plays…',
+  options: ["the chord's letter name twice, an octave apart, held all bar", 'a new note on every beat'],
+  answer: 0,
+  explain: "Both notes have the chord's letter name, eight white keys apart, and they ring for the whole bar.",
+};
+
+const RP_BROKEN_OCTAVE: Lesson = {
+  id: 'rp-broken-octave',
+  title: 'Broken over octaves',
+  level: 1,
+  minutes: 8,
+  summary: 'Roll through each chord in quick notes over a held low octave.',
+  knownIf: { styles: [{ styleId: 'broken-octave', mastery: 0.8 }] },
+  helpfulFirst: ['rp-broken'],
+  steps: [
+    {
+      id: 'r1',
+      kind: 'read',
+      title: 'Roll the chord, hold the bass',
+      text: [
+        'The right hand plays the chord one note at a time in quick, even notes: low, middle, high, middle — twice in every bar.',
+        "The left hand plays the chord's letter name in two places at once, an octave apart, and holds them for the whole bar. The chords are G, D, E minor and C.",
+      ],
+      chords: ['G', 'D', 'Em', 'C'],
+      sound: { kind: 'groove', chart: AXIS_G, styleId: 'broken-octave', bars: 2 },
+      refs: [{ label: 'Hear the right hand', sound: { kind: 'groove', chart: ONE_G, styleId: 'broken-octave', bars: 1, hands: 'right' } }],
+    },
+    practice('pr1', 'One chord', 'Right hand only, on G: low, middle, high, middle. Get the pattern into your fingers before the chords move.', ONE_G, 'broken-octave', 'right', WAIT),
+    practice('pr2', 'The whole loop', 'Right hand, the whole loop: G, D, E minor, C. Keep the notes even through every change.', AXIS_G, 'broken-octave', 'right', WAIT),
+    practice('pr3', 'Both hands with the band', 'Both hands with the band. Press the low octave on 1 and let it ring while the right hand rolls.', AXIS_G, 'broken-octave', 'both', ALONG),
+    styleDrillStep('d1', ['broken-octave', 'pulse', 'arpeggio'], 4, 3),
+  ],
+  recap: [styleDrillCard('style', ['broken-octave', 'pulse', 'arpeggio']), quizCard('octave-bass', OCTAVE_BASS_QUIZ)],
+};
+
+const ROCKING_QUIZ: QuizSpec = {
+  question: 'Rocking 8ths goes back and forth between…',
+  options: ['the top two notes together and the bottom note', 'the whole chord and a rest'],
+  answer: 0,
+  explain: 'Two notes together, then one note alone, in even 8ths.',
+};
+
+const RP_ROCKING: Lesson = {
+  id: 'rp-rocking',
+  title: 'Rocking 8ths',
+  level: 2,
+  minutes: 8,
+  summary: 'Rock between the top two notes and the bottom note in steady 8ths.',
+  knownIf: { styles: [{ styleId: 'rocking', mastery: 0.8 }] },
+  helpfulFirst: ['rp-broken-octave'],
+  steps: [
+    {
+      id: 'r1',
+      kind: 'read',
+      title: 'Split the chord',
+      text: [
+        'Split each chord in two: the top two notes together, then the bottom note alone. Do that four times a bar in quick, even notes — it rocks like a rocking chair.',
+        "The left hand holds one note, the chord's letter name, for the whole bar.",
+      ],
+      chords: ['G', 'D', 'Em', 'C'],
+      sound: { kind: 'groove', chart: AXIS_G, styleId: 'rocking', bars: 2 },
+      refs: [{ label: 'Hear the right hand', sound: { kind: 'groove', chart: ONE_G, styleId: 'rocking', bars: 1, hands: 'right' } }],
+    },
+    practice('pr1', 'One chord', 'Right hand only, on G: the top two notes together, then the bottom note. Keep it even.', ONE_G, 'rocking', 'right', WAIT),
+    practice('pr2', 'The whole loop', 'Right hand, the whole loop. The split stays the same on every chord.', AXIS_G, 'rocking', 'right', WAIT),
+    practice('pr3', 'Both hands with the band', 'Both hands with the band. The left hand just holds; let the right hand rock.', AXIS_G, 'rocking', 'both', ALONG),
+    styleDrillStep('d1', ['rocking', 'broken-octave', 'pop8'], 4, 3),
+  ],
+  recap: [styleDrillCard('style', ['rocking', 'broken-octave', 'pop8']), quizCard('rocking-split', ROCKING_QUIZ)],
+};
+
+const CASCADE_QUIZ: QuizSpec = {
+  question: 'In the falling cascade, the high note lands on…',
+  options: ['1, the "&" of 2, and 4', '1, 2, 3 and 4', '1 and 3'],
+  answer: 0,
+  explain: 'Eight notes grouped 3 + 3 + 2: each group starts on the high note — on 1, the "&" of 2 and 4.',
+};
+
+const RP_CASCADE: Lesson = {
+  id: 'rp-cascade',
+  title: 'Falling cascade',
+  level: 2,
+  minutes: 10,
+  summary: 'Fall down the chord in groups of 3 + 3 + 2 that cross the beat.',
+  knownIf: { styles: [{ styleId: 'cascade', mastery: 0.8 }] },
+  helpfulFirst: ['rp-rocking'],
+  steps: [
+    {
+      id: 'r1',
+      kind: 'read',
+      title: 'Count 3 + 3 + 2',
+      text: [
+        'Eight quick notes per bar, falling high, middle, low. Group them 3 + 3 + 2 and the high note lands on 1, on the "&" of 2, and on 4.',
+        "Say it while you listen: ONE-two-three ONE-two-three ONE-two. The left hand holds the chord's letter name for the whole bar.",
+      ],
+      chords: ['G', 'D', 'Em', 'C'],
+      sound: { kind: 'groove', chart: AXIS_G, styleId: 'cascade', bars: 2 },
+      refs: [{ label: 'Hear the right hand', sound: { kind: 'groove', chart: ONE_G, styleId: 'cascade', bars: 1, hands: 'right' } }],
+    },
+    practice('pr1', 'One chord', 'Right hand only, on G: high, middle, low — three times round, and the last group has just two notes.', ONE_G, 'cascade', 'right', WAIT),
+    practice('pr2', 'The whole loop', 'Right hand, the whole loop. Lean a little on each high note.', AXIS_G, 'cascade', 'right', WAIT),
+    practice('pr3', 'Both hands with the band', 'Both hands with the band. Hold the left-hand note while the right hand falls.', AXIS_G, 'cascade', 'both', ALONG),
+    styleDrillStep('d1', ['cascade', 'rocking', 'broken-octave'], 4, 3),
+  ],
+  recap: [styleDrillCard('style', ['cascade', 'rocking', 'broken-octave']), quizCard('cascade-accents', CASCADE_QUIZ)],
+};
+
+const SYNC_QUIZ: QuizSpec = {
+  question: 'In the Syncopated ballad, the second right-hand chord starts on…',
+  options: ['the "&" of 2', 'count 3', 'count 2'],
+  answer: 0,
+  explain: 'It comes half a beat early, on the "&" of 2, and you keep holding it through count 3.',
+};
+
+const RP_BALLAD_SYNC: Lesson = {
+  id: 'rp-ballad-sync',
+  title: 'Syncopated ballad',
+  level: 2,
+  minutes: 10,
+  summary: 'Hold a chord across beat 3: play on 1, the "&" of 2, and 4.',
+  knownIf: { styles: [{ styleId: 'ballad-sync', mastery: 0.8 }] },
+  helpfulFirst: ['rp-push'],
+  steps: [
+    {
+      id: 'r1',
+      kind: 'read',
+      title: 'Across the beat',
+      text: [
+        'The right hand plays three chords a bar: a long one on 1, the next on the "&" of 2 — held through count 3 — and a short one on 4.',
+        "The left hand plays two quick notes, the chord's letter name and the note five above it, then the letter name again higher up, held to the end of the bar.",
+      ],
+      chords: ['G', 'D', 'Em', 'C'],
+      sound: { kind: 'groove', chart: AXIS_G, styleId: 'ballad-sync', bars: 2 },
+      refs: [
+        { label: 'Hear the right hand', sound: { kind: 'groove', chart: ONE_G, styleId: 'ballad-sync', bars: 1, hands: 'right' } },
+        { label: 'Hear the left hand', sound: { kind: 'groove', chart: ONE_G, styleId: 'ballad-sync', bars: 1, hands: 'left' } },
+      ],
+    },
+    practice('pr1', 'One chord', 'Right hand only, on G. Count "1 & 2 & 3 & 4 &" and play on 1, the second "&", and 4. Keep holding through 3.', ONE_G, 'ballad-sync', 'right', WAIT),
+    practice('pr2', 'Right hand', 'Right hand, the whole loop: G, D, E minor, C. The rhythm stays the same on every chord.', AXIS_G, 'ballad-sync', 'right', WAIT),
+    practice('pr3', 'Left hand', 'Left hand only: two quick notes, then hold the high one to the end of the bar.', AXIS_G, 'ballad-sync', 'left', WAIT),
+    practice('pr4', 'Both hands with the band', 'Both hands with the band. Feel the chord arrive early, on the "&" of 2.', AXIS_G, 'ballad-sync', 'both', ALONG),
+    styleDrillStep('d1', ['ballad-sync', 'ballad-push', 'pulse'], 4, 3),
+  ],
+  recap: [styleDrillCard('style', ['ballad-sync', 'ballad-push', 'pulse']), quizCard('sync-and-of-two', SYNC_QUIZ)],
+};
+
+const KICK_QUIZ: QuizSpec = {
+  question: 'In Kick-drum bass, the left hand plays on…',
+  options: ['1, the "&" of 3 and the "&" of 4', 'every count', '2 and 4'],
+  answer: 0,
+  explain: 'The left hand copies the kick drum: 1, then two notes between the counts near the end of the bar.',
+};
+
+const RP_KICK_BASS: Lesson = {
+  id: 'rp-kick-bass',
+  title: 'Kick-drum bass',
+  level: 2,
+  minutes: 10,
+  summary: 'A steady right hand while the left hand plays with the kick drum.',
+  knownIf: { styles: [{ styleId: 'kick-bass', mastery: 0.8 }] },
+  helpfulFirst: ['rp-pulse'],
+  steps: [
+    {
+      id: 'r1',
+      kind: 'read',
+      title: 'Lock in with the kick',
+      text: [
+        'The right hand plays the chord on every count: 1, 2, 3, 4.',
+        "The left hand plays the chord's letter name with the kick drum: on 1, then on the \"&\" of 3 and the \"&\" of 4. Listen for the drum and land with it.",
+      ],
+      chords: ['G', 'D', 'Em', 'C'],
+      sound: { kind: 'groove', chart: AXIS_G, styleId: 'kick-bass', bars: 2 },
+      refs: [
+        { label: 'Hear the right hand', sound: { kind: 'groove', chart: ONE_G, styleId: 'kick-bass', bars: 1, hands: 'right' } },
+        { label: 'Hear the left hand', sound: { kind: 'groove', chart: ONE_G, styleId: 'kick-bass', bars: 1, hands: 'left' } },
+      ],
+    },
+    practice('pr1', 'One chord', 'Left hand only, on G: 1… then the "&" of 3 and the "&" of 4 — the same as the kick drum.', ONE_G, 'kick-bass', 'left', WAIT),
+    practice('pr2', 'Right hand', 'Right hand only, the whole loop: the chord on every count, nice and even.', AXIS_G, 'kick-bass', 'right', WAIT),
+    practice('pr3', 'Left hand', 'Left hand, the whole loop: the letter names G, D, E and C. The rhythm stays the same on every chord.', AXIS_G, 'kick-bass', 'left', WAIT),
+    practice('pr4', 'Both hands with the band', 'Both hands with the band. Keep the right hand steady while the left hand lands between the counts.', AXIS_G, 'kick-bass', 'both', ALONG),
+    styleDrillStep('d1', ['kick-bass', 'pulse', 'pop8'], 4, 3),
+  ],
+  recap: [styleDrillCard('style', ['kick-bass', 'pulse', 'pop8']), quizCard('kick-left', KICK_QUIZ)],
+};
+
 // ─── Course ─────────────────────────────────────────────────────────────────
 
 export const RHYTHM_PATTERNS: Course = {
@@ -593,6 +796,21 @@ export const RHYTHM_PATTERNS: Course = {
       title: 'Different feels',
       summary: 'Waltz, shuffle, reggae, swing, bossa nova and gospel.',
       lessons: [RP_WALTZ, RP_SHUFFLE, RP_REGGAE, RP_SWING, RP_BOSSA, RP_GOSPEL],
+    },
+    {
+      id: 'rp-sheet',
+      title: 'Pop piano patterns',
+      summary: 'Five pop patterns on G – D – E minor – C, as written on the G-major sheets.',
+      lessons: [RP_BROKEN_OCTAVE, RP_ROCKING, RP_CASCADE, RP_BALLAD_SYNC, RP_KICK_BASS],
+      check: {
+        intro: 'Listen to each groove and name the pattern.',
+        items: [
+          { id: 'style-1', kind: 'drill', gen: { gen: 'style', styleIds: SHEET_STYLES } },
+          { id: 'style-2', kind: 'drill', gen: { gen: 'style', styleIds: SHEET_STYLES } },
+          { id: 'style-3', kind: 'drill', gen: { gen: 'style', styleIds: SHEET_STYLES } },
+        ],
+        pass: 0.67,
+      },
     },
   ],
 };

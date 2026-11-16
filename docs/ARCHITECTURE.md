@@ -37,8 +37,12 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `core/types.ts` | Shared domain types (the contract) |
 | `core/theory.ts` | Notes, chords, keys, roman numerals, chord recognition, key detection |
 | `core/voicing.ts` | Voice-led RH voicings, bass notes, inversions |
-| `core/patterns.ts` | Style library + arrangement engine (chart × style → notes + steps) |
-| `core/curriculum.ts` | Progressions, built-in songs, learning path |
+| `core/patterns.ts` | Style library (22 styles, incl. the 5 sheet patterns; `STYLE_GROUPS`, `STYLE_LADDER`) + arrangement engine (chart × style → notes + steps; sheet voicing) |
+| `core/curriculum.ts` | Progressions (path tier `PROGRESSIONS` + `ALL_PROGRESSIONS`), built-in songs, learning path, `findSong` (incl. jam songs, `jamSong`, `jamBpm`) |
+| `core/progressionLibrary.ts` | The 26 library-only progressions (`MORE_PROGRESSIONS`), `PROGRESSION_GROUPS`, `PROGRESSION_META` for all 36 (data) |
+| `core/jams.ts` | Jam model (pure): combo validation, initial combo, recent jams, owned, start tempo, unknown chords, "Where next?", pattern / progression boards |
+| `core/patternPicture.ts` | One bar of an arrangement as a static rhythm picture + spoken summary (PatternGrid) |
+| `core/songIds.ts` | Song id families: `course-<lessonId>--<stepId>`, `jam-<progressionId>--<key>--<styleId>` |
 | `core/colour.ts` | Colour techniques, chart transformations, played-chord feedback |
 | `midi/midiIO.ts` | Web MIDI in/out, computer-keyboard & on-screen input |
 | `midi/midiFile.ts` | SMF parse/write, import a reference part, the 3-level ladder (`reduceReference`: learner's notes + `backingNotes` / `Step.backing` the app plays) |
@@ -50,7 +54,7 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `practice/engine.ts` | Wait / play-along scoring engine (pure, time injected) |
 | `practice/coach.ts` | Adaptive tempo, struggle, stages, overnight effect, switching |
 | `practice/memoryGame.ts` | Memory game generator + state machine |
-| `profile/store.ts` | Profiles (localStorage), export/import |
+| `profile/store.ts` | Profiles (localStorage), export/import; jam progress cap (`capJamProgress`, 60) |
 | `profile/recordings.ts` | Recordings (IndexedDB) |
 | `courses/` | Course content (data, one file per course in `content/`), the catalog, and pure models: level estimate, recommended start, recap schedule, tips, play checks, quiz generators (see `docs/COURSES.md`) |
 | `ui/` | React screens and components |
@@ -87,6 +91,10 @@ Single-page app, no router library: `Screen` union in `ui/services.ts`, state in
   chords, half/double time, listen back as played or tidied up, save); add/remove active songs.
   Imports and snippets are practised alike: the level ladder, with the app playing what the level
   leaves out (heard only — never lit or scored).
+- **Jam** — practise any chord progression (36: the 10 path ones + 26 library-only) with any pattern in
+  any key. Pick chords, pattern and key; hear it; "Play it" opens Practice on the jam song id
+  `jam-<progressionId>--<key>--<styleId>`. Recent jams and a progress board are derived from
+  `songProgress` / `patternMastery` (no new Profile fields). See `docs/JAM.md`.
 - **Path** — the learning path with completed / next steps.
 - **Courses** — see the Courses section below.
 - **Settings** — MIDI input/output, keyboard range, lit-keys setup with channel probe wizard, volumes,

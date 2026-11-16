@@ -129,12 +129,13 @@ describe('HomeScreen', () => {
 describe('HomeScreen: today\'s tip and First Steps', () => {
   const tipCard = () => screen.getByRole('region', { name: "Today's tip" });
 
-  it('renders the tip card first on the board; a newcomer is pointed to First Steps', () => {
+  it('renders the tip card right after the Jam card on the board; a newcomer is pointed to First Steps', () => {
     renderWithApp(ui);
     const tip = tipCard();
     expect(tip.classList.contains('hm-tip')).toBe(true);
     expect(tip.parentElement?.classList.contains('hm-board')).toBe(true);
-    expect(tip.parentElement?.firstElementChild).toBe(tip);
+    expect(tip.parentElement?.firstElementChild?.classList.contains('hm-jam')).toBe(true);
+    expect(tip.previousElementSibling).toBe(tip.parentElement?.firstElementChild);
     expect(within(tip).getByText('Course')).toBeTruthy();
     expect(within(tip).getByText('New here? Start with First Steps')).toBeTruthy();
     fireEvent.click(within(tip).getByRole('button', { name: 'Open First Steps' }));
@@ -206,5 +207,106 @@ describe('home model', () => {
     expect(days.map(d => d.short)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
     expect(days[5].isToday).toBe(true);
     expect(days[6].isFuture).toBe(true);
+  });
+});
+
+describe('HomeScreen: Jam', () => {
+  const jamCard = () => document.querySelector('.hm-board > .hm-jam') as HTMLElement;
+  const JAM_ID = 'jam-pop-axis--G--broken-octave';
+
+  it('first run: the Jam card (first on the board) invites you to start jamming', () => {
+    renderWithApp(ui);
+    const card = jamCard();
+    expect(card).toBeTruthy();
+    expect(card.parentElement?.firstElementChild).toBe(card);
+    expect(within(card).getByRole('heading', { level: 2, name: 'Jam with your patterns' })).toBeTruthy();
+    expect(within(card).getByText(/Put a pattern from the sheets on a chord progression, in any key\./)).toBeTruthy();
+    expect(within(card).queryByRole('button', { name: 'Jam again' })).toBeNull();
+    fireEvent.click(within(card).getByRole('button', { name: 'Start jamming' }));
+    expect(current()).toEqual({ name: 'jam' });
+  });
+
+  it('with a jam played: "Jam again" opens it in Practice and "New jam" opens Jam', () => {
+    const services = createTestServices();
+    const p = services.profiles.create('Robin');
+    services.profiles.setLastProfileId(p.id);
+    const resume = vi.spyOn(services.audio, 'resume');
+    const now = Date.now();
+    const older = 'jam-minor-sway--E--rocking';
+    services.profiles.update(p.id, q => ({
+      ...q,
+      songProgress: {
+        [older]: progress(older, 0.5, new Date(now - 2 * 86_400_000).toISOString()),
+        [JAM_ID]: { ...progress(JAM_ID, 0.874, new Date(now - 3_600_000).toISOString()), stage: 'chords' },
+      },
+    }));
+    renderWithApp(ui, { services, withProfile: false });
+    const card = jamCard();
+    expect(within(card).getByRole('heading', { level: 2, name: 'Jam' })).toBeTruthy();
+    expect(card.textContent).toContain('Last: The Pop Axis in G · Broken over octaves');
+    expect(within(card).getByText('best 87%')).toBeTruthy();
+    expect(card.querySelector('[data-stage="chords"]')).toBeTruthy();
+    expect(within(card).queryByText('Start jamming')).toBeNull();
+
+    fireEvent.click(within(card).getByRole('button', { name: 'Jam again' }));
+    expect(current()).toEqual({ name: 'practice', songId: JAM_ID });
+    expect(resume).toHaveBeenCalled(); // audio unlocked inside the click
+    fireEvent.click(within(jamCard()).getByRole('button', { name: 'New jam' }));
+    expect(current()).toEqual({ name: 'jam' });
+  });
+
+  it('a stored jam that no longer resolves falls back to the first-run card', () => {
+    const services = createTestServices();
+    const p = services.profiles.create('Robin');
+    services.profiles.setLastProfileId(p.id);
+    const gone = 'jam-no-such-progression--G--pulse';
+    services.profiles.update(p.id, q => ({
+      ...q, songProgress: { [gone]: progress(gone, 0.9, new Date().toISOString()) },
+    }));
+    renderWithApp(ui, { services, withProfile: false });
+    expect(within(jamCard()).getByRole('button', { name: 'Start jamming' })).toBeTruthy();
+  });
+
+  it('each progression you can play is a button that opens Jam with it', () => {
+    const services = createTestServices();
+    const p = services.profiles.create('Robin');
+    services.profiles.setLastProfileId(p.id);
+    services.profiles.update(p.id, q => ({ ...q, chordsKnown: ['C', 'G', 'Am', 'F'] }));
+    renderWithApp(ui, { services, withProfile: false });
+    // Heading and copy unchanged.
+    const card = screen.getByRole('heading', { name: /You can now play \d+ progressions/ }).closest('section') as HTMLElement;
+    const list = within(card).getByRole('list', { name: 'Progressions you can play' });
+    const items = within(list).getAllByRole('listitem');
+    expect(items.length).toBeGreaterThan(1);
+    for (const li of items) {
+      expect(li.classList.contains('chip')).toBe(true);
+      expect(li.classList.contains('chip-accent')).toBe(true);
+      expect(within(li).getByRole('button').className).toBe('hm-chip-btn');
+    }
+    const pop = within(list).getByRole('button', { name: 'Jam with The Pop Axis' });
+    expect(pop.textContent).toContain('I–V–vi–IV');
+    fireEvent.click(pop);
+    expect(current()).toEqual({ name: 'jam', progressionId: 'pop-axis' });
+    // "Browse the Library" is unchanged.
+    fireEvent.click(within(card).getByRole('button', { name: 'Browse the Library' }));
+    expect(current()).toEqual({ name: 'library' });
+  });
+
+  it('never renders lights from Home: only clear()', () => {
+    const services = createTestServices();
+    const render = vi.fn();
+    const clear = vi.fn();
+    services.lights = { id: 'spy', label: 'Spy', render, clear, celebrate: vi.fn(), dispose: vi.fn() };
+    const p = services.profiles.create('Robin');
+    services.profiles.setLastProfileId(p.id);
+    services.profiles.update(p.id, q => ({
+      ...q,
+      chordsKnown: ['C', 'G', 'Am', 'F'],
+      songProgress: { [JAM_ID]: progress(JAM_ID, 0.9, new Date().toISOString()) },
+    }));
+    renderWithApp(ui, { services, withProfile: false });
+    fireEvent.click(within(jamCard()).getByRole('button', { name: 'New jam' }));
+    expect(clear).toHaveBeenCalled();
+    expect(render).not.toHaveBeenCalled();
   });
 });

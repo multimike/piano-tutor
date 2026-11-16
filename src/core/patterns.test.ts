@@ -18,6 +18,7 @@ const REQUIRED = [
   'whole', 'half', 'pulse', 'broken', 'pop8', 'ballad-push', 'arpeggio',
   'waltz', 'reggae', 'alberti', 'swing', 'bossa', 'gospel',
   'shuffle', 'boogie-shuffle', 'boogie-walk', 'boogie-riff',
+  'broken-octave', 'rocking', 'cascade', 'ballad-sync', 'kick-bass',
 ];
 const SWUNG = new Set(['swing', 'shuffle', 'boogie-shuffle', 'boogie-walk', 'boogie-riff']);
 
@@ -42,8 +43,8 @@ function assertNoSameNoteOverlap(notes: NoteEvent[]): void {
 }
 
 describe('style library', () => {
-  it('defines all 17 required styles with sane metadata', () => {
-    expect(REQUIRED).toHaveLength(17);
+  it('defines all 22 required styles with sane metadata', () => {
+    expect(REQUIRED).toHaveLength(22);
     expect(STYLES.map((s) => s.id).sort()).toEqual([...REQUIRED].sort());
     for (const s of STYLES) {
       expect(s.difficulty).toBeGreaterThanOrEqual(1);
@@ -71,6 +72,7 @@ describe('style library', () => {
       whole: 1, half: 1, pulse: 2, broken: 2, pop8: 3, 'ballad-push': 3, arpeggio: 3,
       waltz: 2, reggae: 3, alberti: 3, swing: 4, bossa: 4, gospel: 5,
       shuffle: 3, 'boogie-shuffle': 3, 'boogie-walk': 4, 'boogie-riff': 5,
+      'broken-octave': 2, rocking: 2, cascade: 3, 'ballad-sync': 3, 'kick-bass': 3,
     });
   });
 
@@ -92,10 +94,11 @@ describe('style library', () => {
     const diffs = STYLE_LADDER.map((id) => getStyle(id).difficulty);
     for (let i = 1; i < diffs.length; i++) expect(diffs[i]).toBeGreaterThanOrEqual(diffs[i - 1]);
     expect(STYLE_LADDER).toEqual([
-      'whole', 'half', 'pulse', 'broken', 'waltz', 'ballad-push', 'pop8', 'shuffle', 'arpeggio', 'reggae',
-      'alberti', 'boogie-shuffle', 'swing', 'bossa', 'boogie-walk', 'boogie-riff', 'gospel',
+      'whole', 'half', 'pulse', 'broken', 'broken-octave', 'rocking', 'waltz', 'ballad-push', 'ballad-sync', 'pop8',
+      'cascade', 'kick-bass', 'shuffle', 'arpeggio', 'reggae', 'alberti', 'boogie-shuffle', 'swing', 'bossa',
+      'boogie-walk', 'boogie-riff', 'gospel',
     ]);
-    expect(diffs).toEqual([1, 1, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 5, 5]);
+    expect(diffs).toEqual([1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 3, 3, 3, 3, 3, 3, 4, 4, 4, 5, 5]);
   });
 
   it('getStyle / hasStyle', () => {

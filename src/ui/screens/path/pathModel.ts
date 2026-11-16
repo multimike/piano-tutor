@@ -11,7 +11,7 @@
  */
 import { LEARNING_PATH, getProgression, songForPathStep } from '../../../core/curriculum';
 import { getStyle, hasStyle } from '../../../core/patterns';
-import { chartSymbols, keyToPc } from '../../../core/theory';
+import { chartSymbols, keyDisplayName, keyToPc } from '../../../core/theory';
 import type { KeyName, Mode, PathStep } from '../../../core/types';
 
 export interface StepInfo {
@@ -50,7 +50,7 @@ function modeOf(step: PathStep): Mode {
 }
 
 function keyLabel(key: KeyName, mode: Mode): string {
-  return `${key} ${mode}`;
+  return `${keyDisplayName(key, mode)} ${mode}`;
 }
 
 /** Sharps (positive) or flats (negative) in the key signature. */

@@ -24,9 +24,10 @@ npm run build     # production build in dist/
 - **Courses**: short, plain-English lessons — First Steps (no music reading needed), Rhythm & Accompaniment Patterns, Music Theory Basics, Play by Ear, Colour Your Chords, Boogie-Woogie and a seasonal Christmas Carols course.
   Each lesson mixes reading, playing (the lit keys show only what to press now), quick quizzes and a practice panel with the band. A short daily **Recap** brings back what you learned, a unit **Check** or a lesson **Quick check** lets you skip what you already know, and Home shows one **Today's tip**. Everything works with the on-screen keys or the computer keyboard.
 - **Learning path** of common progressions (I–V–vi–IV first, all white keys). Each step changes one thing at a time.
+- **Jam**: pick any of 36 common chord progressions (vamps, pop, rock, classic, minor, jazz & blues), any of 22 patterns and any of the 12 keys, hear it, then play it in Practice. It includes the five pop-piano patterns from the G-major sheets (Broken over octaves, Rocking 8ths, Falling cascade, Syncopated ballad, Kick-drum bass), played exactly as written whenever the chords are G, D, Em and C. Each combination keeps its own progress, and the session summary suggests the next step (one change at a time: new pattern, new chords or new key). Library → Progressions lists all 36 with a "Jam with it" button.
 - **Practice** in *wait mode* (the app waits for you while a soft band holds the chord) or *play along* (backing band with count-in).
   It measures how quickly you find each chord change ("G→Am 140 ms"), adjusts the tempo for you, and fades out the guide lights as you improve.
-- **Styles** (ballad pulse, broken chords, waltz, reggae, bossa, swing, gospel and more). Any song works with any style. Each song keeps its own feel by default, and remixing is opt-in.
+- **Styles** (22 patterns: the five sheet patterns, ballad pulse, broken chords, waltz, reggae, bossa, swing, gospel and more). Any song works with any style. Each song keeps its own feel by default, and remixing is opt-in.
 - **Colour lab**: decorate chords (add9, maj7, sus4→3, secondary dominants, borrowed iv, passing diminished, two-five and more). The app names what you played.
 - **Memory game** built from the song you're learning: musical call and response.
 - **2–3 active songs**, a repertoire, "Day 1 vs today" recordings, and gentle "days played this week" instead of streaks.
@@ -38,7 +39,7 @@ npm run build     # production build in dist/
 No copyrighted melodies, lyrics or signature parts are included. Built-in songs are chord charts only.
 The Christmas carols (Library → Songs → Christmas) are public-domain tunes, written as chord charts only, with no melody or words; each was checked bar by bar against a public-domain score.
 
-Adding a course: see [docs/COURSES.md](docs/COURSES.md).
+Adding a course: see [docs/COURSES.md](docs/COURSES.md). Adding a progression or a pattern to Jam: see [docs/JAM.md](docs/JAM.md).
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design principles and module map, and
 [docs/INTEGRATION_NOTES.md](docs/INTEGRATION_NOTES.md) for module gotchas.

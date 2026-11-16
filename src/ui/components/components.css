@@ -380,7 +380,9 @@ button.cs-face:hover { border-color: var(--accent); }
 .hd-k-lit { fill: var(--lit-now); stroke: var(--accent-strong); }
 .hd-kb { fill: var(--key-black); }
 
-.hd-nav { display: flex; gap: 2px; margin-left: 6px; min-width: 0; }
+/* flex: none — the nav never shrinks under its buttons (which would let them spill under .hd-right);
+   the pill text in .hd-right ellipsizes instead. */
+.hd-nav { display: flex; flex: none; gap: 2px; margin-left: 6px; min-width: 0; }
 .hd-nav-btn {
   display: inline-flex;
   align-items: center;
@@ -446,7 +448,8 @@ button.cs-face:hover { border-color: var(--accent); }
 }
 .hd-profile-name { max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
-@media (max-width: 860px) {
+/* Six labelled nav items need ~1100px next to the logo, MIDI pill and profile: icons only below that. */
+@media (max-width: 1100px) {
   .hd-nav-label { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
   .hd-nav-btn { padding: 8px 10px; }
 }
@@ -461,6 +464,12 @@ button.cs-face:hover { border-color: var(--accent); }
 @media (max-width: 440px) {
   .hd-pill { padding: 8px; }
   .hd-pill-text { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+}
+/* Six nav icons on a 375px phone: tighten the gaps and paddings. */
+@media (max-width: 400px) {
+  .hd-inner { gap: 4px; }
+  .hd-nav-btn { padding: 7px; }
+  .hd-pill { padding: 7px; }
 }
 
 /* ═══ common: Modal, StatTile, ProgressBar, Segmented, StageBadge, EmptyState, Toasts ═══ */

@@ -1,13 +1,20 @@
 /**
  * Practice — the core experience. Set up (mode, hands, tempo, lights, feel), play with live guide lights
  * and feedback, then a summary that shows real progress.
+ *
+ * Jam songs (`jam-<progression>--<key>--<style>`): the id fixes the pattern and the key, so the remix
+ * preference is ignored and picking a pattern or key navigates to the sibling jam id (no profile write;
+ * each combination keeps its own progress). Lights are untouched: usePracticeSession lights only the keys
+ * to press now, steady.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { safeBpm } from '../../audio/tempoMap';
-import { allSongs, findSong } from '../../core/curriculum';
-import { arrange, getStyle, hasStyle, playerNotes } from '../../core/patterns';
-import { chordSymbol, chordToRoman } from '../../core/theory';
-import type { Arrangement, GuideFrame, GuideLevel, HandsMode, PracticeMode, Song, TrackMix } from '../../core/types';
+import { allSongs, findProgression, findSong, playableKeys } from '../../core/curriculum';
+import { comboOfSongId, loopNumerals } from '../../core/jams';
+import { arrange, getStyle, hasStyle, playerNotes, sheetVoicingApplies } from '../../core/patterns';
+import { jamSongId } from '../../core/songIds';
+import { chordSymbol, chordToRoman, keyDisplayName } from '../../core/theory';
+import type { Arrangement, GuideFrame, GuideLevel, HandsMode, KeyName, PracticeMode, Song, TrackMix } from '../../core/types';
 import { reduceReference } from '../../midi/midiFile';
 import { newSongProgress, suggestSwitch } from '../../practice/coach';
 import { hasPlayerNotes } from '../../practice/engine';
@@ -54,7 +61,7 @@ function clampTempo(f: number): number {
 }
 
 function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: string; levelProp?: number }): JSX.Element {
-  const { navigate, toast, updateProfile } = useApp();
+  const { navigate, toast, updateProfile, unlockAudio } = useApp();
   const profile = useProfile();
   const progress = profile.songProgress[song.id] ?? newSongProgress(song.id, profile.settings.defaultGuideLevel);
   const imported = isImported(song);
@@ -63,9 +70,17 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   const session = usePracticeSession(song.id);
   const { view, result } = session;
 
+  // A jam's id fixes its pattern and key (null for every other song).
+  const jam = useMemo(() => comboOfSongId(song.id), [song.id]);
+  const jamProgression = jam ? findProgression(jam.progressionId) : undefined;
+  const jamKnownKeys = useMemo(
+    () => (jamProgression ? playableKeys(jamProgression, profile.chordsKnown) : []),
+    [jamProgression, profile.chordsKnown],
+  );
+
   // ── Arrangement ─────────────────────────────────────────────────────────
   const defaultStyleId = hasStyle(song.defaultStyleId) ? song.defaultStyleId : 'pulse';
-  const wanted = styleIdProp ?? progress.styleId ?? defaultStyleId;
+  const wanted = jam ? defaultStyleId : styleIdProp ?? progress.styleId ?? defaultStyleId;
   const styleId = hasStyle(wanted) ? wanted : defaultStyleId;
   const [refLevel, setRefLevel] = useState<RefLevel>(() => asRefLevel(levelProp) ?? defaultRefLevel(progress.stage));
 
@@ -76,9 +91,13 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   const chart = arrangement.chart;
   const loop = useMemo(() => chordLoop(chart), [chart]);
   const symbols = useMemo(() => chart.events.map(e => chordSymbol(e.chord, chart.key, chart.mode)), [chart]);
-  const numerals = useMemo(() => loop.chart.events.map(e => {
+  // The progression's own numerals when they line up with the loop (so III stays III, not V/vi).
+  const numerals = useMemo(() => loopNumerals(song, loop.chart.events.length) ?? loop.chart.events.map(e => {
     try { return chordToRoman(e.chord, chart.key, chart.mode); } catch { return ''; }
-  }), [loop, chart]);
+  }), [song, loop, chart]);
+  /** Built-in progression loops (`prog-*`) offer Jam: the same chords with any pattern, in any key. */
+  const loopProgressionId = song.id.startsWith('prog-') ? song.progressionId : undefined;
+  const asOnSheet = useMemo(() => !imported && sheetVoicingApplies(song.chart, styleId), [imported, song.chart, styleId]);
   const range = useMemo(() => keyboardRange(arrangement, profile.settings.keyboardLowest), [arrangement, profile.settings.keyboardLowest]);
 
   // ── Settings ────────────────────────────────────────────────────────────
@@ -158,11 +177,24 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
   };
   const pickStyle = (id: string) => {
     if (id === styleId || busy) return;
+    if (jam) {
+      // Another pattern is another jam: navigate to it, never store a remix on this one.
+      navigate({ name: 'practice', songId: jamSongId(jam.progressionId, jam.key, id) });
+      return;
+    }
     updateProfile(p => {
       const prog = p.songProgress[song.id] ?? newSongProgress(song.id, p.settings.defaultGuideLevel);
       return { ...p, songProgress: { ...p.songProgress, [song.id]: { ...prog, styleId: id } } };
     });
     navigate({ name: 'practice', songId: song.id, styleId: id });
+  };
+  const pickKey = (k: KeyName) => {
+    if (!jam || k === jam.key || busy) return;
+    navigate({ name: 'practice', songId: jamSongId(jam.progressionId, k, jam.styleId) });
+  };
+  const toJam = (screen: { progressionId: string; key?: KeyName; styleId?: string }) => {
+    void unlockAudio();
+    navigate({ name: 'jam', ...screen });
   };
   const again = () => {
     setTempoOverride(null);
@@ -209,7 +241,7 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
     && view.elapsedSec >= profile.settings.sessionMinutes * 60 && lastPass !== undefined && lastPass >= 0.85;
 
   const feelName = imported ? 'Your imported part' : hasStyle(styleId) ? getStyle(styleId).name : styleId;
-  const keyLabel = `${chart.key} ${chart.mode === 'minor' ? 'minor' : 'major'}`;
+  const keyLabel = `${keyDisplayName(chart.key, chart.mode)} ${chart.mode === 'minor' ? 'minor' : 'major'}`;
 
   const keyboard = (
     <PianoKeyboard
@@ -234,11 +266,20 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
             <StageBadge stage={progress.stage} />
             <span className="chip">{keyLabel}</span>
             <span className="chip">{imported ? `Level ${refLevel} · ${refLevelLabel(refLevel)}` : feelName}</span>
+            {asOnSheet && <span className="chip chip-teal">As written on your sheet</span>}
           </div>
         </div>
-        {!busy && !result && (
+        {!busy && !result && (jam ? (
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => toJam({ progressionId: jam.progressionId, key: jam.key, styleId: jam.styleId })}
+          >
+            ← Jam
+          </button>
+        ) : (
           <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate({ name: 'home' })}>← Home</button>
-        )}
+        ))}
       </header>
 
       {result ? (
@@ -380,6 +421,9 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                   styleId={styleId}
                   defaultStyleId={defaultStyleId}
                   onStyle={pickStyle}
+                  jam={jam && jamProgression
+                    ? { mode: jamProgression.mode, keyName: jam.key, knownKeys: jamKnownKeys, onKey: pickKey }
+                    : undefined}
                 />
                 {(roles.backing || roles.singer) && (
                   <BandMix
@@ -411,6 +455,11 @@ function Practice({ song, styleIdProp, levelProp }: { song: Song; styleIdProp?: 
                   <p className="small muted">
                     {progress.sessions} session{progress.sessions === 1 ? '' : 's'} so far · best {Math.round(progress.bestAccuracy * 100)}%
                   </p>
+                )}
+                {loopProgressionId && (
+                  <button type="button" className="btn btn-sm pr-jam-link" onClick={() => toJam({ progressionId: loopProgressionId })}>
+                    Jam with these chords →
+                  </button>
                 )}
               </section>
             </div>

@@ -95,6 +95,10 @@ describe('App smoke', () => {
     await settle();
     expect(mainHeading('Library')).toBeTruthy();
 
+    fireEvent.click(within(nav).getByRole('button', { name: 'Jam' }));
+    await settle();
+    expect(mainHeading('Jam')).toBeTruthy();
+
     fireEvent.click(within(nav).getByRole('button', { name: 'Path' }));
     await settle();
     expect(mainHeading('Your journey at the piano')).toBeTruthy();

@@ -2,6 +2,7 @@
  * App-wide singleton services (created once in main.tsx, provided through AppContext).
  */
 import type { AudioEngine } from '../audio/audioEngine';
+import type { KeyName } from '../core/types';
 import type { LightDriver } from '../lights/drivers';
 import type { MidiManager } from '../midi/midiIO';
 import type { RecordingStore } from '../profile/recordings';
@@ -23,6 +24,7 @@ export type Screen =
   | { name: 'profiles' }
   | { name: 'onboarding' }
   | { name: 'home' }
+  | { name: 'jam'; progressionId?: string; key?: KeyName; styleId?: string }
   | { name: 'practice'; songId: string; styleId?: string; level?: number }
   | { name: 'memory'; songId: string; lesson?: LessonLink }
   | { name: 'colour'; songId: string; lesson?: LessonLink }

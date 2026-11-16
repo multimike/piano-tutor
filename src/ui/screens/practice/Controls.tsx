@@ -1,10 +1,17 @@
-/** Practice set-up: mode, hands, tempo, guide level, feel (style / remix) or reference level. */
-import { useId } from 'react';
-import { STYLES, getStyle, hasStyle } from '../../../core/patterns';
-import type { GuideLevel, HandsMode, PracticeMode } from '../../../core/types';
+/**
+ * Practice set-up: mode, hands, tempo, guide level, feel (style / remix) or reference level.
+ * Jam songs show "Pattern" (swap to a sibling jam) and "Key" instead of the remix feel: the song id
+ * fixes both, so choosing either is a navigation, never a profile write.
+ */
+import { useEffect, useId, useRef, useState } from 'react';
+import { keyLabel } from '../../../core/jams';
+import { getStyle, hasStyle } from '../../../core/patterns';
+import { KEYS } from '../../../core/theory';
+import type { GuideLevel, HandsMode, KeyName, Mode, PracticeMode } from '../../../core/types';
 import { GUIDE_LEVELS } from '../../../lights/guide';
 import { Segmented } from '../../components/common';
 import { REF_LEVELS, type RefLevel } from './helpers';
+import { StyleList } from './StyleList';
 
 export interface ControlsProps {
   disabled: boolean;
@@ -27,6 +34,8 @@ export interface ControlsProps {
   styleId: string;
   defaultStyleId: string;
   onStyle(id: string): void;
+  /** Jam songs: the song id fixes pattern and key; choosing either navigates to the sibling jam. */
+  jam?: { mode: Mode; keyName: KeyName; knownKeys: KeyName[]; onKey(k: KeyName): void };
 }
 
 const MODE_HINT: Record<PracticeMode, string> = {
@@ -38,13 +47,74 @@ function styleName(id: string): string {
   return hasStyle(id) ? getStyle(id).name : id;
 }
 
+/** Keys that move a closed select's value without opening it (Windows / Linux fire `change` on each). */
+const STEP_KEYS = new Set(['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight', 'Home', 'End', 'PageUp', 'PageDown']);
+
+/**
+ * The jam Key select. A key change loads another song, so it is committed only on purpose: a pick with
+ * the mouse (or the open list) goes straight there, but stepping through the closed select with the
+ * arrow keys or typing a letter only moves the selection — Enter, leaving the select, or the
+ * "Go to …" button then opens that key. (Navigating on every arrow press would load a jam per key and
+ * drop focus to the page heading, so a keyboard user could never reach a key two steps away.)
+ */
+function KeySelect({ id, jam, disabled }: { id: string; jam: NonNullable<ControlsProps['jam']>; disabled: boolean }): JSX.Element {
+  const [pending, setPending] = useState<KeyName>(jam.keyName);
+  const fromKeys = useRef(false);
+  useEffect(() => { setPending(jam.keyName); }, [jam.keyName]);
+  const commit = (k: KeyName) => {
+    if (k !== jam.keyName && !disabled) jam.onKey(k);
+  };
+  return (
+    <div className="row pr-key-row">
+      <select
+        id={id}
+        className="input"
+        value={pending}
+        disabled={disabled}
+        aria-describedby={`${id}-hint`}
+        onPointerDown={() => { fromKeys.current = false; }}
+        onKeyDown={e => {
+          if (e.key === 'Enter') {
+            e.preventDefault();
+            commit(pending);
+          } else if (e.key === 'Escape') {
+            setPending(jam.keyName);
+          } else if (STEP_KEYS.has(e.key) || e.key.length === 1) {
+            fromKeys.current = true;
+          }
+        }}
+        onChange={e => {
+          const k = KEYS.find(x => x === e.target.value);
+          if (!k) return;
+          setPending(k);
+          if (!fromKeys.current) commit(k);
+        }}
+        onBlur={() => {
+          fromKeys.current = false;
+          commit(pending);
+        }}
+      >
+        {KEYS.map(k => (
+          <option key={k} value={k}>{`${keyLabel(k, jam.mode)}${jam.knownKeys.includes(k) ? ' ✓' : ''}`}</option>
+        ))}
+      </select>
+      {pending !== jam.keyName && (
+        <button type="button" className="btn btn-sm btn-primary" disabled={disabled} onClick={() => commit(pending)}>
+          Go to {keyLabel(pending, jam.mode)}
+        </button>
+      )}
+    </div>
+  );
+}
+
 export function Controls(p: ControlsProps): JSX.Element {
   const tempoId = useId();
   const guideId = useId();
   const guideHint = useId();
+  const keyId = useId();
   const guide = GUIDE_LEVELS.find(g => g.level === p.guideLevel) ?? GUIDE_LEVELS[0];
   const isRemix = !p.imported && p.styleId !== p.defaultStyleId;
-  const remixes = STYLES.filter(s => s.id !== p.defaultStyleId);
+  const jam = p.jam;
 
   return (
     <section className="card pr-controls" aria-labelledby={`${tempoId}-h`}>
@@ -144,6 +214,25 @@ export function Controls(p: ControlsProps): JSX.Element {
             {REF_LEVELS.find(l => l.value === p.refLevel)?.hint}
           </p>
         </div>
+      ) : jam ? (
+        <>
+          <div className="pr-control">
+            <span className="pr-label">Pattern</span>
+            <div className="row">
+              <span className="chip chip-accent">Pattern: {styleName(p.styleId)}</span>
+            </div>
+            <details className="pr-remix">
+              <summary>Swap pattern</summary>
+              <p className="small muted">Same chords and key, another pattern. Each combination keeps its own progress.</p>
+              <StyleList current={p.styleId} exclude={[]} onPick={p.onStyle} disabled={p.disabled} />
+            </details>
+          </div>
+          <div className="pr-control">
+            <label className="pr-label" htmlFor={keyId}>Key</label>
+            <KeySelect id={keyId} jam={jam} disabled={p.disabled} />
+            <p id={`${keyId}-hint`} className="pr-hint small muted">✓ = you know every chord in that key.</p>
+          </div>
+        </>
       ) : (
         <div className="pr-control">
           <span className="pr-label">Feel</span>
@@ -162,25 +251,7 @@ export function Controls(p: ControlsProps): JSX.Element {
           <details className="pr-remix">
             <summary>Remix it</summary>
             <p className="small muted">Try the same chords in another style. The song's own feel stays one tap away.</p>
-            <ul className="pr-remix-list">
-              {remixes.map(s => (
-                <li key={s.id}>
-                  <button
-                    type="button"
-                    className="pr-remix-item"
-                    aria-pressed={s.id === p.styleId}
-                    disabled={p.disabled}
-                    onClick={() => p.onStyle(s.id)}
-                  >
-                    <span className="pr-remix-name">{s.name}</span>
-                    <span className="pr-remix-dots" aria-label={`difficulty ${s.difficulty} of 5`}>
-                      {[1, 2, 3, 4, 5].map(i => <i key={i} className={i <= s.difficulty ? 'on' : undefined} />)}
-                    </span>
-                    <span className="pr-remix-desc small muted">{s.newSkill}</span>
-                  </button>
-                </li>
-              ))}
-            </ul>
+            <StyleList current={p.styleId} exclude={[p.defaultStyleId]} onPick={p.onStyle} disabled={p.disabled} />
           </details>
         </div>
       )}

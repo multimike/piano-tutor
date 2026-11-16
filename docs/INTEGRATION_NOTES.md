@@ -72,3 +72,11 @@ Read the module source/JSDoc for details; these are the gotchas.
 - Backups: use `exportProfileBackup(profiles, recordings, id)` / `importProfileBackup` (profile/backup) everywhere — they include the recordings; `recordingsIncluded` false means they couldn't be read.
 - `profiles.persistent` false = changes aren't reaching storage. AppContext toasts once (app-wide) when it flips from true to false; the Profiles screen shows the details and offers export. Cross-tab changes arrive through the store's own 'storage' listener (subscribers are notified).
 - AppContext sweeps recordings of deleted profiles once at startup (only when `persistent && !recoveredFromCorruption`, i.e. the profile list is complete); the Profiles screen does it again when opened.
+
+## Jam (see docs/JAM.md)
+
+- A jam is a song id `jam-<progressionId>--<key>--<styleId>` (`core/songIds.ts`); resolve it with `findSong`, never by building it by hand. `findSong` never throws; `jamSong` does.
+- `curriculum.ts` must never import `jams.ts` (jams imports curriculum). UI code reads jam helpers (`initialCombo`, `recentJams`, `nextJamSuggestions`, `patternPicture`, …) from `core/jams.ts` and `core/patternPicture.ts`.
+- Browsing Jam writes nothing to the profile; only a played session does (through the usual `recordSession`, which also caps jam progress at 60 entries).
+- Jam, the pickers, PatternGrid, HearButton previews, JamCard, ProgressionCard and WhereNext never call `services.lights.render`. Jam calls `services.lights?.clear()` on mount and unmount; all lit keys come from `usePracticeSession` (keys to press now, steady).
+- In Practice a jam's pattern and key are fixed by its id: swapping either navigates to the sibling id, and `progress.styleId` is never written for a jam.

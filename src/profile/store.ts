@@ -49,6 +49,11 @@
  * - importProfile requires `id` and `name`; every other field is optional (filled with defaults like an
  *   older save) but must have the right type when present. Both the export envelope
  *   `{ app: 'piano-tutor', version: 1, profile }` and a bare profile object are accepted.
+ * - Jam progress (`songProgress` entries whose id is a jam id, `jam-<progression>--<key>--<style>`) is
+ *   capped at {@link MAX_JAM_PROGRESS} by {@link capJamProgress}, on every load/import (normalizeProfile)
+ *   and after recordSession: active and repertoire jams are always kept, the rest newest first. Every
+ *   other entry is untouched, and so are memoryBest and the sessions of dropped jams. Saves without jams
+ *   (all older ones) load unchanged; there is no new Profile field and no storage version bump.
  */
 import type {
   BackingTrack,
@@ -73,13 +78,15 @@ import type {
 } from '../core/types';
 import { MAX_ACTIVE_SONGS } from '../core/types';
 import { DEFAULT_LIGHT_CONFIG } from '../lights/drivers';
-import { isExerciseSongId } from '../core/songIds';
+import { isExerciseSongId, isJamSongId } from '../core/songIds';
 import { applySession, isMeaningfulSession, localDate as coachLocalDate, newSongProgress } from '../practice/coach';
 import { answerCard, scheduleNew } from '../courses/recap';
 
 export const STORAGE_KEY = 'pianoTutor.profiles.v1';
 export const LAST_PROFILE_KEY = 'pianoTutor.lastProfile';
 export const MAX_SESSIONS_KEPT = 200;
+/** Most jam songProgress entries kept (see {@link capJamProgress}); active and repertoire jams don't count against dropping. */
+export const MAX_JAM_PROGRESS = 60;
 
 /** Backup key used when the stored profiles could not be read. */
 export const CORRUPT_BACKUP_KEY = STORAGE_KEY + '.corrupt';
@@ -634,6 +641,38 @@ function score2dp(score: unknown): number {
   return round(scoreIn01(score), 2);
 }
 
+/** lastPracticed as a sortable time; missing or unparsable = oldest. */
+function practicedTime(p: SongProgress): number {
+  const t = p.lastPracticed !== undefined ? Date.parse(p.lastPracticed) : NaN;
+  return Number.isNaN(t) ? -Infinity : t;
+}
+
+/**
+ * Keep songProgress bounded: every non-jam entry is kept; jam entries (isJamSongId) whose id is active
+ * or in the repertoire are always kept; the rest are kept newest-first by lastPracticed (missing = oldest,
+ * ties by id) until the jam total reaches `max`. Returns the same object when nothing is dropped.
+ */
+export function capJamProgress(p: Profile, max = MAX_JAM_PROGRESS): Profile {
+  const jamIds = Object.keys(p.songProgress).filter(isJamSongId);
+  if (jamIds.length <= max) return p;
+  const protectedIds = new Set<string>([...p.activeSongIds, ...p.repertoire.map((r) => r.songId)]);
+  const kept = new Set(jamIds.filter((id) => protectedIds.has(id)));
+  const rest = jamIds
+    .filter((id) => !protectedIds.has(id))
+    .map((id) => ({ id, t: practicedTime(p.songProgress[id]) }))
+    .sort((a, b) => (a.t !== b.t ? (a.t > b.t ? -1 : 1) : a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+  for (const { id } of rest) {
+    if (kept.size >= max) break;
+    kept.add(id);
+  }
+  if (kept.size === jamIds.length) return p;
+  const songProgress: Record<string, SongProgress> = {};
+  for (const [id, progress] of Object.entries(p.songProgress)) {
+    if (!isJamSongId(id) || kept.has(id)) songProgress[id] = progress;
+  }
+  return { ...p, songProgress };
+}
+
 /**
  * Turn any stored/imported value into a complete Profile, filling defaults for missing or invalid fields.
  * Returns undefined when the value can't be a profile at all (not an object or no usable id).
@@ -675,7 +714,7 @@ export function normalizeProfile(x: unknown): Profile | undefined {
   if (isRecord(x.memoryBest)) for (const [k, v] of Object.entries(x.memoryBest)) if (isFiniteNumber(v)) memoryBest[k] = v;
 
   const name = typeof x.name === 'string' && x.name.trim() !== '' ? x.name.trim() : 'Player';
-  return {
+  return capJamProgress({
     id: x.id,
     name,
     avatar: typeof x.avatar === 'string' && x.avatar !== '' ? x.avatar : DEFAULT_AVATAR,
@@ -698,7 +737,7 @@ export function normalizeProfile(x: unknown): Profile | undefined {
     lessons: normalizeLessons(x.lessons),
     courses: normalizeCourses(x.courses),
     recap: normalizeRecap(x.recap),
-  };
+  });
 }
 
 /** Strict type checks for an imported profile (throws a friendly Error on the first problem). */
@@ -994,7 +1033,7 @@ export class ProfileStore {
    * accuracy × min(1, tempoFactor), rounded to 3 decimals. Sessions without attempted steps
    * (stepsTotal 0) don't change mastery or chordsKnown; sessions that are not meaningful
    * (practice/coach.isMeaningfulSession, e.g. one chord then Stop) don't change mastery and aren't used
-   * for the guide fade.
+   * for the guide fade. The result goes through {@link capJamProgress}.
    */
   recordSession(id: string, summary: SessionSummary, chordsPlayed: string[]): Profile {
     return this.update(id, (p) => {
@@ -1041,7 +1080,8 @@ export class ProfileStore {
         }
       }
 
-      return { ...p, sessions, practiceLog, songProgress, patternMastery, chordsKnown };
+      // Jam combos are songs too, so their progress is capped (MAX_JAM_PROGRESS).
+      return capJamProgress({ ...p, sessions, practiceLog, songProgress, patternMastery, chordsKnown });
     });
   }
 

@@ -94,6 +94,19 @@ export function keyToPc(key: KeyName): PitchClass {
   return i;
 }
 
+/** Minor keys whose KeyName (an id spelling) is shown with sharps, to match how their chords are spelled. */
+const SHARP_MINOR_NAME: Partial<Record<KeyName, string>> = { Db: 'C#', Gb: 'F#', Ab: 'G#' };
+
+/**
+ * How a key's tonic is shown to a learner. KeyName is an id (stored in jam song ids, never renamed), but
+ * 'Db' / 'Gb' / 'Ab' minor are spelled as C# / F# / G# minor (see the spelling rules above: minor keys
+ * follow their relative major), so their labels say so too: keyDisplayName('Gb', 'minor') = 'F#'.
+ * Every other key (and every major key) is shown as its KeyName.
+ */
+export function keyDisplayName(key: KeyName, mode: Mode): string {
+  return (mode === 'minor' && SHARP_MINOR_NAME[key]) || key;
+}
+
 /** Key name for a pitch class (uses the KEYS spelling). */
 export function pcToKey(p: PitchClass): KeyName {
   return KEYS[mod12(p)];

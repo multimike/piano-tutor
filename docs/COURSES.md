@@ -115,6 +115,27 @@ lesson. Unit Checks may use any chord their unit teaches.
 Short charts loop to at least 8 bars. The default tempo is a quarter of the way into the style's range.
 Each practice step must fit inside the lesson's `minutes` at the starting tempo.
 
+### Pattern lessons (Rhythm & Accompaniment Patterns)
+
+Each `rp-` lesson teaches one style (`styleId` from `core/patterns.ts`), and its copy must describe what
+that style's cells actually play. The units are `rp-long`, `rp-break`, `rp-pop`, `rp-feels` and
+`rp-sheet`. `rp-sheet` ("Pop piano patterns") holds the five patterns from the learner's G-major sheets
+(`broken-octave`, `rocking`, `cascade`, `ballad-sync`, `kick-bass`), all on G – D – E minor – C. It
+follows the "ladder in miniature" template and changes one thing at a time:
+
+1. `r1`: read, with the chord chips, a "Hear it" groove and a "Hear the right hand" on one chord;
+2. `pr1`: the pattern on **one chord** (`'G | % | % | %'`), one hand, Wait for me;
+3. `pr2`: the whole loop, right hand;
+4. a left-hand step, only where the left hand has its own rhythm;
+5. both hands with the band, in Play along;
+6. `d1`: a "Name that pattern" drill.
+
+The recap is a style drill plus one fixed quiz whose question names the pattern, and `knownIf` is the
+style's mastery. On these chords the engine plays the sheets' own right-hand shapes
+(`sheetVoicingApplies`), so the lit keys match the sheet. `src/courses/content/rhythmSheet.test.ts`
+checks the unit's copy against the real arrangements. See `docs/JAM.md` for Jam, where the same
+patterns go on any progression in any key.
+
 ### Practice goals
 
 `accuracy` 0.5–0.95; optional `mode` (`'wait'` = "Wait for me", `'playalong'` = "Play along"),

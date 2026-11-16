@@ -1,18 +1,23 @@
 /**
  * Library: built-in songs (with the Christmas carols as their own group and filter), the progressions
- * behind them, and the learner's own MIDI imports and recorded snippets. Add/remove active songs, jump to practice / memory game / colour lab, import a
+ * behind them (all 36, grouped by PROGRESSION_GROUPS; each one opens Jam with "Jam with it"), and the
+ * learner's own MIDI imports and recorded snippets. Add/remove active songs, jump to practice / memory game / colour lab, import a
  * MIDI file or record a snippet, and remove them again.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CAROL_SEASON } from '../../core/carols';
-import { BUILTIN_SONGS, PROGRESSIONS, playableKeys } from '../../core/curriculum';
+import { ALL_PROGRESSIONS, BUILTIN_SONGS, PROGRESSIONS, playableKeys } from '../../core/curriculum';
+import { PROGRESSION_GROUPS, PROGRESSION_META } from '../../core/progressionLibrary';
 import { inSeason } from '../../courses/model';
-import { MAX_ACTIVE_SONGS, type Progression, type Song } from '../../core/types';
+import { MAX_ACTIVE_SONGS, type KeyName, type Progression, type Song } from '../../core/types';
 import { useApp, useProfile } from '../AppContext';
 import { useToday } from '../hooks';
 import { EmptyState, Modal, Segmented } from '../components/common';
+import type { Screen } from '../services';
+import { needsAudio } from './courses/courseNav';
 import { FilePicker, IMPORT_NOTE, ImportMidiModal, type PickedFile } from './library/ImportMidiModal';
 import { RECORD_BLURB, RECORD_TITLE, RecordSnippetModal } from './library/RecordSnippetModal';
+import { ProgressionCard } from './library/ProgressionCard';
 import { SongCard } from './library/SongCard';
 import { readFileBytes } from './library/libraryUtils';
 import './LibraryScreen.css';
@@ -31,9 +36,17 @@ const PROGRESSION_ROWS: { progression: Progression; song: Song }[] = [...PROGRES
     const song = BUILTIN_SONGS.find(s => s.id === `prog-${p.id}`);
     return song ? [{ progression: p, song }] : [];
   });
+/** The path progressions' built-in songs (`prog-<id>`), by progression id. */
+const PROG_SONG = new Map(PROGRESSION_ROWS.map(r => [r.progression.id, r.song]));
+const PATH_IDS = new Set(PROGRESSIONS.map(p => p.id));
+/** Every progression (path and library), grouped for display; ALL_PROGRESSIONS order inside each group. */
+const PROGRESSION_SECTIONS = PROGRESSION_GROUPS.map(group => ({
+  group,
+  progressions: ALL_PROGRESSIONS.filter(p => PROGRESSION_META[p.id]?.group === group.id),
+}));
 
 export function LibraryScreen(): JSX.Element {
-  const { services, toast } = useApp();
+  const { services, toast, navigate, unlockAudio } = useApp();
   const profile = useProfile();
   const [tab, setTab] = useState<Tab>('songs');
   const [filter, setFilter] = useState<SongFilter>('all');
@@ -56,14 +69,31 @@ export function LibraryScreen(): JSX.Element {
   // Leave the piano dark when we go.
   useEffect(() => () => { services.lights?.clear(); }, [services]);
 
+  /** Keys you know every chord in, for each progression. */
+  const knownKeys = useMemo(() => {
+    const keys = new Map<string, KeyName[]>();
+    for (const p of ALL_PROGRESSIONS) keys.set(p.id, playableKeys(p, profile.chordsKnown));
+    return keys;
+  }, [profile.chordsKnown]);
+  /**
+   * Progressions whose chords you know: a path progression (it has a built-in song in C / A minor) in its
+   * home key; a library progression (reached through Jam, any key) in any key.
+   */
   const knownIds = useMemo(() => {
     const ids = new Set<string>();
-    for (const { progression } of PROGRESSION_ROWS) {
-      const home = progression.mode === 'minor' ? 'A' : 'C';
-      if (playableKeys(progression, profile.chordsKnown).includes(home)) ids.add(progression.id);
+    for (const p of ALL_PROGRESSIONS) {
+      const keys = knownKeys.get(p.id) ?? [];
+      const known = PATH_IDS.has(p.id) ? keys.includes(p.mode === 'minor' ? 'A' : 'C') : keys.length > 0;
+      if (known) ids.add(p.id);
     }
     return ids;
-  }, [profile.chordsKnown]);
+  }, [knownKeys]);
+
+  const go = (s: Screen) => {
+    if (needsAudio(s)) void unlockAudio(); // must run inside the click
+    navigate(s);
+  };
+  const jamWith = (progressionId: string) => () => go({ name: 'jam', progressionId });
 
   const imports = profile.importedSongs;
   const activeCount = profile.activeSongIds.length;
@@ -170,24 +200,52 @@ export function LibraryScreen(): JSX.Element {
         <section className="lib-panel" aria-labelledby="lib-prog-h">
           <h2 id="lib-prog-h" className="lib-panel-title">Progressions</h2>
           <p className="muted lib-panel-intro">
-            The loops behind thousands of songs. Learn one and you can play along with many.
-            {knownIds.size > 0 && <> You already know the chords for <strong>{knownIds.size}</strong> of {PROGRESSION_ROWS.length}.</>}
+            The loops behind thousands of songs — {ALL_PROGRESSIONS.length} progressions. Pick one and jam with any
+            pattern in any key.
+            {knownIds.size > 0 && <> You already know the chords for <strong>{knownIds.size}</strong> of {ALL_PROGRESSIONS.length}.</>}
           </p>
-          <div className="lib-grid">
-            {PROGRESSION_ROWS.map(({ progression, song }) => (
-              <SongCard
-                key={song.id}
-                song={song}
-                badges={knownIds.has(progression.id) ? <span className="chip chip-good lib-known">You know these chords ✓</span> : undefined}
-              >
-                <p className="lib-numerals mono" aria-label={`Numerals: ${progression.numerals.join(', ')}`}>
-                  {progression.numerals.join(' – ')}
-                </p>
-                <p className="lib-feel">{progression.feel}</p>
-                <p className="lib-desc small">{progression.description}</p>
-              </SongCard>
-            ))}
-          </div>
+          {PROGRESSION_SECTIONS.map(({ group, progressions }) => (
+            <section key={group.id} className="lib-group lib-prog-group" aria-labelledby={`lib-pg-${group.id}`} data-group={group.id}>
+              <div>
+                <h3 id={`lib-pg-${group.id}`} className="lib-group-title">{group.title}</h3>
+                <p className="muted small lib-group-blurb">{group.blurb}</p>
+              </div>
+              <div className="lib-grid">
+                {progressions.map(progression => {
+                  const song = PROG_SONG.get(progression.id);
+                  if (!song) {
+                    return (
+                      <ProgressionCard
+                        key={progression.id}
+                        progression={progression}
+                        meta={PROGRESSION_META[progression.id]}
+                        knownKeys={knownKeys.get(progression.id) ?? []}
+                        onJam={jamWith(progression.id)}
+                      />
+                    );
+                  }
+                  return (
+                    <SongCard
+                      key={song.id}
+                      song={song}
+                      badges={knownIds.has(progression.id) ? <span className="chip chip-good lib-known">You know these chords ✓</span> : undefined}
+                    >
+                      <p className="lib-numerals mono" aria-label={`Numerals: ${progression.numerals.join(', ')}`}>
+                        {progression.numerals.join(' – ')}
+                      </p>
+                      <p className="lib-feel">{progression.feel}</p>
+                      <p className="lib-desc small">{progression.description}</p>
+                      <div>
+                        <button type="button" className="btn btn-sm" onClick={jamWith(progression.id)}>
+                          Jam with it<span className="cm-sr-only">: {progression.name}</span>
+                        </button>
+                      </div>
+                    </SongCard>
+                  );
+                })}
+              </div>
+            </section>
+          ))}
         </section>
       )}
 

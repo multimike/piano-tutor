@@ -1,7 +1,8 @@
 /**
- * Home — the practice room. A big "Continue", the 2–3 active songs, today's tip (recap, a course to pick
- * up, a technique or a song to freshen up), a gentle week view, what you can already play, path
- * progress, a warm-up memory game and the repertoire.
+ * Home — the practice room. A big "Continue", the 2–3 active songs, the Jam card (start jamming, or your
+ * last jam again), today's tip (recap, a course to pick up, a technique or a song to freshen up), a gentle
+ * week view, what you can already play (each progression opens Jam), path progress, a warm-up memory game
+ * and the repertoire.
  */
 import { useEffect, useMemo } from 'react';
 import { LEARNING_PATH, findSong, nextPathStep, playableProgressions, relatedSongs } from '../../core/curriculum';
@@ -17,6 +18,7 @@ import { useToday } from '../hooks';
 import type { Screen } from '../services';
 import { needsAudio, tipScreen } from './courses/courseNav';
 import { ActiveSongCard } from './home/ActiveSongCard';
+import { JamCard } from './home/JamCard';
 import {
   activeSongIds, continueTarget, greeting, pathSongId, relativeDay, songRoles, weekDays, weekMessage, type ContinueTarget,
 } from './home/homeModel';
@@ -119,6 +121,7 @@ export function HomeScreen(): JSX.Element {
       </section>
 
       <div className="hm-board">
+        <JamCard profile={profile} onGo={go} />
         <TipCard profile={profile} onGo={go} />
         <WeekCard profile={profile} today={today} />
         <PathCard profile={profile} onGo={go} />
@@ -371,7 +374,14 @@ function ProgressionsCard({ profile, onGo }: { profile: Profile; onGo: (s: Scree
           <ul className="hm-chips" aria-label="Progressions you can play">
             {progs.map(p => (
               <li key={p.id} className="chip chip-accent" title={p.feel}>
-                {p.name} <span className="hm-chip-num">{p.numerals.join('–')}</span>
+                <button
+                  type="button"
+                  className="hm-chip-btn"
+                  aria-label={`Jam with ${p.name}`}
+                  onClick={() => onGo({ name: 'jam', progressionId: p.id })}
+                >
+                  {p.name} <span className="hm-chip-num">{p.numerals.join('–')}</span>
+                </button>
               </li>
             ))}
           </ul>

@@ -8,26 +8,42 @@
  *   { hand, beat, beats, sel, velocity } generated for a given number of beats per bar.
  *   `beat`/`beats` are on a STRAIGHT grid; offbeat 8ths (x.5) are moved to x + swing when arranging
  *   (0.5 → straight, 0.66 → swung). Ends are mapped the same way, so swung 8ths last 0.66 / 0.34.
- * - RH `sel`: 'all' | 'top' | 'bottom' | 'middle' | index (clamped) | 'passing' | 'push' | { deg }.
+ * - RH `sel`: 'all' | 'top' | 'bottom' | 'middle' | 'upper' | 'second' | index (clamped) | 'passing' |
+ *   'push' | { deg }. 'upper' = every note but the bottom one, played together (3 notes → the top two;
+ *   2 → the top note; a 4-note 7th → v[1..3], e.g. Gmaj7 B3 D4 F#4 G4 → D4 F#4 G4 — that keeps the
+ *   7th a semitone under the root (F#4–G4), the same close cluster 'all' plays on that voicing). 'second' = the second note from the top (3 notes → the middle, like 'middle'; 2 → the
+ *   bottom note, so a simplified top-second-bottom figure keeps its shape; 4 → v[2]).
  *   'push' (ballad-push, "and" of 4) is an anticipation: when it ends exactly at a chord change it
  *   plays the NEXT chord's voicing an eighth early and is tied over the bar line (the next chord's
  *   RH strike on its first beat is left out and the push note lasts through it). Its step counts as
  *   the next chord (chordIndex / isChordChange). Elsewhere it re-strikes the current chord. The loop
  *   seam pushes into the first chord, but beat 1 of the chart keeps its strike (the song has to start).
  *   LH `sel`: 'bass' (root + octave; root only when simplified) | 'root' | 'fifth' | 'octave' |
- *   'approach' | { deg }.
+ *   'held' | 'inner' | 'approach' | { deg }.
+ *   'held' (rocking, cascade: the LH's only note) is the root's octave (root + 12) when the whole loop's
+ *   octaves stay at or below A3 (HELD_TOP), else the root itself — decided once per loop, so the line
+ *   keeps its shape (a walk-down still walks down) and the only LH note never drifts up to middle C in
+ *   keys where the voice-led roots sit high (on the sheets it is G3 D3 E3 C3, as written). 'inner' (ballad-sync's middle 8th) is 'fifth',
+ *   except where 'fifth' would be the bass an octave up (a slash chord whose bass has no fifth among the
+ *   chord tones, G/B, Am/G, C/E): there it is the chord's own fifth (else root, else third) above the
+ *   bass, so the figure stays low–middle–octave instead of striking the octave twice.
  * - `{ deg }` (the boogie styles) names one scale degree of the chord: R b3 3 5 b5 6 b7 8, where '3'
  *   is the chord's own third (minor for the minor family) and '5' its own fifth (b5 for dim, #5 for
  *   aug). In the LH it is that many semitones above the event's bass note (so C7 walks C E G A B♭ A G
  *   E, and a dyad is two cells). In the RH the whole riff is built on ONE base per event (the chord
  *   root nearest D4, from G3 up, with base + 12 inside the RH range), never shifted note by note, so
  *   the riff keeps its shape on every chord. RH `{deg}` notes skip the voicing and leave the floors.
- * - `lhSimple` (ArrangeOptions): 'bass' and 'octave' cells play the single root (one LH note).
+ * - `lhSimple` (ArrangeOptions): 'bass', 'octave' and 'held' cells play the single root (one LH note).
  * - The pattern is laid on the chart's bar grid (bars at multiples of beatsPerBar from beat 0). Each
  *   chord event takes the cells that START inside it (cells are truncated to the event end), so
  *   events longer than a bar repeat the bar pattern and shorter ones take part of it. When an event
  *   starts mid-bar and a hand has no cell starting exactly there, the cell(s) of that hand sounding at
  *   that moment are re-struck at the chord change, so every chord change is played.
+ * - Sheet voicing: the five sheet styles (SHEET_STYLE_IDS) play the RH shapes written on the G-major
+ *   sheets — G = B3 D4 G4, D = D4 F#4 A4 (root position), Em = B3 E4 G4, C = C4 E4 G4 — whenever every
+ *   chord of the chart is exactly one of those four (no slash bass), unless `simplify` or
+ *   `sheetVoicing: false`; 'kick-bass' then also uses lhLowest 43 (LH G2 / D3 E3 C3, as written).
+ *   See sheetVoicingApplies. Everywhere else (other keys, other chords) the voice-leading below applies.
  * - Voicings come from core/voicing. A chart that repeats a progression (C F G Am ×4) is voiced as
  *   ONE loop (the wrap back to the first chord counts) and that voicing is reused on every pass, so a
  *   chord always has the same hand position and bass octave. The RH is kept above the LH's highest
@@ -53,6 +69,7 @@ import type {
   HandsMode,
   Midi,
   NoteEvent,
+  StyleGroup,
   StyleInfo,
   Step,
 } from './types';
@@ -63,8 +80,8 @@ import { DEFAULT_BASS_LOWEST, DEFAULT_RH_RANGE, bassNotes, voiceChord, voiceSequ
 
 /** A chord degree: semitones above the root (see degSemis). */
 type Deg = 'R' | 'b3' | '3' | '5' | 'b5' | '6' | 'b7' | '8';
-type RhSel = 'all' | 'top' | 'bottom' | 'middle' | 'passing' | 'push' | number | { deg: Deg };
-type LhSel = 'bass' | 'root' | 'fifth' | 'octave' | 'approach' | { deg: Deg };
+type RhSel = 'all' | 'top' | 'bottom' | 'middle' | 'upper' | 'second' | 'passing' | 'push' | number | { deg: Deg };
+type LhSel = 'bass' | 'root' | 'fifth' | 'octave' | 'held' | 'inner' | 'approach' | { deg: Deg };
 
 type Cell =
   | { hand: 'R'; beat: number; beats: number; sel: RhSel; velocity: number }
@@ -456,6 +473,106 @@ const DEFS: StyleDef[] = [
       ]);
     },
   },
+  {
+    info: {
+      id: 'broken-octave',
+      name: 'Broken over octaves',
+      description: 'The right hand rolls through the chord in 8ths — low, middle, high, middle — over a left-hand octave held for the whole bar.',
+      difficulty: 2,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Roll a broken chord over a held left-hand octave',
+      bpmRange: [60, 100],
+      drums: { kick: [0, 2.5], snare: [2], hat: [0, 1, 2, 3] },
+      singerFriendly: true,
+    },
+    cells: (bpb) => {
+      const seq: RhSel[] = ['bottom', 1, 'top', 1];
+      return fit(bpb, [
+        L(0, bpb, 'bass', 78),
+        ...range(bpb, 0.5).map((b, i) => R(b, 0.5, seq[i % 4], i === 0 ? 74 : b % 1 === 0 ? 68 : 62)),
+      ]);
+    },
+  },
+  {
+    info: {
+      id: 'rocking',
+      name: 'Rocking 8ths',
+      description: 'The right hand rocks in even 8ths between the top notes of the chord (together) and the bottom note; the left hand holds one note.',
+      difficulty: 2,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Split the chord: top notes together, then the bottom note',
+      bpmRange: [70, 130],
+      drums: { kick: [0, 2], snare: [1, 3], hat: STRAIGHT_8THS },
+      singerFriendly: true,
+    },
+    cells: (bpb) =>
+      fit(bpb, [
+        L(0, bpb, 'held', 76),
+        ...range(bpb, 0.5).map((b, i) => (i % 2 === 0 ? R(b, 0.5, 'upper', b === 0 ? 78 : 70) : R(b, 0.5, 'bottom', 60))),
+      ]),
+  },
+  {
+    info: {
+      id: 'cascade',
+      name: 'Falling cascade',
+      description: 'The right hand falls down the chord in 8ths — high, middle, low — grouped 3 + 3 + 2 so the high note lands on 1, the "and" of 2 and 4; the left hand holds one note.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Fall down the chord in a 3 + 3 + 2 rhythm that crosses the beat',
+      bpmRange: [60, 110],
+      drums: { kick: [0, 1.5, 3], snare: [2], hat: [0, 1, 2, 3] },
+      singerFriendly: true,
+    },
+    cells: (bpb) => {
+      // 'second' (not 'middle') so the simplified 2-note version still falls high, low, low (3 + 3 + 2).
+      const seq: RhSel[] = ['top', 'second', 'bottom', 'top', 'second', 'bottom', 'top', 'second'];
+      return fit(bpb, [
+        L(0, bpb, 'held', 76),
+        ...range(bpb, 0.5).map((b, i) => R(b, 0.5, seq[i % 8], i === 0 ? 78 : i % 8 === 3 || i % 8 === 6 ? 72 : 60)),
+      ]);
+    },
+  },
+  {
+    info: {
+      id: 'ballad-sync',
+      name: 'Syncopated ballad',
+      description: 'Right-hand chords on 1, on the "and" of 2 (held through beat 3) and on 4; the left hand plays root and fifth as quick 8ths, then holds the octave.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Hold a chord across beat 3: 1 … and-of-2 … 4',
+      bpmRange: [60, 100],
+      drums: { kick: [0, 1.5], snare: [1, 3], hat: STRAIGHT_8THS },
+      singerFriendly: true,
+    },
+    cells: (bpb) =>
+      fit(bpb, [
+        L(0, 0.5, 'root', 82), L(0.5, 0.5, 'inner', 70), L(1, bpb - 1, 'octave', 74),
+        R(0, 1.5, 'all', 80), R(1.5, 1.5, 'all', 78), R(3, 1, 'all', 70),
+      ]),
+  },
+  {
+    info: {
+      id: 'kick-bass',
+      name: 'Kick-drum bass',
+      description: 'Right-hand chords on every beat while the left hand plays the root with the kick drum: on 1, the "and" of 3 and the "and" of 4.',
+      difficulty: 3,
+      beatsPerBar: 4,
+      swing: 0.5,
+      newSkill: 'Keep the right hand steady while the left hand plays with the kick',
+      bpmRange: [80, 130],
+      drums: { kick: [0, 2.5, 3.5], snare: [1, 3], hat: STRAIGHT_8THS },
+      singerFriendly: false,
+    },
+    cells: (bpb) =>
+      fit(bpb, [
+        L(0, 1, 'root', 84), L(2.5, 0.5, 'root', 72), L(3.5, 0.5, 'root', 72),
+        ...range(bpb).map((b) => R(b, 1, 'all', b === 0 ? 80 : b % 2 === 0 ? 70 : 66)),
+      ]),
+  },
 ];
 
 const DEF_BY_ID = new Map<string, StyleDef>(DEFS.map((d) => [d.info.id, d]));
@@ -479,14 +596,60 @@ const DEF_BY_ID = new Map<string, StyleDef>(DEFS.map((d) => [d.info.id, d]));
  *  'boogie-shuffle' Swung LH dyads R+5 R+5 R+6 R+6 in 8ths, RH chords on 2 and 4 (3)
  *  'boogie-walk'    Swung LH walk 1 3 5 6 b7 6 5 3 in 8ths, RH chords on 2 and 4 (4)
  *  'boogie-riff'    Boogie-shuffle LH + RH riff b3 3 5 | 8 b7 5 on each chord's root (5)
+ * The five pop patterns from the G-major sheets (misc/rythm-patterns; see SHEET_STYLE_IDS):
+ *  'broken-octave'  RH bottom-middle-top-middle in 8ths over a held LH octave (2)        [sheet P3]
+ *  'rocking'        RH 8ths: upper notes together, then the bottom note; one low LH note held ('held') (2) [sheet P2]
+ *  'cascade'        RH falls top-second-bottom in 8ths, grouped 3+3+2; one low LH note held ('held') (3) [sheet P1]
+ *  'ballad-sync'    RH chords on 1, and-of-2 (held through 3) and 4; LH root, fifth (8ths), held octave (3) [sheet P4]
+ *  'kick-bass'      RH chords on every beat; LH root with the kick on 1, and-of-3, and-of-4 (3) [sheet P5]
  * Each style also defines a DrumPattern for the backing track.
+ * Style ids are stored in jam song ids (`jam-<progression>--<key>--<style>`): never rename one, and
+ * never use '--' in an id. A style's bpmRange also fixes its jam tempo (curriculum.jamBpm), which stored
+ * tempo factors are relative to: changing a bpmRange changes every saved jam's tempo (pinned in jamSongs.test).
  */
 export const STYLES: StyleInfo[] = DEFS.map((d) => d.info);
 
-/** Recommended learning order of style ids (easy → hard). */
+/** Recommended learning order of style ids (easy → hard; difficulties never decrease). */
 export const STYLE_LADDER: string[] = [
-  'whole', 'half', 'pulse', 'broken', 'waltz', 'ballad-push', 'pop8', 'shuffle',
-  'arpeggio', 'reggae', 'alberti', 'boogie-shuffle', 'swing', 'bossa', 'boogie-walk', 'boogie-riff', 'gospel',
+  'whole', 'half', 'pulse', 'broken', 'broken-octave', 'rocking', 'waltz', 'ballad-push', 'ballad-sync', 'pop8',
+  'cascade', 'kick-bass', 'shuffle', 'arpeggio', 'reggae', 'alberti', 'boogie-shuffle', 'swing', 'bossa',
+  'boogie-walk', 'boogie-riff', 'gospel',
+];
+
+// ─── Sheet voicing ──────────────────────────────────────────────────────────
+
+/** RH voicings written on the G-major sheets (misc/rythm-patterns). */
+const SHEET_RH: { chord: Chord; rh: Midi[] }[] = [
+  { chord: { root: 7, quality: 'maj' }, rh: [59, 62, 67] }, // G  = B3 D4 G4
+  { chord: { root: 2, quality: 'maj' }, rh: [62, 66, 69] }, // D  = D4 F#4 A4 (root position, as written)
+  { chord: { root: 4, quality: 'min' }, rh: [59, 64, 67] }, // Em = B3 E4 G4
+  { chord: { root: 0, quality: 'maj' }, rh: [60, 64, 67] }, // C  = C4 E4 G4
+];
+/** The five sheet styles; kick-bass's sheet puts the LH at G2 / D3 E3 C3 (lhLowest 43). */
+const SHEET_STYLES: Record<string, { lhLowest?: Midi }> = {
+  'broken-octave': {}, rocking: {}, cascade: {}, 'ballad-sync': {}, 'kick-bass': { lhLowest: 43 },
+};
+/** The five styles written on the G-major sheets, in picker order (= STYLE_GROUPS 'sheet'). */
+export const SHEET_STYLE_IDS: readonly string[] = ['broken-octave', 'rocking', 'cascade', 'ballad-sync', 'kick-bass'];
+/** The sheet RH voicing for a chord (exact match, bass included, so D/F# never matches). */
+const sheetRhFor = (c: Chord): Midi[] | undefined => SHEET_RH.find((x) => chordsEqual(x.chord, c))?.rh;
+/** True when arrange() will use the sheet voicings (style is a sheet style, not simplified, not opted out, every chord in SHEET_RH). */
+export function sheetVoicingApplies(chart: ChordChart, styleId: string, opts: ArrangeOptions = {}): boolean {
+  return opts.sheetVoicing !== false && !opts.simplify && Object.prototype.hasOwnProperty.call(SHEET_STYLES, styleId)
+    && chart.events.length > 0 && chart.events.every((e) => sheetRhFor(e.chord) !== undefined);
+}
+
+/** Styles grouped for pattern pickers (display order); every style is in exactly one group. */
+export const STYLE_GROUPS: StyleGroup[] = [
+  { id: 'sheet', title: 'Pop piano patterns', blurb: 'Five pop patterns, as written on the G-major sheets.', styleIds: [...SHEET_STYLE_IDS] },
+  { id: 'long', title: 'Long notes', blurb: 'Hold the chord and feel the beat.', styleIds: ['whole', 'half', 'pulse'] },
+  { id: 'broken', title: 'Broken chords', blurb: 'One note at a time.', styleIds: ['broken', 'arpeggio', 'alberti'] },
+  { id: 'pop', title: 'Pop grooves', blurb: 'Driving 8ths and pushes.', styleIds: ['pop8', 'ballad-push'] },
+  {
+    id: 'feels', title: 'Different feels', blurb: 'Waltz, shuffle, reggae, swing, bossa nova and gospel.',
+    styleIds: ['waltz', 'shuffle', 'reggae', 'swing', 'bossa', 'gospel'],
+  },
+  { id: 'boogie', title: 'Blues & boogie', blurb: 'Swung left-hand riffs.', styleIds: ['boogie-shuffle', 'boogie-walk', 'boogie-riff'] },
 ];
 
 export function hasStyle(id: string): boolean {
@@ -520,8 +683,10 @@ export interface ArrangeOptions {
   simplify?: boolean;
   /** Override the style's swing ratio (0.5 straight … ~0.66 swung). */
   swing?: number;
-  /** One LH note instead of octaves: 'bass' and 'octave' cells play the single root. RH unchanged. */
+  /** One LH note instead of octaves: 'bass', 'octave' and 'held' cells play the single root. RH unchanged. */
   lhSimple?: boolean;
+  /** Default true: the five sheet styles play the sheets' own RH voicings when every chord is G, D, Em or C. */
+  sheetVoicing?: boolean;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -691,6 +856,15 @@ interface EventVoices {
   riffBase: Midi;
   root: Midi;
   fifth: Midi;
+  /** 'held': root + 12, or the root when the loop's octaves would rise above HELD_TOP. */
+  held: Midi;
+  /**
+   * A bass lifted above the window (lowest + 18) so a long walk-down steps down (see arrange): it
+   * plays no octave, no degree notes above it and no fifth an octave up, so the RH keeps room above.
+   */
+  high: boolean;
+  /** 'octave': root + 12, or the root itself for a high bass. */
+  octave: Midi;
   bass: Midi[];
   /** Gospel approach (only when the next chord has a different bass). */
   approach?: { note: Midi; rh: Midi[] };
@@ -707,14 +881,18 @@ function pickRh(v: Midi[], sel: Exclude<RhSel, 'passing' | 'push' | { deg: Deg }
       return [v[0]];
     case 'middle':
       return [v[Math.floor(v.length / 2)]];
+    case 'upper':
+      return v.length > 1 ? v.slice(1) : v; // all but the bottom note
+    case 'second':
+      return [v[Math.max(0, v.length - 2)]]; // second from the top
     default:
       return [v[Math.max(0, Math.min(v.length - 1, Math.round(sel)))]];
   }
 }
 
-/** LH notes of a selector; `lhSimple` turns 'bass' and 'octave' into the single root. */
+/** LH notes of a selector; `lhSimple` turns 'bass', 'octave' and 'held' into the single root. */
 function lhFor(ev: EventVoices, sel: Exclude<LhSel, 'approach'>, lhSimple: boolean): Midi[] {
-  if (typeof sel === 'object') return [ev.root + degSemis(sel.deg, ev.chord)];
+  if (typeof sel === 'object') return [ev.high ? ev.root : ev.root + degSemis(sel.deg, ev.chord)];
   switch (sel) {
     case 'bass':
       return lhSimple ? [ev.root] : ev.bass;
@@ -723,8 +901,34 @@ function lhFor(ev: EventVoices, sel: Exclude<LhSel, 'approach'>, lhSimple: boole
     case 'fifth':
       return [ev.fifth];
     case 'octave':
-      return lhSimple ? [ev.root] : [ev.root + 12];
+      return lhSimple ? [ev.root] : [ev.octave];
+    case 'held':
+      return lhSimple ? [ev.root] : [ev.held];
+    case 'inner':
+      return [ev.fifth === ev.root + 12 ? innerTone(ev.chord, ev.root) : ev.fifth];
   }
+}
+
+/** fifthAbove, except that a high bass (see EventVoices.high) takes a chord tone below its octave. */
+function highFifth(chord: Chord, root: Midi, high: boolean): Midi {
+  const f = fifthAbove(chord, root);
+  return high && f === root + 12 ? innerTone(chord, root) : f;
+}
+
+/** Highest 'held' LH note played as the root's octave (A3); a loop that would go higher plays its roots. */
+const HELD_TOP: Midi = 57;
+
+/**
+ * A chord tone strictly between the bass `root` and its octave, for 'inner': the chord's own fifth,
+ * else its root, else its third — the first whose pitch class is not the bass's (G/B → D, Am/G → E).
+ */
+function innerTone(chord: Chord, root: Midi): Midi {
+  const iv = CHORD_INTERVALS[chord.quality];
+  for (const semis of [iv[2], 0, iv[1]]) {
+    const d = (((chord.root + semis - root) % 12) + 12) % 12;
+    if (d !== 0) return root + d;
+  }
+  return root + 12;
 }
 
 /** Trim same-hand same-note overlaps, merge duplicates, drop empty notes, sort. */
@@ -782,7 +986,8 @@ function singleLhCells(cells: Cell[]): Cell[] {
  * Steps are built with buildSteps.
  *
  * id = `${styleId}-${key}-${hash}` where the hash covers the chart (plus the options, when given,
- * so a simplified arrangement never shares an id with the full one). 'waltz' on a chart that is
+ * so a simplified arrangement never shares an id with the full one; `sheetVoicing: false` adds
+ * 'noSheet', so the voice-led version never shares an id with the sheet one). 'waltz' on a chart that is
  * not in 3 re-times it (see retimeChart) and the returned arrangement carries that 3/4 chart.
  */
 export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions = {}): Arrangement {
@@ -795,7 +1000,8 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
   const simplify = opts.simplify ?? false;
   const lhSimple = opts.lhSimple ?? false;
   const rhRange = opts.rhRange ?? DEFAULT_RH_RANGE;
-  const lowest = opts.lhLowest ?? DEFAULT_BASS_LOWEST;
+  const sheet = sheetVoicingApplies(work, styleId, opts);
+  const lowest = opts.lhLowest ?? (sheet ? SHEET_STYLES[styleId].lhLowest : undefined) ?? DEFAULT_BASS_LOWEST;
   const cells = simplify ? singleLhCells(def.cells(bpb)) : def.cells(bpb);
 
   const events = work.events;
@@ -808,27 +1014,50 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
   const period = loopPeriod(events);
   const cyc = <T,>(xs: T[]): T[] => events.map((_e, i) => xs[i % period]);
 
-  // LH: roots voice-led (closest octave to the previous bass) over one pass.
+  // LH: roots voice-led (closest octave to the previous bass) over one pass. With the sheet voicing the
+  // roots stay in the sheets' fixed register instead (the octave from `lowest` up: G2 D2 E2 C2, or
+  // G2 D3 E3 C3 for kick-bass), so the LH never rises into the written RH shapes (G → C would
+  // otherwise lead to a C3 bass whose octave, C4, is the sheet C chord's bottom note).
   const cycleRoots: Midi[] = [];
   let prevRoot: Midi | undefined;
   for (const ev of events.slice(0, period)) {
-    const r = bassNotes(ev.chord, { lowest, previous: prevRoot })[0];
+    const r = bassNotes(ev.chord, { lowest, previous: sheet ? undefined : prevRoot })[0];
     cycleRoots.push(r);
     prevRoot = r;
   }
   // A step down that the bass window would turn into a leap up (C2 → B2 for C → G/B, the floor
   // being C2): play the earlier bass an octave higher instead, so the line walks C3 → B2 → A2.
-  for (let i = period - 2; i >= 0; i--) {
-    if (cycleRoots[i + 1] - cycleRoots[i] >= 10 && cycleRoots[i] + 12 <= lowest + 18) cycleRoots[i] += 12;
+  // A long walk (G F# E D C B A in G) needs more room than the window: it may start up to A3
+  // (lowest + 21) when that lets the whole walk step down, so the one leap lands at the loop's seam
+  // (V back to I) and not inside the walk. Those high basses play without their octave (see `octave`).
+  const liftSteps = (cap: Midi): { lifted: Midi[]; blocked: boolean } => {
+    const lifted = [...cycleRoots];
+    let blocked = false;
+    for (let i = period - 2; i >= 0; i--) {
+      if (lifted[i + 1] - lifted[i] < 10) continue;
+      if (lifted[i] + 12 <= cap) lifted[i] += 12;
+      else blocked = true;
+    }
+    return { lifted, blocked };
+  };
+  if (!sheet) {
+    const normal = liftSteps(lowest + 18);
+    const wide = normal.blocked ? liftSteps(lowest + 21) : normal;
+    cycleRoots.splice(0, period, ...(wide.blocked ? normal : wide).lifted);
   }
   const roots = cyc(cycleRoots);
+  // 'held': one shift for the whole loop (see HELD_TOP), so the held line moves exactly like the roots.
+  const heldShift = Math.max(...cycleRoots) + 12 <= HELD_TOP ? 12 : 0;
   const voices: EventVoices[] = events.map((ev, i) => ({
     chord: ev.chord,
     rh: [],
     riffBase: riffBase(ev.chord, rhRange),
     root: roots[i],
-    fifth: fifthAbove(ev.chord, roots[i]),
-    bass: simplify ? [roots[i]] : [roots[i], roots[i] + 12],
+    fifth: highFifth(ev.chord, roots[i], roots[i] > lowest + 18),
+    held: roots[i] + heldShift,
+    high: roots[i] > lowest + 18,
+    octave: roots[i] > lowest + 18 ? roots[i] : roots[i] + 12,
+    bass: simplify || roots[i] > lowest + 18 ? [roots[i]] : [roots[i], roots[i] + 12],
   }));
   if (usesPassing && events.length >= 2) {
     events.forEach((_ev, i) => {
@@ -850,8 +1079,13 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
     return ns.length ? Math.max(...ns) : -Infinity;
   });
   const floors = lhMax.map((m) => (Number.isFinite(m) ? m + 1 : undefined));
+  // Sheet styles over G/D/Em/C: the sheets' own RH shapes (when they sit above the LH), else voice-led.
+  const sheetRh = sheet ? events.slice(0, period).map((e) => [...sheetRhFor(e.chord)!]) : null;
+  const sheetOk = !!sheetRh && sheetRh.every((v, i) => v[0] >= (floors[i] ?? -Infinity));
   const rh = cyc(
-    voiceSequence(events.slice(0, period).map((e) => e.chord), { range: rhRange, floors: floors.slice(0, period), cyclic: true }),
+    sheetOk
+      ? sheetRh!
+      : voiceSequence(events.slice(0, period).map((e) => e.chord), { range: rhRange, floors: floors.slice(0, period), cyclic: true }),
   );
   const simple = (v: Midi[], chord: Chord): Midi[] => (simplify ? simplifyRh(v, chord) : v);
   voices.forEach((v, i) => {
@@ -933,11 +1167,11 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
   });
 
   const cleaned = cleanNotes(notes);
-  // (lhSimple is appended only when set, so ids of existing option sets are unchanged.)
+  // (lhSimple and noSheet are appended only when set, so ids of existing option sets are unchanged.)
   const extra =
-    opts.simplify || opts.rhRange || opts.lhLowest !== undefined || opts.swing !== undefined || lhSimple
+    (opts.simplify || opts.rhRange || opts.lhLowest !== undefined || opts.swing !== undefined || lhSimple
       ? JSON.stringify(lhSimple ? [simplify, rhRange, lowest, swing, 'lhSimple'] : [simplify, rhRange, lowest, swing])
-      : '';
+      : '') + (opts.sheetVoicing === false ? 'noSheet' : '');
   const modeName = chart.mode === 'minor' ? 'minor' : 'major';
   return {
     id: `${styleId}-${chart.key}-${chartHash(chart, extra)}`,

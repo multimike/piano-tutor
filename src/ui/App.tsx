@@ -7,6 +7,7 @@ import { ColourLabScreen } from './screens/ColourLabScreen';
 import { CourseScreen } from './screens/CourseScreen';
 import { CoursesScreen } from './screens/CoursesScreen';
 import { HomeScreen } from './screens/HomeScreen';
+import { JamScreen } from './screens/JamScreen';
 import { LessonScreen } from './screens/LessonScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { MemoryGameScreen } from './screens/MemoryGameScreen';
@@ -51,6 +52,10 @@ export function App() {
         {(!profile || screen.name === 'profiles') && <ProfilesScreen />}
         {profile && screen.name === 'onboarding' && <OnboardingScreen />}
         {profile && screen.name === 'home' && <HomeScreen />}
+        {profile && screen.name === 'jam' && (
+          <JamScreen key={`${screen.progressionId ?? ''}|${screen.key ?? ''}|${screen.styleId ?? ''}`}
+            progressionId={screen.progressionId} keyName={screen.key} styleId={screen.styleId} />
+        )}
         {profile && screen.name === 'practice' && (
           <PracticeScreen key={`${screen.songId}-${screen.styleId ?? ''}-${screen.level ?? ''}`} songId={screen.songId} styleId={screen.styleId} level={screen.level} />
         )}

@@ -1,13 +1,25 @@
 /**
- * Built-in progressions, songs and the learning path (easy, quick wins first).
+ * Built-in progressions, songs and the learning path (easy, quick wins first), plus the jam glue.
  * Original names only — do not name/attribute commercial songs except the user's chosen
- * "Someone You Loved" chord chart (chords only, no melody/lyrics/signature part).
+ * "Someone You Loved" chord chart (chords only, no melody/lyrics/signature part). The same rule
+ * covers progressionLibrary.ts: chord charts only, and its `heardIn` names a genre or era, never a song.
+ *
+ * Progressions come in two tiers:
+ *  - PROGRESSIONS (order 1–10): the path progressions. Each has a `prog-<id>` built-in song and is
+ *    what getProgression, playableProgressions and LEARNING_PATH use.
+ *  - MORE_PROGRESSIONS (progressionLibrary.ts, order 101+): library-only, reached through Jam.
+ *    ALL_PROGRESSIONS / findProgression cover both tiers.
+ *
+ * Jams: `jam-<progressionId>--<key>--<styleId>` (songIds.ts) is any progression × style × key. findSong
+ * builds it on demand with jamSong(); its chart tempo is jamBpm(style), which must never change
+ * (bestTempoFactor is stored relative to it). Ids are forever. This file never imports jams.ts.
  */
-import type { Chord, ChordChart, ChordQuality, KeyName, Mode, PathStep, Profile, Progression, Song } from './types';
-import { KEYS, chartFromNumerals, chartFromSymbols, chordToRoman, parseChordSymbol, romanToChord } from './theory';
+import type { Chord, ChordChart, ChordQuality, JamCombo, KeyName, Mode, PathStep, Profile, Progression, Song } from './types';
+import { KEYS, chartFromNumerals, chartFromSymbols, chordSymbol, chordToRoman, keyDisplayName, parseChordSymbol, romanToChord } from './theory';
 import { getStyle, hasStyle } from './patterns';
 import { CHRISTMAS_SONGS } from './carols';
-import { isCourseSongId, isPathSongId, PATH_SONG_PREFIX } from './songIds';
+import { isCourseSongId, isJamSongId, isPathSongId, jamSongId, parseJamSongId, PATH_SONG_PREFIX } from './songIds';
+import { MORE_PROGRESSIONS } from './progressionLibrary';
 import { CATALOG } from '../courses/registry';
 import { courseSong } from '../courses/songs';
 
@@ -452,6 +464,54 @@ export function getPathStep(id: string): PathStep | undefined {
   return PATH_STEP_BY_ID.get(id);
 }
 
+/** Path progressions (by order) then the library-only ones (order 101+). */
+export const ALL_PROGRESSIONS: Progression[] = [...PROGRESSIONS, ...MORE_PROGRESSIONS];
+const ANY_PROGRESSION_BY_ID = new Map(ALL_PROGRESSIONS.map((p) => [p.id, p]));
+/** Any progression (path or library) by id; undefined when unknown. getProgression stays path-only. */
+export function findProgression(id: string): Progression | undefined { return ANY_PROGRESSION_BY_ID.get(id); }
+
+/** Jam chart tempo: 60% into the style's bpm range (rounded). NEVER change: bestTempoFactor is relative to it. */
+export function jamBpm(styleId: string): number {
+  if (!hasStyle(styleId)) return FALLBACK_BPM;
+  const [lo, hi] = getStyle(styleId).bpmRange;
+  return Math.round(lo + (hi - lo) * 0.6);
+}
+
+/** The Song for a jam combo. Throws for an unknown progression or style (findSong never throws). */
+export function jamSong(c: JamCombo): Song {
+  const p = findProgression(c.progressionId);
+  if (!p) throw new Error(`Unknown progression: ${c.progressionId}`);
+  const style = getStyle(c.styleId);
+  const keyName = keyDisplayName(c.key, p.mode); // C# minor, not Db minor: matches the chord spelling
+  const keyShort = p.mode === 'minor' ? `${keyName}m` : keyName;
+  return {
+    id: jamSongId(p.id, c.key, c.styleId),
+    title: `${p.name} in ${keyShort} · ${style.name}`,          // "The Pop Axis in G · Broken over octaves"
+    source: 'progression',
+    chart: progressionChart(p, c.key, c.styleId, jamBpm(c.styleId)), // style's beatsPerBar, ≥ 16 bars
+    defaultStyleId: c.styleId,
+    progressionId: p.id,
+    tags: ['jam', p.id, p.mode, c.styleId],
+    notes: jamNotes(p, c.key),
+  };
+}
+
+/**
+ * Practice's "This song" text for a jam. Descriptions name chords in C (or A minor), so in any other key
+ * the jam's own chords come first and the description is labelled with the key it uses.
+ */
+function jamNotes(p: Progression, key: KeyName): string {
+  const head = `${p.numerals.join(' – ')} in ${keyDisplayName(key, p.mode)} ${p.mode}.`;
+  const home = homeKey(p.mode);
+  if (key === home) return `${head} ${p.description}`;
+  const chords: string[] = [];
+  for (const n of p.numerals) {
+    const s = chordSymbol(romanToChord(n, key, p.mode), key, p.mode);
+    if (chords[chords.length - 1] !== s) chords.push(s);
+  }
+  return `${head} Your chords: ${chords.join(' – ')}. Described in ${home} ${p.mode}: ${p.description}`;
+}
+
 /**
  * Built-in or the profile's imported songs. Built-ins win on an id clash.
  * Also resolves the generated exercise songs, so they can be looked up by the id stored in
@@ -459,6 +519,8 @@ export function getPathStep(id: string): PathStep | undefined {
  *  - `path-<stepId>` → songForPathStep(step);
  *  - `course-<lessonId>--<stepId>` → the course lesson step's song (courses/songs courseSong; a 'song'
  *    chart spec resolves built-ins first, then this profile's imported songs). Unknown → undefined.
+ *  - `jam-<progressionId>--<key>--<styleId>` → jamSong(combo) for any progression in ALL_PROGRESSIONS,
+ *    a canonical KeyName (case-sensitive) and a known style. Anything else → undefined (never throws).
  */
 export function findSong(id: string, profile?: Profile): Song | undefined {
   const builtin = BUILTIN_BY_ID.get(id);
@@ -477,10 +539,21 @@ export function findSong(id: string, profile?: Profile): Song | undefined {
       return undefined; // e.g. a step charted from a song this profile does not have
     }
   }
+  if (isJamSongId(id)) {
+    const c = parseJamSongId(id);
+    if (!c || !(KEYS as string[]).includes(c.key) || !findProgression(c.progressionId) || !hasStyle(c.styleId)) return undefined;
+    try { return jamSong({ progressionId: c.progressionId, key: c.key as KeyName, styleId: c.styleId }); } catch { return undefined; }
+  }
   return undefined;
 }
 
-/** Built-in songs followed by the profile's imported songs (imported ids clashing with built-ins are skipped). */
+/**
+ * Built-in songs, then the profile's imported songs (imported ids clashing with built-ins are skipped),
+ * then the profile's jams: every `jam-*` id in activeSongIds (in order) and then in the repertoire,
+ * resolved through findSong. Duplicates and ids that no longer resolve are skipped. This lets
+ * suggestSwitch and relatedSongs see the jams the learner is working on; other generated exercise
+ * songs (path / course) are never listed.
+ */
 export function allSongs(profile?: Profile): Song[] {
   const out = [...BUILTIN_SONGS];
   const seen = new Set(out.map((s) => s.id));
@@ -488,6 +561,15 @@ export function allSongs(profile?: Profile): Song[] {
     if (seen.has(s.id)) continue;
     seen.add(s.id);
     out.push(s);
+  }
+  if (profile) {
+    const jamIds = [...profile.activeSongIds, ...profile.repertoire.map((r) => r.songId)].filter(isJamSongId);
+    for (const id of jamIds) {
+      if (seen.has(id)) continue;
+      seen.add(id);
+      const s = findSong(id, profile);
+      if (s) out.push(s);
+    }
   }
   return out;
 }

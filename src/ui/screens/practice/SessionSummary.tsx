@@ -1,6 +1,10 @@
-/** End-of-session summary: encouragement, stats, transition report, progress you can hear. */
+/**
+ * End-of-session summary: encouragement, stats, transition report, progress you can hear.
+ * Jam songs add "Where next?" (change one thing at a time) and "Back to Jam".
+ */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPathStep, nextPathStep, allSongs } from '../../../core/curriculum';
+import { comboOfSongId } from '../../../core/jams';
 import type { PathStep, Recording, Song } from '../../../core/types';
 import { GUIDE_LEVELS } from '../../../lights/guide';
 import {
@@ -10,6 +14,7 @@ import { useApp, useProfile } from '../../AppContext';
 import { StageBadge, StatTile } from '../../components/common';
 import { formatMs, gapText, isExerciseSong, isPathSong, pct, transitionAdvice } from './helpers';
 import type { SessionResult } from './usePracticeSession';
+import { WhereNext } from './WhereNext';
 
 export interface SummaryProps {
   song: Song;
@@ -20,11 +25,12 @@ export interface SummaryProps {
 const PATH_PASS = 0.85;
 
 export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.Element {
-  const { services, navigate, toast } = useApp();
+  const { services, navigate, toast, unlockAudio } = useApp();
   const profile = useProfile();
   const { summary, progressBefore, progressAfter } = result;
   const { stats, mode } = summary;
   const songId = song.id;
+  const jam = useMemo(() => comboOfSongId(songId), [songId]);
   const stageUp = progressAfter.stage !== progressBefore.stage;
   const headingRef = useRef<HTMLHeadingElement>(null);
 
@@ -251,10 +257,17 @@ export function PracticeSummary({ song, result, onAgain }: SummaryProps): JSX.El
         </section>
       </div>
 
+      {jam && <WhereNext song={song} profile={result.profileAfter} combo={jam} />}
+
       <nav className="pr-sum-actions" aria-label="After the session">
         <button type="button" className="btn btn-primary btn-big" onClick={onAgain}>Again</button>
         <button type="button" className="btn" onClick={() => navigate({ name: 'memory', songId })}>Memory warm-up</button>
         <button type="button" className="btn" onClick={() => navigate({ name: 'colour', songId })}>Colour lab</button>
+        {jam && (
+          <button type="button" className="btn" onClick={() => { void unlockAudio(); navigate({ name: 'jam', ...jam }); }}>
+            Back to Jam
+          </button>
+        )}
         <button type="button" className="btn btn-ghost" onClick={() => navigate({ name: 'home' })}>Home</button>
       </nav>
     </div>

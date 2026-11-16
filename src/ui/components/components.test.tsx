@@ -262,7 +262,7 @@ describe('AppHeader + Toasts with renderWithApp', () => {
     expect(getByTestId('screen').textContent).toBe('profiles');
   });
 
-  it('has five nav buttons in order, and Courses is current on every course screen', () => {
+  it('has six nav buttons in order (Jam second), and Courses is current on every course screen', () => {
     let nav: ((s: Screen) => void) | null = null;
     function NavProbe() {
       nav = useApp().navigate;
@@ -271,7 +271,7 @@ describe('AppHeader + Toasts with renderWithApp', () => {
     const { getByRole } = renderWithApp(<><AppHeader /><NavProbe /></>);
     const main = getByRole('navigation', { name: 'Main' });
     const buttons = within(main).getAllByRole('button');
-    expect(buttons.map(b => b.textContent)).toEqual(['Home', 'Path', 'Courses', 'Library', 'Settings']);
+    expect(buttons.map(b => b.textContent)).toEqual(['Home', 'Jam', 'Path', 'Courses', 'Library', 'Settings']);
     fireEvent.click(within(main).getByRole('button', { name: 'Courses' }));
     expect(within(main).getByRole('button', { name: 'Courses' }).getAttribute('aria-current')).toBe('page');
     const screens: Screen[] = [
@@ -285,6 +285,9 @@ describe('AppHeader + Toasts with renderWithApp', () => {
       expect(within(main).getByRole('button', { name: 'Courses' }).getAttribute('aria-current')).toBe('page');
       expect(within(main).getAllByRole('button').filter(b => b.getAttribute('aria-current'))).toHaveLength(1);
     }
+    act(() => nav!({ name: 'jam', progressionId: 'minor-sway' }));
+    expect(within(main).getByRole('button', { name: 'Jam' }).getAttribute('aria-current')).toBe('page');
+    expect(within(main).getAllByRole('button').filter(b => b.getAttribute('aria-current'))).toHaveLength(1);
     act(() => nav!({ name: 'practice', songId: 'prog-pop-axis' }));
     expect(within(main).getAllByRole('button').filter(b => b.getAttribute('aria-current'))).toHaveLength(0);
   });

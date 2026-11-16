@@ -1,0 +1,126 @@
+/* Jam screen (prefix .jm-) and its pickers. Design tokens only, so light and dark themes both work.
+   One column, max 760px. No animations on anything that shows notes. */
+
+.jm { width: 100%; max-width: 760px; margin: 0 auto; min-width: 0; }
+.jm > * { min-width: 0; }
+.jm-back { margin-left: -8px; }
+.jm-head h1 { margin-bottom: 4px; }
+.jm-head h1:focus { outline: none; }
+.jm-intro { margin: 0; max-width: 60ch; }
+
+/* ─── The three picker cards ─────────────────────────────────────────────── */
+
+.jm-pick {
+  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 8px 12px;
+}
+.jm-pick > * { grid-column: 1 / -1; min-width: 0; margin: 0; }
+.jm-pick > h2 { grid-column: 1; font-size: 1.05rem; color: var(--muted); letter-spacing: 0.01em; }
+.jm-pick > .jm-change { grid-column: 2; }
+
+.jm-pick-title { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.jm-name { font-family: var(--font-display); font-size: 1.3rem; font-weight: 750; overflow-wrap: anywhere; }
+.jm-chords { display: flex; flex-wrap: wrap; gap: 0 4px; overflow-wrap: anywhere; }
+.jm-chord-names { font-weight: 700; color: var(--ink); }
+.jm-feel { font-style: italic; color: var(--teal); }
+.jm-chip-line { display: flex; flex-wrap: wrap; gap: 6px; }
+.jm-chip-line .chip { white-space: normal; }
+.jm-skill { color: var(--ink-2); }
+.jm-grid { margin-top: 2px; }
+
+.jm-dots { display: inline-flex; gap: 3px; align-items: center; }
+.jm-dots i { width: 7px; height: 7px; border-radius: 999px; background: var(--line); }
+.jm-dots i.on { background: var(--accent); }
+
+/* ─── Key picker: always 6 × 2 ───────────────────────────────────────────── */
+
+.jm-keys { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 6px; }
+.jm-key {
+  position: relative; min-height: 44px; min-width: 0; padding: 4px 2px;
+  display: flex; align-items: center; justify-content: center; gap: 2px;
+  border: 1px solid var(--key-white-edge); border-bottom-width: 3px; border-radius: var(--radius-sm);
+  background: var(--key-white); color: var(--key-black);
+  font-family: var(--font-display); font-weight: 700; font-size: 1rem; cursor: pointer;
+}
+.jm-key:hover { border-color: var(--accent); }
+.jm-key[aria-pressed='true'] { background: var(--accent); border-color: var(--accent-strong); color: #2a1702; }
+/* The key face stays light in both themes, so the ✓ is a fixed dark green (≥ 5:1 on --key-white light and dark),
+   not --good, which turns light green in dark mode (1.8:1 on the key). */
+.jm-key-known { font-size: 0.75rem; color: #2f6e3a; }
+.jm-key[aria-pressed='true'] .jm-key-known { color: #2a1702; }
+
+/* ─── Go card ────────────────────────────────────────────────────────────── */
+
+.jm-go { display: flex; flex-direction: column; gap: 10px; border-color: var(--accent); }
+.jm-go > * { margin: 0; }
+.jm-go-title { font-size: 1.15rem; overflow-wrap: anywhere; }
+.jm-status { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; color: var(--ink-2); }
+.jm-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.jm-tip { max-width: 60ch; }
+
+/* ─── Recent jams and progress ───────────────────────────────────────────── */
+
+.jm-section { display: flex; flex-direction: column; gap: 10px; }
+.jm-section > h2 { margin: 0; }
+.jm-empty { margin: 0; }
+
+.jm-recent, .jm-board-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.jm-recent-row {
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 12px;
+  padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
+}
+.jm-recent-info { display: flex; flex-direction: column; gap: 4px; min-width: 0; flex: 1 1 220px; }
+.jm-recent-title { font-weight: 650; overflow-wrap: anywhere; }
+.jm-recent-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+.jm-recent-actions { display: flex; gap: 6px; }
+
+.jm-board-row {
+  display: grid; grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr) auto; align-items: center; gap: 6px 12px;
+  padding: 8px 12px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface);
+}
+.jm-board-name {
+  justify-self: start; text-align: left; border: 0; background: none; padding: 4px 0; min-height: 32px;
+  font-weight: 650; color: var(--ink); cursor: pointer; text-decoration: underline; text-decoration-color: var(--line);
+  text-underline-offset: 3px; overflow-wrap: anywhere;
+}
+.jm-board-name:hover { text-decoration-color: var(--accent); }
+
+/* ─── Pickers (inside Modal) ─────────────────────────────────────────────── */
+
+.jm-picker { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.jm-picker-group { display: flex; flex-direction: column; gap: 6px; }
+.jm-picker-title { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin: 0; }
+.jm-picker-blurb, .jm-picker-empty { margin: 0; }
+.jm-rows { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+
+.jm-row {
+  width: 100%; min-width: 0; text-align: left; display: flex; flex-direction: column; gap: 2px;
+  border: 1px solid var(--line); background: var(--surface); border-radius: var(--radius-sm);
+  padding: 9px 12px; cursor: pointer; color: inherit;
+}
+.jm-row:hover { border-color: var(--accent); }
+.jm-row[aria-pressed='true'] { border-color: var(--accent); background: var(--accent-soft); }
+.jm-row-head { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; }
+.jm-row-name { font-weight: 700; }
+.jm-row-known { color: var(--good); font-weight: 700; }
+.jm-row-numerals { color: var(--muted); overflow-wrap: anywhere; }
+.jm-row-chords { font-weight: 700; color: var(--ink); overflow-wrap: anywhere; }
+.jm-row-feel { font-style: italic; }
+.jm-row-meta { color: var(--ink-2); }
+.jm-level { font-size: 0.75rem; }
+
+.jm-prow { display: flex; align-items: stretch; gap: 6px; }
+.jm-prow-pick { flex: 1 1 auto; }
+.jm-prow-hear { flex: none; align-self: center; }
+
+/* ─── Small screens ──────────────────────────────────────────────────────── */
+
+@media (max-width: 600px) {
+  .jm-pick > h2 { grid-column: 1 / -1; }
+  .jm-pick > .jm-change { grid-column: 1 / -1; order: 1; width: 100%; padding-top: 8px; padding-bottom: 8px; }
+  .jm-actions > .btn { width: 100%; }
+  .jm-recent-actions { width: 100%; }
+  .jm-recent-actions > .btn { flex: 1 1 0; padding-top: 8px; padding-bottom: 8px; }
+  .jm-board-row { grid-template-columns: minmax(0, 1fr); }
+  /* The Hear button stays beside its pattern so it's clear which one it plays. */
+  .jm-prow-hear { padding-left: 9px; padding-right: 9px; }
+}

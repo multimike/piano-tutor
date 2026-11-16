@@ -1,11 +1,25 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { pressKey, readFixture, renderWithApp, settle } from '../testUtils';
+import { createTestServices, pressKey, readFixture, renderWithApp, settle } from '../testUtils';
 import { LibraryScreen } from './LibraryScreen';
 import { chordPreview, titleFromFileName } from './library/libraryUtils';
 import { BUILTIN_SONGS } from '../../core/curriculum';
 import { CHRISTMAS_SONGS } from '../../core/carols';
+import { ALL_PROGRESSIONS, PROGRESSIONS } from '../../core/curriculum';
+import { MORE_PROGRESSIONS, PROGRESSION_GROUPS } from '../../core/progressionLibrary';
+import { useApp } from '../AppContext';
+
+function ScreenProbe(): JSX.Element {
+  const { screen: s } = useApp();
+  return <output data-testid="screen">{JSON.stringify(s)}</output>;
+}
+const current = () => JSON.parse(screen.getByTestId('screen').textContent ?? '{}') as unknown;
+function progCard(id: string): HTMLElement {
+  const el = document.querySelector<HTMLElement>(`[data-progression-id="${id}"]`);
+  if (!el) throw new Error(`no progression card for ${id}`);
+  return el;
+}
 
 function card(songId: string): HTMLElement {
   const el = document.querySelector<HTMLElement>(`[data-song-id="${songId}"]`);
@@ -252,4 +266,90 @@ describe('LibraryScreen Christmas carols', () => {
 
 afterEach(() => {
   vi.useRealTimers();
+});
+
+describe('LibraryScreen: Progressions tab and Jam', () => {
+  it('renders all 36 progressions across the 6 groups, in group order', async () => {
+    renderWithApp(<LibraryScreen />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Progressions' }));
+    expect(ALL_PROGRESSIONS).toHaveLength(36);
+    expect(screen.getByText(/The loops behind thousands of songs — 36 progressions\. Pick one and jam with any pattern in any key\./)).toBeTruthy();
+
+    const groups = [...document.querySelectorAll<HTMLElement>('.lib-prog-group')];
+    expect(groups.map(g => g.dataset.group)).toEqual(PROGRESSION_GROUPS.map(g => g.id));
+    for (const g of PROGRESSION_GROUPS) {
+      expect(screen.getByRole('heading', { level: 3, name: g.title })).toBeTruthy();
+      expect(screen.getByText(g.blurb)).toBeTruthy();
+    }
+    // 10 path progressions keep their SongCard; the 26 library ones get a ProgressionCard.
+    const pathCards = document.querySelectorAll('.lib-prog-group [data-song-id^="prog-"]');
+    const libCards = document.querySelectorAll('.lib-prog-group [data-progression-id]');
+    expect(pathCards).toHaveLength(PROGRESSIONS.length);
+    expect(libCards).toHaveLength(MORE_PROGRESSIONS.length);
+    expect(pathCards.length + libCards.length).toBe(36);
+    // Every card has a "Jam with it" button.
+    expect(screen.getAllByRole('button', { name: /^Jam with it/ })).toHaveLength(36);
+    // The vamps come first and hold only library progressions.
+    expect([...groups[0].querySelectorAll<HTMLElement>('[data-progression-id]')].map(e => e.dataset.progressionId))
+      .toEqual(['vamp-one-four', 'vamp-one-five', 'vamp-minor']);
+  });
+
+  it('a library progression card: level, numerals, chords in C or A minor, heard in, and the known badge', async () => {
+    const { services, profile } = renderWithApp(<LibraryScreen />);
+    services.profiles.update(profile!.id, p => ({ ...p, chordsKnown: ['C', 'G', 'Am', 'F'] }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Progressions' }));
+    const flip = progCard('four-flip');
+    expect(within(flip).getByRole('heading', { level: 3, name: 'The Flip' })).toBeTruthy();
+    expect(within(flip).getByText('Easy')).toBeTruthy();
+    expect(within(flip).getByText('I – IV – vi – V')).toBeTruthy();
+    expect(within(flip).getByText('In C: C – F – Am – G')).toBeTruthy();
+    expect(within(flip).getByText('Heard in: pop and pop-punk choruses')).toBeTruthy();
+    expect(within(flip).getByText('You know these chords ✓')).toBeTruthy();
+    expect(within(flip).getByText('in C')).toBeTruthy();
+
+    const minor = progCard('minor-cadence');
+    expect(within(minor).getByText('In A minor: Am – Dm – E – Am')).toBeTruthy();
+    expect(within(minor).queryByText('You know these chords ✓')).toBeNull();
+    expect(within(progCard('minor-251')).getByText('Hard')).toBeTruthy();
+    expect(within(progCard('jazz-turnaround')).getByText('Medium')).toBeTruthy();
+
+    // The known count covers path (home key) and library (any key) progressions, out of 36.
+    expect(screen.getByText(/You already know the chords for/).textContent).toMatch(/for \d+ of 36\./);
+  });
+
+  it('lists the first three keys you know a library progression in', async () => {
+    const { services, profile } = renderWithApp(<LibraryScreen />);
+    // C, F, G, D, A, E majors: I–V vamp is playable in C, F, G, D and A.
+    services.profiles.update(profile!.id, p => ({ ...p, chordsKnown: ['C', 'F', 'G', 'D', 'A', 'E'] }));
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Progressions' }));
+    expect(within(progCard('vamp-one-five')).getByText('in C, D, F')).toBeTruthy();
+    // Minor keys use the chip label (Em, not E).
+    services.profiles.update(profile!.id, p => ({ ...p, chordsKnown: ['Em', 'Am', 'Bm'] }));
+    await settle();
+    expect(within(progCard('vamp-minor')).getByText('in Em, Bm')).toBeTruthy();
+  });
+
+  it('"Jam with it" opens Jam on that progression (library and path cards)', async () => {
+    const services = createTestServices();
+    const resume = vi.spyOn(services.audio, 'resume');
+    renderWithApp(<><LibraryScreen /><ScreenProbe /></>, { services });
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Progressions' }));
+    fireEvent.click(within(progCard('four-flip')).getByRole('button', { name: /^Jam with it/ }));
+    expect(current()).toEqual({ name: 'jam', progressionId: 'four-flip' });
+    expect(resume).toHaveBeenCalled();
+  });
+
+  it('path progression cards keep Practise and gain "Jam with it"', async () => {
+    renderWithApp(<><LibraryScreen /><ScreenProbe /></>);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Progressions' }));
+    const pop = card('prog-pop-axis');
+    expect(within(pop).getByRole('button', { name: /^Practise/ })).toBeTruthy();
+    fireEvent.click(within(pop).getByRole('button', { name: /^Jam with it\s*: The Pop Axis$/ }));
+    expect(current()).toEqual({ name: 'jam', progressionId: 'pop-axis' });
+  });
 });

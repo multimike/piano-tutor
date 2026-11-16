@@ -1,20 +1,21 @@
 /**
- * Top bar: app name/logo (home), nav (Home, Path, Courses, Library, Settings), MIDI status pill (connected device
+ * Top bar: app name/logo (home), nav (Home, Jam, Path, Courses, Library, Settings), MIDI status pill (connected device
  * name, else "Computer keyboard" — which always works; the reason there's no piano (none plugged in, Web
  * MIDI unsupported or denied) is in the pill's tooltip), current profile avatar+name (click → profiles).
- * Responsive: collapses nav into icons on narrow screens. Sub-screens highlight their section (a lesson,
- * Check or Recap highlights Courses) through NAV_OF.
+ * Responsive: collapses nav into icons on narrow screens; at ≤400px the gaps and paddings shrink so all six
+ * icons fit a 375px phone. Sub-screens highlight their section (a lesson, Check or Recap highlights Courses)
+ * through NAV_OF. Jam (a chord progression × pattern × key) is second because it is the everyday practice spot.
  */
 import type { ReactNode } from 'react';
 import { useApp } from '../AppContext';
 import type { Screen } from '../services';
 import './components.css';
 
-type NavName = 'home' | 'path' | 'courses' | 'library' | 'settings';
+type NavName = 'home' | 'jam' | 'path' | 'courses' | 'library' | 'settings';
 
 /** Which nav item is current on each screen (screens not listed, such as practice, highlight nothing). */
 const NAV_OF: Partial<Record<Screen['name'], NavName>> = {
-  home: 'home', path: 'path', courses: 'courses', course: 'courses', lesson: 'courses', check: 'courses', recap: 'courses',
+  home: 'home', jam: 'jam', path: 'path', courses: 'courses', course: 'courses', lesson: 'courses', check: 'courses', recap: 'courses',
   library: 'library', settings: 'settings',
 };
 
@@ -26,6 +27,7 @@ const svg = (children: ReactNode) => (
 
 const NAV: { name: NavName; label: string; icon: JSX.Element }[] = [
   { name: 'home', label: 'Home', icon: svg(<><path d="M4 11.5 12 5l8 6.5" /><path d="M6.5 10v9h11v-9" /></>) },
+  { name: 'jam', label: 'Jam', icon: svg(<><path d="M9 18V6l10-2v12" /><circle cx="7" cy="18" r="2" /><circle cx="17" cy="16" r="2" /></>) },
   { name: 'path', label: 'Path', icon: svg(<><circle cx="6" cy="18" r="2" /><circle cx="18" cy="6" r="2" /><path d="M8 18h5a3 3 0 0 0 0-6h-2a3 3 0 0 1 0-6h5" /></>) },
   { name: 'courses', label: 'Courses', icon: svg(<><path d="M3 5.5C5.5 4.5 8.5 4.5 12 6.5v13c-3.5-2-6.5-2-9-1z" /><path d="M21 5.5c-2.5-1-5.5-1-9 1v13c3.5-2 6.5-2 9-1z" /></>) },
   { name: 'library', label: 'Library', icon: svg(<><path d="M5 4.5h3v15H5z" /><path d="M10 4.5h3v15h-3z" /><path d="m15.5 5.2 2.9-.8 3.6 14.3-2.9.8z" /></>) },

@@ -34,7 +34,8 @@
     "xm-first",
     "xm-three",
     "xm-festive",
-    "xm-sparkle"
+    "xm-sparkle",
+    "rp-sheet"
   ],
   "lessons": [
     "fs-setup",
@@ -116,7 +117,12 @@
     "xm-deck-halls",
     "xm-jolly-old",
     "xm-intros-endings",
-    "xm-carol-colours"
+    "xm-carol-colours",
+    "rp-broken-octave",
+    "rp-rocking",
+    "rp-cascade",
+    "rp-ballad-sync",
+    "rp-kick-bass"
   ],
   "steps": [
     "fs-setup:r1",
@@ -451,7 +457,34 @@
     "xm-intros-endings:q1",
     "xm-carol-colours:r1",
     "xm-carol-colours:c1",
-    "xm-carol-colours:c2"
+    "xm-carol-colours:c2",
+    "rp-broken-octave:r1",
+    "rp-broken-octave:pr1",
+    "rp-broken-octave:pr2",
+    "rp-broken-octave:pr3",
+    "rp-broken-octave:d1",
+    "rp-rocking:r1",
+    "rp-rocking:pr1",
+    "rp-rocking:pr2",
+    "rp-rocking:pr3",
+    "rp-rocking:d1",
+    "rp-cascade:r1",
+    "rp-cascade:pr1",
+    "rp-cascade:pr2",
+    "rp-cascade:pr3",
+    "rp-cascade:d1",
+    "rp-ballad-sync:r1",
+    "rp-ballad-sync:pr1",
+    "rp-ballad-sync:pr2",
+    "rp-ballad-sync:pr3",
+    "rp-ballad-sync:pr4",
+    "rp-ballad-sync:d1",
+    "rp-kick-bass:r1",
+    "rp-kick-bass:pr1",
+    "rp-kick-bass:pr2",
+    "rp-kick-bass:pr3",
+    "rp-kick-bass:pr4",
+    "rp-kick-bass:d1"
   ],
   "cards": [
     "fs-setup:lit-key",
@@ -609,11 +642,21 @@
     "xm-jolly-old:counted",
     "xm-jolly-old:play-g7",
     "xm-intros-endings:intro-is",
-    "xm-carol-colours:play-csus4"
+    "xm-carol-colours:play-csus4",
+    "rp-broken-octave:style",
+    "rp-broken-octave:octave-bass",
+    "rp-rocking:style",
+    "rp-rocking:rocking-split",
+    "rp-cascade:style",
+    "rp-cascade:cascade-accents",
+    "rp-ballad-sync:style",
+    "rp-ballad-sync:sync-and-of-two",
+    "rp-kick-bass:style",
+    "rp-kick-bass:kick-left"
   ],
   "lessonCounts": {
     "first-steps": 14,
-    "rhythm-patterns": 14,
+    "rhythm-patterns": 19,
     "theory-basics": 14,
     "play-by-ear": 9,
     "colour-chords": 10,

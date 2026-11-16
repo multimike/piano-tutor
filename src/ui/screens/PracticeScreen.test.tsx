@@ -2,10 +2,13 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { findSong } from '../../core/curriculum';
-import { arrange, playerNotes } from '../../core/patterns';
+import { arrange, getStyle, playerNotes, STYLE_GROUPS } from '../../core/patterns';
 import { chartFromSymbols } from '../../core/theory';
-import type { Arrangement, Song } from '../../core/types';
+import type { Arrangement, GuideFrame, Song } from '../../core/types';
+import type { LightDriver } from '../../lights/drivers';
 import { MidiManager } from '../../midi/midiIO';
+import { newSongProgress } from '../../practice/coach';
+import { useApp } from '../AppContext';
 import { createTestServices, playChord, pressKey, renderWithApp, settle } from '../testUtils';
 import { PracticeScreen } from './PracticeScreen';
 import { chordLoop, formatMs, gapText, guideView, keyboardRange, LoopTracker } from './practice/helpers';
@@ -447,5 +450,242 @@ describe('practice helpers', () => {
     const r = keyboardRange(arrange(song.chart, song.defaultStyleId), 21);
     expect(r.hi - r.lo).toBeGreaterThanOrEqual(24);
     expect(r.lo % 12).toBe(0);
+  });
+});
+
+// ─── Jam songs ───────────────────────────────────────────────────────────────
+
+function ScreenProbe(): JSX.Element {
+  const { screen: s } = useApp();
+  return <output data-testid="screen">{JSON.stringify(s)}</output>;
+}
+const current = () => JSON.parse(screen.getByTestId('screen').textContent ?? '{}') as Record<string, unknown>;
+
+const JAM = 'jam-pop-axis--G--broken-octave';
+
+describe('PracticeScreen: jams', () => {
+  it('"← Jam" goes back to Jam with the same picks (non-jam songs keep "← Home")', async () => {
+    renderWithApp(<><PracticeScreen songId={JAM} /><ScreenProbe /></>);
+    await settle();
+    expect(screen.getByRole('heading', { level: 1, name: 'The Pop Axis in G · Broken over octaves' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '← Home' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: '← Jam' }));
+    expect(current()).toEqual({ name: 'jam', progressionId: 'pop-axis', key: 'G', styleId: 'broken-octave' });
+  });
+
+  it('a non-jam song keeps "← Home"', async () => {
+    renderWithApp(<PracticeScreen songId="prog-pop-axis" />);
+    await settle();
+    expect(screen.getByRole('button', { name: '← Home' })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: '← Jam' })).toBeNull();
+  });
+
+  it('shows "Pattern" instead of the remix feel; swapping navigates to the sibling jam and writes nothing', async () => {
+    const { services, profile } = renderWithApp(<><PracticeScreen songId={JAM} /><ScreenProbe /></>);
+    await settle();
+    expect(screen.getByText('Pattern: Broken over octaves')).toBeTruthy();
+    expect(screen.queryByText(/Original feel/)).toBeNull();
+    expect(screen.getByText('Swap pattern')).toBeTruthy();
+    expect(screen.getByText('Same chords and key, another pattern. Each combination keeps its own progress.')).toBeTruthy();
+    // Nothing is excluded: the current pattern is listed and pressed.
+    expect(screen.getByRole('button', { name: /Broken over octaves/, pressed: true })).toBeTruthy();
+
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${getStyle('cascade').name}`) }));
+    expect(current()).toEqual({ name: 'practice', songId: 'jam-pop-axis--G--cascade' });
+    const after = services.profiles.get(profile!.id)!;
+    expect(after.songProgress[JAM]?.styleId).toBeUndefined();
+    expect(after.songProgress['jam-pop-axis--G--cascade']).toBeUndefined();
+  });
+
+  it('a jam ignores a styleId prop and a stored remix: the id decides the pattern', async () => {
+    const services = createTestServices();
+    const p = services.profiles.create('Sam', '🎹');
+    services.profiles.setLastProfileId(p.id);
+    services.profiles.update(p.id, x => ({
+      ...x, songProgress: { ...x.songProgress, [JAM]: { ...newSongProgress(JAM, 1), styleId: 'pop8' } },
+    }));
+    renderWithApp(<PracticeScreen songId={JAM} styleId="waltz" />, { services, withProfile: false });
+    await settle();
+    expect(screen.getByText('Pattern: Broken over octaves')).toBeTruthy();
+    expect(screen.getAllByText('Broken over octaves').length).toBeGreaterThan(0); // header feel chip
+  });
+
+  it('the Key select lists all 12 keys (✓ where every chord is known) and navigates to the sibling jam', async () => {
+    const services = createTestServices();
+    const p = services.profiles.create('Sam', '🎹');
+    services.profiles.setLastProfileId(p.id);
+    services.profiles.update(p.id, x => ({ ...x, chordsKnown: ['G', 'D', 'Em', 'C'] }));
+    renderWithApp(<><PracticeScreen songId={JAM} /><ScreenProbe /></>, { services, withProfile: false });
+    await settle();
+    const select = screen.getByRole('combobox', { name: 'Key' }) as HTMLSelectElement;
+    expect(select.value).toBe('G');
+    const options = [...select.options].map(o => o.textContent);
+    expect(options).toHaveLength(12);
+    expect(options[0]).toBe('C major');
+    expect(options[7]).toBe('G major ✓');
+    expect(options.filter(o => o?.endsWith('✓'))).toEqual(['G major ✓']);
+    expect(screen.getByText('✓ = you know every chord in that key.')).toBeTruthy();
+    fireEvent.change(select, { target: { value: 'D' } });
+    expect(current()).toEqual({ name: 'practice', songId: 'jam-pop-axis--D--broken-octave' });
+    expect(services.profiles.get(p.id)!.songProgress[JAM]).toBeUndefined();
+  });
+
+  it('the Key select: arrow keys only move the selection; Enter, leaving it or "Go to …" opens the key', async () => {
+    renderWithApp(<><PracticeScreen songId={JAM} /><ScreenProbe /></>);
+    await settle();
+    const before = current();
+    const select = screen.getByRole('combobox', { name: 'Key' }) as HTMLSelectElement;
+    select.focus();
+    // Windows / Linux: ArrowDown on a closed select fires change at every step.
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    fireEvent.change(select, { target: { value: 'Ab' } });
+    fireEvent.keyDown(select, { key: 'ArrowDown' });
+    fireEvent.change(select, { target: { value: 'A' } });
+    expect(current()).toEqual(before);
+    expect(document.activeElement).toBe(select);
+    expect(select.value).toBe('A');
+    expect(screen.getByRole('button', { name: 'Go to A major' })).toBeTruthy();
+    fireEvent.keyDown(select, { key: 'Enter' });
+    expect(current()).toEqual({ name: 'practice', songId: 'jam-pop-axis--A--broken-octave' });
+  });
+
+  it('the Key select commits a keyboard-stepped key on blur, and Escape puts it back', async () => {
+    renderWithApp(<><PracticeScreen songId={JAM} /><ScreenProbe /></>);
+    await settle();
+    const before = current();
+    const select = screen.getByRole('combobox', { name: 'Key' }) as HTMLSelectElement;
+    fireEvent.keyDown(select, { key: 'ArrowUp' });
+    fireEvent.change(select, { target: { value: 'Gb' } });
+    fireEvent.keyDown(select, { key: 'Escape' });
+    expect(select.value).toBe('G');
+    fireEvent.blur(select);
+    expect(current()).toEqual(before);
+    fireEvent.keyDown(select, { key: 'ArrowUp' });
+    fireEvent.change(select, { target: { value: 'Gb' } });
+    fireEvent.blur(select);
+    expect(current()).toEqual({ name: 'practice', songId: 'jam-pop-axis--Gb--broken-octave' });
+  });
+
+  it('a minor jam labels its keys as minor keys', async () => {
+    renderWithApp(<PracticeScreen songId="jam-minor-sway--E--rocking" />);
+    await settle();
+    const select = screen.getByRole('combobox', { name: 'Key' }) as HTMLSelectElement;
+    expect(select.value).toBe('E');
+    expect([...select.options].map(o => o.textContent)).toContain('E minor');
+    expect([...document.querySelectorAll('.pr-meta .chip')].map(c => c.textContent)).toContain('E minor');
+  });
+
+  it('a jam in Db minor is shown as C# minor, matching its C#m chords (the id keeps Db)', async () => {
+    renderWithApp(<PracticeScreen songId="jam-minor-sway--Db--pulse" />);
+    await settle();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Minor Sway in C#m');
+    expect([...document.querySelectorAll('.pr-meta .chip')].map(c => c.textContent)).toContain('C# minor');
+    const select = screen.getByRole('combobox', { name: 'Key' }) as HTMLSelectElement;
+    expect(select.value).toBe('Db');
+    expect(select.selectedOptions[0].textContent).toBe('C# minor');
+  });
+
+  it('numerals come from the progression: a Bittersweet Turn jam reads I – III – IV – iv', async () => {
+    renderWithApp(<PracticeScreen songId="jam-bittersweet--C--pulse" />);
+    await settle();
+    expect(screen.getByText('I – III – IV – iv')).toBeTruthy();
+    const list = screen.getByRole('list', { name: 'Chords of the loop with roman numerals' });
+    expect([...list.querySelectorAll('.pr-loop-num')].map(e => e.textContent)).toEqual(['I', 'III', 'IV', 'iv']);
+  });
+
+  it('"As written on your sheet" shows for a sheet pattern on G – D – Em – C, not in another key', async () => {
+    renderWithApp(<PracticeScreen songId="jam-pop-axis--G--cascade" />);
+    await settle();
+    expect(screen.getByText('As written on your sheet')).toBeTruthy();
+  });
+
+  it('no sheet chip for the same pattern in C', async () => {
+    renderWithApp(<PracticeScreen songId="jam-pop-axis--C--cascade" />);
+    await settle();
+    expect(screen.queryByText('As written on your sheet')).toBeNull();
+  });
+
+  it('an unknown jam id shows the friendly empty state', () => {
+    renderWithApp(<PracticeScreen songId="jam-pop-axis--H--cascade" />);
+    expect(screen.getByText("We couldn't find that song")).toBeTruthy();
+  });
+
+  it('lights: every frame sent to the lights during a jam is keys-to-press only (no next, no flash)', async () => {
+    const services = createTestServices();
+    const frames: GuideFrame[] = [];
+    const lights: LightDriver = {
+      id: 'stub', label: 'Stub', render: f => { frames.push(f); }, clear: () => undefined, celebrate: () => undefined, dispose: () => undefined,
+    };
+    const id = 'jam-pop-axis--G--cascade';
+    renderWithApp(<PracticeScreen songId={id} />, { services });
+    await settle();
+    services.lights = lights; // after mount: the app clears services.lights while lit keys are off in settings
+    const song = findSong(id)!;
+    const arr = arrange(song.chart, song.defaultStyleId);
+    const want = (i: number) => [...new Set(playerNotes(arr.steps[i % arr.steps.length], 'both').map(n => n.midi))].sort((a, b) => a - b);
+
+    // Wait mode: right chords, a wrong note, more right chords.
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    expect(frames.length).toBeGreaterThan(0);
+    expect(frames[frames.length - 1].now).toEqual(want(0));
+    for (let i = 0; i < 6; i++) {
+      if (i === 2) playChord(services, [[61, 63, 66].find(m => !want(i).includes(m))!]);
+      playChord(services, want(i));
+      expect(frames[frames.length - 1].now).toEqual(want(i + 1));
+    }
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy());
+    fireEvent.click(screen.getByRole('button', { name: 'Again' }));
+
+    // Play along and Listen first.
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await settle();
+
+    expect(frames.length).toBeGreaterThan(6);
+    for (const f of frames) {
+      expect(f.next).toEqual([]);
+      expect(f.flash).toEqual([]);
+      expect(f.colour).toEqual([]);
+      expect(f.safe).toEqual([]);
+    }
+  });
+});
+
+describe('PracticeScreen: remix (non-jam songs)', () => {
+  it('picking a remix still stores progress.styleId and navigates with it', async () => {
+    const { services, profile } = renderWithApp(<><PracticeScreen songId="prog-pop-axis" /><ScreenProbe /></>);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: new RegExp(`^${getStyle('rocking').name}`) }));
+    expect(services.profiles.get(profile!.id)!.songProgress['prog-pop-axis']?.styleId).toBe('rocking');
+    expect(current()).toEqual({ name: 'practice', songId: 'prog-pop-axis', styleId: 'rocking' });
+  });
+
+  it('the remix list is grouped by pattern family, sheet patterns first, the song\'s own feel left out', async () => {
+    const { container } = renderWithApp(<PracticeScreen songId="prog-pop-axis" />);
+    await settle();
+    const song = findSong('prog-pop-axis')!;
+    const headings = [...container.querySelectorAll('h3.pr-remix-group')];
+    expect(headings.map(h => h.firstChild?.textContent)).toEqual(STYLE_GROUPS.map(g => g.title));
+    expect(headings[0].textContent).toContain('From the sheets');
+    expect(screen.getByText('Remix it')).toBeTruthy();
+    const names = [...container.querySelectorAll('.pr-remix-item .pr-remix-name')].map(e => e.textContent);
+    expect(names).not.toContain(getStyle(song.defaultStyleId).name);
+    expect(names).toHaveLength(STYLE_GROUPS.reduce((n, g) => n + g.styleIds.length, 0) - 1);
+  });
+
+  it('a built-in progression loop offers "Jam with these chords →"', async () => {
+    renderWithApp(<><PracticeScreen songId="prog-sad-axis" /><ScreenProbe /></>);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Jam with these chords →' }));
+    expect(current()).toEqual({ name: 'jam', progressionId: 'sad-axis' });
+  });
+
+  it('path songs and jams do not offer "Jam with these chords →"', async () => {
+    renderWithApp(<PracticeScreen songId={SONG} />);
+    await settle();
+    expect(screen.queryByRole('button', { name: 'Jam with these chords →' })).toBeNull();
   });
 });

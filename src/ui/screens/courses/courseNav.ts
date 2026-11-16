@@ -26,7 +26,7 @@ export function tipScreen(t: TipAction): Screen {
   }
 }
 
-const AUDIO_SCREENS: ReadonlySet<Screen['name']> = new Set<Screen['name']>(['lesson', 'check', 'recap', 'practice', 'memory', 'colour']);
+const AUDIO_SCREENS: ReadonlySet<Screen['name']> = new Set<Screen['name']>(['lesson', 'check', 'recap', 'practice', 'memory', 'colour', 'jam']);
 
 /** True for screens that make sound: call `unlockAudio()` inside the click before navigating there. */
 export function needsAudio(s: Screen): boolean {

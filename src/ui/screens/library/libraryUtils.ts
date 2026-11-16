@@ -1,7 +1,7 @@
 /** Small pure helpers for the Library screen. */
 import type { Song } from '../../../core/types';
 import { getStyle, hasStyle } from '../../../core/patterns';
-import { chartSymbols } from '../../../core/theory';
+import { chartSymbols, keyDisplayName } from '../../../core/theory';
 
 /**
  * Chord preview for a song card: one pass of the loop (the shortest repeating cycle of the chart's
@@ -39,7 +39,7 @@ export function feelLabel(song: Pick<Song, 'source' | 'defaultStyleId'>): string
 
 /** "Db major" / "A minor". */
 export function keyLabel(song: Song): string {
-  return `${song.chart.key} ${song.chart.mode}`;
+  return `${keyDisplayName(song.chart.key, song.chart.mode)} ${song.chart.mode}`;
 }
 
 /** Tempo rounded for display. */

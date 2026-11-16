@@ -1,0 +1,25 @@
+/* PatternGrid (prefix .pg-): a static one-bar rhythm picture. Design tokens only (light + dark).
+   Deliberately no animation and no transitions. */
+
+.pg { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pg-svg { display: block; width: 100%; max-width: 480px; height: auto; overflow: visible; }
+
+.pg-lane-r { fill: color-mix(in srgb, var(--accent-soft) 35%, transparent); }
+.pg-lane-l { fill: color-mix(in srgb, var(--teal-soft) 45%, transparent); }
+.pg-row-label { fill: var(--ink-2); font-family: var(--font-mono); font-size: 10px; font-weight: 600; }
+
+.pg-col-line { stroke: var(--line); stroke-width: 0.6; }
+.pg-beat-line { stroke: var(--muted); stroke-width: 0.9; stroke-opacity: 0.55; }
+.pg-divider { stroke: var(--ink-2); stroke-width: 1; stroke-opacity: 0.6; }
+
+.pg-note-r { fill: var(--accent); }
+.pg-note-l { fill: var(--teal); }
+
+.pg-count { fill: var(--muted); font-family: var(--font-mono); }
+.pg-count-beat { fill: var(--ink-2); font-weight: 700; }
+
+.pg-legend { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 14px; margin: 0; }
+.pg-legend-item { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.pg-key { display: inline-block; width: 14px; height: 8px; border-radius: 3px; vertical-align: middle; }
+.pg-key-r { background: var(--accent); }
+.pg-key-l { background: var(--teal); }

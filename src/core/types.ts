@@ -476,3 +476,21 @@ export interface Profile {
 }
 
 export const MAX_ACTIVE_SONGS = 3;
+
+/** One jam: a progression played with a pattern (style) in a key. Key = minor tonic for minor progressions. */
+export interface JamCombo { progressionId: string; key: KeyName; styleId: string }
+
+export type ProgressionGroupId = 'vamps' | 'pop' | 'rock' | 'classic' | 'minor' | 'jazz-blues';
+export interface ProgressionGroup { id: ProgressionGroupId; title: string; blurb: string }
+/** Catalogue data for a progression (core and library). */
+export interface ProgressionMeta {
+  group: ProgressionGroupId;
+  /** 1–2 Easy, 3 Medium, 4–5 Hard. */
+  level: 1 | 2 | 3 | 4 | 5;
+  /** Genre/era only — never a song title. ≤ 60 chars. */
+  heardIn: string;
+  /** 1–3 style ids that sound great with it, best first. */
+  suggested: string[];
+}
+/** A group of styles for pattern pickers. Every style is in exactly one group. */
+export interface StyleGroup { id: string; title: string; blurb: string; styleIds: string[] }
