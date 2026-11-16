@@ -26,7 +26,7 @@
 /* ─── Song card ─────────────────────────────────────────────────────────── */
 
 .lib-card {
-  display: flex; flex-direction: column; gap: 10px; min-width: 0;
+  display: flex; flex-direction: column; gap: 8px; min-width: 0;
   position: relative; overflow: hidden;
 }
 /* A thin wood-grain rail on top, warming to amber when the song is active. */
@@ -37,12 +37,14 @@
 .lib-card-active { border-color: var(--accent); }
 .lib-card-active::before { background: linear-gradient(90deg, var(--accent), var(--lit-next)); }
 
-.lib-card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px 8px; flex-wrap: wrap; }
+.lib-card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 4px 8px; flex-wrap: wrap; }
+.lib-card-head > .lib-card-title { flex: 1 1 150px; min-width: 0; }
+.chip-sm { font-size: 0.72rem; padding: 1px 7px; }
 .lib-card-titles { flex: 1 1 160px; }
 .lib-card-titles { min-width: 0; }
 .lib-card-title { margin: 0; overflow-wrap: anywhere; }
 .lib-card-artist { margin: 2px 0 0; color: var(--muted); font-size: 0.9rem; }
-.lib-card-badges { display: flex; flex-direction: column; align-items: flex-end; gap: 4px; flex-shrink: 0; }
+.lib-card-badges { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; flex-shrink: 0; }
 
 .lib-meta, .lib-preview-meta {
   display: flex; flex-wrap: wrap; align-items: center; gap: 2px 6px;
@@ -55,10 +57,10 @@
 .lib-desc { margin: 0; color: var(--ink-2); }
 
 /* Chord tiles look like little key caps under a warm light. */
-.lib-chords { display: flex; flex-wrap: wrap; gap: 6px; margin: 2px 0 0; padding: 0; list-style: none; }
+.lib-chords { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 0; list-style: none; }
 .lib-chord {
-  min-width: 2.6em; padding: 4px 8px; text-align: center;
-  font-family: var(--font-display); font-weight: 700; font-size: 0.95rem;
+  min-width: 2.2em; padding: 2px 6px; text-align: center;
+  font-family: var(--font-display); font-weight: 700; font-size: 0.85rem;
   background: var(--key-white); color: var(--key-black);
   border: 1px solid var(--key-white-edge); border-bottom: 3px solid var(--key-white-edge);
   border-radius: 6px;
@@ -66,7 +68,10 @@
 .lib-chord:first-child { border-bottom-color: var(--accent); }
 .lib-chord-more { background: transparent; border-color: transparent; color: var(--muted); font-weight: 600; min-width: 0; }
 
-.lib-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; }
+.lib-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 2px; }
+.lib-actions-icons { display: inline-flex; gap: 0; margin-left: auto; }
+.lib-icon-btn { padding-inline: 7px; min-width: 32px; justify-content: center; }
+.lib-active-on { border-color: var(--good); background: var(--good-soft); color: var(--ink); }
 .lib-actions-minor { gap: 2px; margin-top: -4px; margin-left: -8px; }
 .lib-actions-minor .lib-remove { margin-left: auto; }
 .lib-active { display: inline-flex; align-items: center; gap: 4px; }

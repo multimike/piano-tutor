@@ -1,12 +1,12 @@
 /** One song in the Library: what it is, how it sounds, and what you can do with it. */
-import { useEffect, useId, type ReactNode } from 'react';
+import { Fragment, useEffect, useId, type ReactNode } from 'react';
 import type { Song } from '../../../core/types';
 import { useApp, useProfile } from '../../AppContext';
-import { SOURCE_LABEL, bpmLabel, chordPreview, feelLabel, keyLabel } from './libraryUtils';
+import { SOURCE_LABEL, bpmLabel, chordsUsed, feelLabel, keyLabel } from './libraryUtils';
 import { hasPreview } from './songPreview';
 import { useSongPreview } from './useSongPreview';
 
-/** Under a built-in song's Listen button: what the preview is (and isn't). Built-ins are chord charts only. */
+/** A built-in song's Listen button: what the preview is (and isn't) — its tooltip and screen-reader description. */
 export const LISTEN_NOTE = "Chords and band only — the tune isn't included.";
 
 export interface SongCardProps {
@@ -31,7 +31,7 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
   useEffect(() => () => release?.(titleId), [release, titleId]);
   const active = profile.activeSongIds.includes(song.id);
   const source = SOURCE_LABEL[song.source];
-  const { symbols, more } = chordPreview(song);
+  const { symbols, more } = chordsUsed(song);
   const sr = <span className="cm-sr-only"> {song.title}</span>;
 
   const addActive = () => {
@@ -51,88 +51,86 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
     }
   };
 
+  const builtinNote = song.source === 'builtin';
+  const metaParts = [song.artist, keyLabel(song), bpmLabel(song.chart.bpm), song.chart.beatsPerBar === 3 ? '3/4' : undefined, feelLabel(song)]
+    .filter((x): x is string => !!x);
+
   return (
     <article className={`card lib-card${active ? ' lib-card-active' : ''}`} aria-labelledby={titleId} data-song-id={song.id}>
       <header className="lib-card-head">
-        <div className="lib-card-titles">
-          <h3 id={titleId} className="lib-card-title">{song.title}</h3>
-          {song.artist && <p className="lib-card-artist">{song.artist}</p>}
-        </div>
-        <div className="lib-card-badges">
-          <span className={`chip ${source.cls}`}>{source.text}</span>
-          {song.tags.includes('christmas') && <span className="chip chip-teal">Christmas</span>}
-          {song.chart.beatsPerBar === 3 && <span className="chip" title="Counted in 3: 1 2 3">3/4</span>}
-          {badges}
-        </div>
+        <h3 id={titleId} className="lib-card-title">{song.title}</h3>
+        {(source || song.tags.includes('christmas') || badges) && (
+          <div className="lib-card-badges">
+            {source && <span className={`chip chip-sm ${source.cls}`}>{source.text}</span>}
+            {song.tags.includes('christmas') && <span className="chip chip-sm chip-teal">Christmas</span>}
+            {badges}
+          </div>
+        )}
       </header>
 
       <p className="lib-meta">
-        <span>{keyLabel(song)}</span>
-        <span aria-hidden="true" className="lib-dot">·</span>
-        <span className="mono">{bpmLabel(song.chart.bpm)}</span>
-        <span aria-hidden="true" className="lib-dot">·</span>
-        <span>Feel: {feelLabel(song)}</span>
+        {metaParts.map((part, i) => (
+          <Fragment key={i}>
+            {i > 0 && <span aria-hidden="true" className="lib-dot">·</span>}
+            <span className={part === bpmLabel(song.chart.bpm) ? 'mono' : undefined}>{part}</span>
+          </Fragment>
+        ))}
       </p>
 
       {children}
 
       {symbols.length > 0 && (
-        <ol className="lib-chords" aria-label={`Chords of ${song.title}`}>
-          {symbols.map((s, i) => <li key={i} className="lib-chord">{s}</li>)}
+        <ul className="lib-chords" aria-label={`Chords in ${song.title}`}>
+          {symbols.map(s => <li key={s} className="lib-chord">{s}</li>)}
           {more > 0 && <li className="lib-chord lib-chord-more">+{more}</li>}
-        </ol>
+        </ul>
       )}
 
-      {preview && hasPreview(song) && (
-        <div className="lib-listen-row">
+      <div className="lib-actions">
+        <button
+          type="button"
+          className="btn btn-primary btn-sm"
+          onClick={() => { preview?.stop(); navigate({ name: 'practice', songId: song.id }); }}
+        >
+          Practise{sr}
+        </button>
+        {preview && hasPreview(song) && (
           <button
             type="button"
             className={`btn btn-sm lib-listen-btn${listening ? ' lib-listen-on' : ''}`}
             aria-pressed={listening}
-            aria-describedby={song.source === 'builtin' ? listenNoteId : undefined}
+            aria-describedby={builtinNote ? listenNoteId : undefined}
+            title={builtinNote ? LISTEN_NOTE : undefined}
             onClick={() => preview.toggle(titleId, song)}
           >
             {listening
               ? <><span aria-hidden="true" className="lib-listen-icon">■</span> Stop<span className="cm-sr-only"> listening to {song.title}</span></>
               : <><span aria-hidden="true" className="lib-listen-icon">▶</span> Listen<span className="cm-sr-only"> to {song.title}</span></>}
           </button>
-          {song.source === 'builtin' && <p id={listenNoteId} className="lib-listen-note small muted">{LISTEN_NOTE}</p>}
-        </div>
-      )}
-
-      <div className="lib-actions">
+        )}
+        {builtinNote && <span id={listenNoteId} className="cm-sr-only">{LISTEN_NOTE}</span>}
         <button
           type="button"
-          className="btn btn-primary"
-          onClick={() => { preview?.stop(); navigate({ name: 'practice', songId: song.id }); }}
+          className={`btn btn-sm lib-active-btn${active ? ' lib-active-on' : ''}`}
+          aria-pressed={active}
+          title={active ? 'One of your active songs — click to rest it' : 'Add to your active songs'}
+          onClick={active ? removeActive : addActive}
         >
-          Practise{sr}
+          <span aria-hidden="true">{active ? '✓' : '+'}</span> Active<span className="cm-sr-only">: {song.title}</span>
         </button>
-        {active ? (
-          <span className="lib-active">
-            <span className="chip chip-good">Active ✓</span>
-            <button type="button" className="btn btn-ghost btn-sm" onClick={removeActive}>
-              Remove<span className="cm-sr-only"> {song.title} from active songs</span>
+        <span className="lib-actions-icons">
+          <button type="button" className="btn btn-ghost btn-sm lib-icon-btn" title="Memory game" onClick={() => navigate({ name: 'memory', songId: song.id })}>
+            <span aria-hidden="true">🧠</span><span className="cm-sr-only">Memory game: {song.title}</span>
+          </button>
+          <button type="button" className="btn btn-ghost btn-sm lib-icon-btn" title="Colour lab" onClick={() => navigate({ name: 'colour', songId: song.id })}>
+            <span aria-hidden="true">🎨</span><span className="cm-sr-only">Colour lab: {song.title}</span>
+          </button>
+          {onRemove && (
+            <button type="button" className="btn btn-ghost btn-sm lib-icon-btn btn-danger" title="Remove from library" onClick={() => onRemove(song)}>
+              <span aria-hidden="true">🗑</span><span className="cm-sr-only">Remove from library: {song.title}</span>
             </button>
-          </span>
-        ) : (
-          <button type="button" className="btn" onClick={addActive}>
-            Add to active{sr}
-          </button>
-        )}
-      </div>
-      <div className="lib-actions lib-actions-minor">
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate({ name: 'memory', songId: song.id })}>
-          <span aria-hidden="true">🧠</span> Memory game{sr}
-        </button>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => navigate({ name: 'colour', songId: song.id })}>
-          <span aria-hidden="true">🎨</span> Colour lab{sr}
-        </button>
-        {onRemove && (
-          <button type="button" className="btn btn-ghost btn-sm btn-danger lib-remove" onClick={() => onRemove(song)}>
-            Remove from library<span className="cm-sr-only">: {song.title}</span>
-          </button>
-        )}
+          )}
+        </span>
       </div>
     </article>
   );

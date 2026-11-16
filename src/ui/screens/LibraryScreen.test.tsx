@@ -44,14 +44,18 @@ describe('LibraryScreen', () => {
     expect(screen.getByRole('heading', { level: 1, name: 'Library' })).toBeTruthy();
     const c = card('someone-you-loved-chords');
     expect(within(c).getByText('Db major')).toBeTruthy();
-    expect(within(c).getByText('Feel: Ballad pulse')).toBeTruthy();
+    expect(within(c).getByText('Ballad pulse')).toBeTruthy();
+    // Built-in cards carry no "Song" chip: every card is a song.
+    expect(within(c).queryByText('Song')).toBeNull();
 
-    fireEvent.click(within(c).getByRole('button', { name: /^Add to active/ }));
+    const activeBtn = () => within(card('someone-you-loved-chords')).getByRole('button', { name: /^Active/ });
+    expect(activeBtn().getAttribute('aria-pressed')).toBe('false');
+    fireEvent.click(activeBtn());
     await settle();
     expect(services.profiles.get(profile!.id)?.activeSongIds).toContain('someone-you-loved-chords');
-    expect(within(card('someone-you-loved-chords')).getByText('Active ✓')).toBeTruthy();
+    expect(activeBtn().getAttribute('aria-pressed')).toBe('true');
 
-    fireEvent.click(within(card('someone-you-loved-chords')).getByRole('button', { name: /^Remove .* from active songs/ }));
+    fireEvent.click(activeBtn());
     await settle();
     expect(services.profiles.get(profile!.id)?.activeSongIds).not.toContain('someone-you-loved-chords');
   });
@@ -60,7 +64,7 @@ describe('LibraryScreen', () => {
     const { services, profile } = renderWithApp(<LibraryScreen />);
     services.profiles.setActiveSongs(profile!.id, ['prog-pop-axis', 'prog-sad-axis', 'prog-lift']);
     await settle();
-    fireEvent.click(within(card('someone-you-loved-chords')).getByRole('button', { name: /^Add to active/ }));
+    fireEvent.click(within(card('someone-you-loved-chords')).getByRole('button', { name: /^Active/ }));
     await settle();
     expect(services.profiles.get(profile!.id)?.activeSongIds).not.toContain('someone-you-loved-chords');
   });
@@ -117,7 +121,7 @@ describe('LibraryScreen', () => {
     expect(saved.activeSongIds).toContain(song.id);
     const c = card(song.id);
     expect(within(c).getByText('Your import')).toBeTruthy();
-    expect(within(c).getByText('Feel: Your MIDI part')).toBeTruthy();
+    expect(within(c).getByText('Your MIDI part')).toBeTruthy();
 
     // Remove it again (with confirmation).
     fireEvent.click(within(c).getByRole('button', { name: /Remove from library/ }));
@@ -172,7 +176,7 @@ describe('LibraryScreen', () => {
     expect(within(c).getByRole('heading', { name: 'Four chords' })).toBeTruthy();
     expect(within(c).getByText('Your snippet')).toBeTruthy();
     expect(within(c).getByText('C major')).toBeTruthy();
-    expect(within(c).getByText('Feel: Your own playing')).toBeTruthy();
+    expect(within(c).getByText('Your own playing')).toBeTruthy();
 
     // Removing it talks about recording, not importing.
     fireEvent.click(within(c).getByRole('button', { name: /Remove from library/ }));

@@ -15,6 +15,13 @@ export function chordPreview(song: Song, max = 8): { symbols: string[]; more: nu
   return { symbols: cycle.slice(0, max), more: Math.max(0, cycle.length - max) };
 }
 
+/** The chords a song uses, each once, in the order they first appear (at most `max`; `more` = the rest). */
+export function chordsUsed(song: Song, max = 8): { symbols: string[]; more: number } {
+  const seen: string[] = [];
+  for (const s of chartSymbols(song.chart)) if (!seen.includes(s)) seen.push(s);
+  return { symbols: seen.slice(0, max), more: Math.max(0, seen.length - max) };
+}
+
 function shortestCycle(seq: string[]): string[] {
   const n = seq.length;
   for (let p = 1; p < n; p++) {
@@ -47,8 +54,9 @@ export function bpmLabel(bpm: number): string {
   return `${Math.round(bpm)} bpm`;
 }
 
-export const SOURCE_LABEL: Record<Song['source'], { text: string; cls: string }> = {
-  builtin: { text: 'Song', cls: 'chip-accent' },
+/** The card's source chip; built-in songs have none (every card is a song). */
+export const SOURCE_LABEL: Record<Song['source'], { text: string; cls: string } | undefined> = {
+  builtin: undefined,
   progression: { text: 'Progression', cls: 'chip-teal' },
   imported: { text: 'Your import', cls: 'chip-good' },
   recorded: { text: 'Your snippet', cls: 'chip-good' },
