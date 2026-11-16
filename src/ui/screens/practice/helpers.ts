@@ -392,7 +392,7 @@ export function swungTune(notes: NoteEvent[], swing: number): NoteEvent[] {
 }
 
 /**
- * True when the song's singer is the app humming a built-in tune (a carol's, core/carolTunes) rather
+ * True when the song's singer is the app humming a built-in tune (a carol's or a Swedish song's) rather
  * than a singer track recorded in an imported file.
  */
 export function hummedTune(song: Song): boolean {

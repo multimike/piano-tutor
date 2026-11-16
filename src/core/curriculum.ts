@@ -18,6 +18,7 @@ import type { Chord, ChordChart, ChordQuality, JamCombo, KeyName, Mode, PathStep
 import { KEYS, chartFromNumerals, chartFromSymbols, chordSymbol, chordToRoman, keyDisplayName, parseChordSymbol, romanToChord } from './theory';
 import { getStyle, hasStyle } from './patterns';
 import { CHRISTMAS_SONGS } from './carols';
+import { SWEDISH_CHRISTMAS_SONGS } from './julsanger';
 import { isCourseSongId, isJamSongId, isPathSongId, jamSongId, parseJamSongId, PATH_SONG_PREFIX } from './songIds';
 import { MORE_PROGRESSIONS } from './progressionLibrary';
 import { CATALOG } from '../courses/registry';
@@ -263,9 +264,11 @@ export function notesInKey(song: Song, chart: ChordChart): string | undefined {
  *    key Db major, 4/4, 110 bpm, chords Db Gb Ab Bbm one per bar, repeated 4 times,
  *    defaultStyleId 'pulse', notes: explain it's the chord loop only; import the real part as MIDI.
  *  - the Christmas carols (core/carols: public-domain carols, chord charts with their tune hummed as a
- *    wordless singer track — never lyrics; ids `carol-*`, tag 'christmas').
+ *    wordless singer track — never lyrics; ids `carol-*`, tag 'christmas');
+ *  - the Swedish Christmas songs (core/julsanger: public-domain svenska julsånger, built like the carols;
+ *    ids `jul-*`, tags 'christmas' and 'swedish').
  */
-export const BUILTIN_SONGS: Song[] = [...PROGRESSIONS.map(progressionSong), SOMEONE_YOU_LOVED, ...CHRISTMAS_SONGS];
+export const BUILTIN_SONGS: Song[] = [...PROGRESSIONS.map(progressionSong), SOMEONE_YOU_LOVED, ...CHRISTMAS_SONGS, ...SWEDISH_CHRISTMAS_SONGS];
 
 const BUILTIN_BY_ID = new Map(BUILTIN_SONGS.map((s) => [s.id, s]));
 

@@ -59,7 +59,7 @@ export function previewStart(notes: readonly NoteEvent[], beatsPerBar: number, b
  *
  * A preview doesn't loop, so when the track has a pickup, notes starting in its last pickup-length of
  * the window (up to `songBeats`, where the song ends) are left out: there they are the pickup into the
- * next pass or bar (a carol's tune repeats its pickup at the end of every pass, see carolTuneNotes), and
+ * next pass or bar (a carol's tune repeats its pickup at the end of every pass, see tuneNotes), and
  * would lead into nothing after the cadence.
  */
 export function trackWindow(

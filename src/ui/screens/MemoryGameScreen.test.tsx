@@ -35,6 +35,22 @@ async function listen(): Promise<void> {
 }
 
 describe('MemoryGameScreen', () => {
+  it('plays a Swedish song in A minor (Staffan): Listen plays a phrase of its chords', async () => {
+    const services = createTestServices();
+    const phrases: NoteEvent[][] = [];
+    vi.spyOn(services.audio, 'playNotes').mockImplementation(notes => {
+      phrases.push(notes);
+      return Promise.resolve();
+    });
+    renderWithApp(<MemoryGameScreen songId="jul-staffan" />, { services });
+    await settle();
+    expect(screen.getByRole('heading', { name: 'Memory game' })).toBeTruthy();
+    await listen();
+    expect(phrases).toHaveLength(1);
+    expect(phrases[0].length).toBeGreaterThan(0);
+    expect(screen.getByRole('heading', { name: 'Your turn' })).toBeTruthy();
+  });
+
   it('plays a phrase, takes the answer and celebrates; two wins level up and save the best', async () => {
     const { services, profile, phrases, stopAll, unmount } = setup();
     await settle();

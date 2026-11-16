@@ -31,7 +31,7 @@
  *    and 16 (the score's own chords).
  *  - Jolly Old Saint Nicholas bar 15 is Dm:2 G7:2 (the beat-1 D is not in F; the sources imply ii–V).
  */
-import { carolTuneNotes, CAROL_TUNES } from './carolTunes';
+import { tuneNotes, CAROL_TUNES } from './carolTunes';
 import { chartFromBars } from './chartText';
 import type { KeyName, Mode, Song } from './types';
 
@@ -144,9 +144,9 @@ function carolSong(def: CarolDef, info: CarolInfo): Song {
     tags: ['christmas', 'carol', def.beatsPerBar === 3 ? 'three-four' : 'four-four'],
     notes: CAROL_NOTES + (info.pickup ? CAROL_PICKUP_NOTE : ''),
   };
-  // The tune, hummed: the whole chart (every repeat), pickups included (see carolTuneNotes).
+  // The tune, hummed: the whole chart (every repeat), pickups included (see tuneNotes).
   if (tune) {
-    song.backingTracks = [{ name: 'Tune', role: 'singer', sound: 'voice', notes: carolTuneNotes(tune, def.beatsPerBar, def.repeats ?? 1) }];
+    song.backingTracks = [{ name: 'Tune', role: 'singer', sound: 'voice', notes: tuneNotes(tune, def.beatsPerBar, def.repeats ?? 1) }];
   }
   return song;
 }

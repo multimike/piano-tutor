@@ -796,6 +796,38 @@ describe('PracticeScreen: Key and Transpose', () => {
     expect(new Set(record.mock.calls[record.mock.calls.length - 1][2])).toEqual(new Set(['G', 'C', 'D', 'D7', 'A7']));
   });
 
+  it('a Swedish song in A minor (Staffan): minor keys, "A minor (original)"; in D minor its chords and hummed tune move', async () => {
+    const STAFFAN = 'jul-staffan';
+    const services = createTestServices();
+    const startBacking = vi.spyOn(services.audio, 'startBacking');
+    const { saved } = setup(STAFFAN, { stage: 'singer' }, { services });
+    await settle();
+    expect(screen.getByRole('heading', { level: 1, name: 'Staffan var en stalledräng' })).toBeTruthy();
+    expect(keySelect().value).toBe('A');
+    const options = [...keySelect().options].map(o => o.textContent);
+    expect(options).toHaveLength(12);
+    expect(options).toContain('A minor (original)');
+    expect(options.every(o => o!.includes('minor'))).toBe(true);
+    expect(headerChips()).toContain('A minor');
+    expect(new Set(loopSymbols())).toEqual(new Set(['Am', 'E7', 'Dm']));
+
+    fireEvent.change(keySelect(), { target: { value: 'D' } });
+    expect(saved().key).toBe('D');
+    expect(headerChips()).toContain('D minor');
+    expect(new Set(loopSymbols())).toEqual(new Set(['Dm', 'A7', 'Gm']));
+
+    fireEvent.click(screen.getByRole('button', { name: 'Play along' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    await settle();
+    const opts = startBacking.mock.calls[0][0] as BackingOptions;
+    expect(opts.arrangement.chart.key).toBe('D');
+    expect(opts.arrangement.chart.mode).toBe('minor');
+    const written = findSong(STAFFAN)!.backingTracks![0].notes;
+    const sung = opts.tracks!.find(t => t.part === 'singer')!.notes;
+    expect(sung.map(n => n.midi)).toEqual(written.map(n => n.midi + 5)); // A minor → D minor: up a fourth
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
   it('a jam keeps its own Key (navigates, no "(original)"); a path step has no Key; both have Transpose', async () => {
     setup(JAM);
     await settle();

@@ -5,6 +5,7 @@ import type { BackingHandle, BackingOptions } from '../../../audio/audioEngine';
 import { buildBackingTimeline } from '../../../audio/backingTimeline';
 import { BUILTIN_SONGS } from '../../../core/curriculum';
 import { CHRISTMAS_SONGS } from '../../../core/carols';
+import { SWEDISH_CHRISTMAS_SONGS } from '../../../core/julsanger';
 import { arrange } from '../../../core/patterns';
 import { KEYS } from '../../../core/theory';
 import type { NoteEvent, Song } from '../../../core/types';
@@ -128,8 +129,8 @@ describe('songPreview (what Listen plays)', () => {
     expect(tl.events.some(e => e.type === 'note' && (e.part === 'band' || e.part === 'singer'))).toBe(false);
   });
 
-  it('a carol plays its arrangement and band with its tune hummed (the singer track)', () => {
-    for (const carol of CHRISTMAS_SONGS) {
+  it('a carol or a Swedish Christmas song plays its arrangement and band with its tune hummed (the singer track)', () => {
+    for (const carol of [...CHRISTMAS_SONGS, ...SWEDISH_CHRISTMAS_SONGS]) {
       const plan = previewPlan(carol);
       expect(plan?.kind).toBe('backing');
       if (plan?.kind !== 'backing') return;
@@ -198,6 +199,22 @@ describe('songPreview (what Listen plays)', () => {
     const bells = buildBackingTimeline((previewPlan(CHRISTMAS_SONGS.find(s => s.id === 'carol-jingle-bells')!) as Extract<ReturnType<typeof previewPlan>, { kind: 'backing' }>).options);
     expect(bells.pickup).toEqual([]);
     expect(bells.leadBeats).toBe(0);
+  });
+
+  it('a Swedish song\'s pickup is heard too: Hosianna leads in with G4–F4; Staffan (A minor) starts on beat 0', () => {
+    const plan = previewPlan(builtin('jul-hosianna'));
+    if (plan?.kind !== 'backing') throw new Error('expected a backing plan');
+    const tl = buildBackingTimeline(plan.options);
+    expect(tl.countIn).toEqual([]);
+    expect(tl.pickup.map(e => [e.beat, e.type === 'note' && e.part, e.type === 'note' && e.midi])).toEqual([[-1, 'singer', 67], [-0.25, 'singer', 65]]);
+    expect(tl.leadBeats).toBe(1);
+    const staffan = previewPlan(builtin('jul-staffan'));
+    if (staffan?.kind !== 'backing') throw new Error('expected a backing plan');
+    expect(staffan.options.arrangement.chart.key).toBe('A');
+    expect(staffan.options.arrangement.chart.mode).toBe('minor');
+    const st = buildBackingTimeline(staffan.options);
+    expect(st.pickup).toEqual([]);
+    expect(st.events.find(e => e.type === 'note' && e.part === 'singer')).toMatchObject({ beat: 0, midi: 69 });
   });
 
   it('an imported song plays its whole part with its band and singer tracks', () => {

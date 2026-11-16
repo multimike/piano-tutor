@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { CAROL_INFO, CHRISTMAS_SONGS } from './carols';
-import { CAROL_TUNES, carolTuneNotes, parseTune, type TuneNote } from './carolTunes';
-import { chordAtBeat, chordPitchClasses, chordSymbol, parseNoteName } from './theory';
+import { CAROL_TUNES, parseTune, tuneNotes } from './carolTunes';
+import { chordAtBeat, chordSymbol, parseNoteName } from './theory';
+import { noteStart as at, offChordNotes, trackOverlaps, tuneShapeProblems } from './tuneTestUtils';
 import type { NoteEvent, Song } from './types';
 
-const EPS = 1e-9;
 const LOWEST = parseNoteName('G3');
 const g4 = parseNoteName('G4');
 const c5 = parseNoteName('C5');
@@ -32,8 +32,6 @@ const songOf = (id: string): Song => {
   return s;
 };
 const tuneOf = (s: Song) => parseTune(CAROL_TUNES[s.id], s.chart.beatsPerBar);
-/** A transcribed note's start in beats from bar 1 (the pickup is negative). */
-const at = (n: TuneNote, bpb: number) => (n.bar - 1) * bpb + n.beat;
 const passBeats = (s: Song) => tuneOf(s).bars * s.chart.beatsPerBar;
 
 describe('carol tunes', () => {
@@ -54,20 +52,7 @@ describe('carol tunes', () => {
   });
 
   it('notes stay inside the pass (the pickup ends on bar 1), in order, never overlapping', () => {
-    for (const s of CHRISTMAS_SONGS) {
-      const bpb = s.chart.beatsPerBar;
-      const { notes, pickupBeats } = tuneOf(s);
-      expect(notes.length, s.id).toBeGreaterThan(0);
-      for (const n of notes) {
-        expect(n.beats, s.id).toBeGreaterThan(0);
-        expect(at(n, bpb), s.id).toBeGreaterThanOrEqual(-pickupBeats - EPS);
-        expect(at(n, bpb) + n.beats, s.id).toBeLessThanOrEqual(passBeats(s) + EPS);
-        if (n.bar === 0) expect(at(n, bpb) + n.beats, s.id).toBeLessThanOrEqual(EPS);
-      }
-      for (let i = 1; i < notes.length; i++) {
-        expect(at(notes[i - 1], bpb) + notes[i - 1].beats, `${s.id} note ${i}`).toBeLessThanOrEqual(at(notes[i], bpb) + EPS);
-      }
-    }
+    for (const s of CHRISTMAS_SONGS) expect(tuneShapeProblems(s, CAROL_TUNES[s.id]), s.id).toEqual([]);
   });
 
   it('stays in a hummable range: G3 to A5', () => {
@@ -83,15 +68,8 @@ describe('carol tunes', () => {
   it('fits the chart: the note on every beat 1 and every chord change is a chord tone, apart from the judged ones', () => {
     const found: string[] = [];
     for (const s of CHRISTMAS_SONGS) {
-      const bpb = s.chart.beatsPerBar;
-      const { notes } = tuneOf(s);
-      // Every bar starts a chord event (chartFromBars), so the events' starts are every beat 1 and every change.
-      for (const e of s.chart.events.filter((x) => x.startBeat < passBeats(s) - EPS)) {
-        const n = notes.find((x) => x.bar > 0 && at(x, bpb) <= e.startBeat + EPS && e.startBeat < at(x, bpb) + x.beats - EPS);
-        if (!n) continue; // a rest
-        if (chordPitchClasses(e.chord).includes(parseNoteName(n.pitch) % 12)) continue;
-        const key = `${s.id}@${Math.floor(e.startBeat / bpb) + 1}:${e.startBeat % bpb}`;
-        expect(JUDGED_NON_CHORD_TONES[key], `${key}: ${n.pitch} over ${chordSymbol(e.chord, s.chart.key)}`).toBeDefined();
+      for (const { key, what } of offChordNotes(s, CAROL_TUNES[s.id])) {
+        expect(JUDGED_NON_CHORD_TONES[key], `${key}: ${what}`).toBeDefined();
         found.push(key);
       }
     }
@@ -110,16 +88,11 @@ describe('carol tunes', () => {
   });
 });
 
-describe('carolTuneNotes (the singer track)', () => {
+describe('tuneNotes (the singer track)', () => {
   const track = (id: string): NoteEvent[] => songOf(id).backingTracks![0].notes;
 
   it('never overlaps itself, pickups and loop ends included', () => {
-    for (const s of CHRISTMAS_SONGS) {
-      const notes = track(s.id);
-      for (let i = 1; i < notes.length; i++) {
-        expect(notes[i - 1].startBeat + notes[i - 1].beats, `${s.id} note ${i}`).toBeLessThanOrEqual(notes[i].startBeat + EPS);
-      }
-    }
+    for (const s of CHRISTMAS_SONGS) expect(trackOverlaps(track(s.id)), s.id).toEqual([]);
   });
 
   it('We Wish: pickup in the count-in, then three identical passes, each ending C5 (2 beats) + the G4 pickup', () => {
@@ -191,8 +164,8 @@ describe('parseTune', () => {
     expect(() => parseTune({ pickup: 'G3:3', bars: 'C4:3' }, 3)).toThrow(/pickup/);
   });
 
-  it('carolTuneNotes repeats the pickup before every pass and at the loop end', () => {
-    const notes = carolTuneNotes({ pickup: 'G4', bars: 'C5:3 | E5:3' }, 3, 2);
+  it('tuneNotes repeats the pickup before every pass and at the loop end', () => {
+    const notes = tuneNotes({ pickup: 'G4', bars: 'C5:3 | E5:3' }, 3, 2);
     expect(notes.map((n) => [n.midi, n.startBeat, n.beats])).toEqual([
       [g4, -1, 1], [c5, 0, 3], [parseNoteName('E5'), 3, 2], [g4, 5, 1],
       [c5, 6, 3], [parseNoteName('E5'), 9, 2], [g4, 11, 1],

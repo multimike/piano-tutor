@@ -4,6 +4,7 @@ import type { Course } from '../courses/types';
 import { chartFromSymbols, chartSymbols, keyToPc } from './theory';
 import { STYLES, getStyle } from './patterns';
 import { CHRISTMAS_SONGS } from './carols';
+import { SWEDISH_CHRISTMAS_SONGS } from './julsanger';
 import { courseSongId, isExerciseSongId } from './songIds';
 import { CATALOG } from '../courses/registry';
 import {
@@ -204,19 +205,19 @@ describe('BUILTIN_SONGS', () => {
     expect(new Set(ids).size).toBe(ids.length);
     for (const p of PROGRESSIONS) expect(ids).toContain(`prog-${p.id}`);
     expect(ids).toContain('someone-you-loved-chords');
-    expect(BUILTIN_SONGS).toHaveLength(PROGRESSIONS.length + 1 + CHRISTMAS_SONGS.length);
+    expect(BUILTIN_SONGS).toHaveLength(PROGRESSIONS.length + 1 + CHRISTMAS_SONGS.length + SWEDISH_CHRISTMAS_SONGS.length);
   });
 
-  it('includes every Christmas carol (carol-* ids, tagged christmas), findable and in the Library list', () => {
+  it('includes every Christmas carol (carol-* ids) and Swedish Christmas song (jul-*), tagged christmas, findable and in the Library list', () => {
     const ids = BUILTIN_SONGS.map((s) => s.id);
-    for (const carol of CHRISTMAS_SONGS) {
-      expect(carol.id.startsWith('carol-')).toBe(true);
+    for (const carol of [...CHRISTMAS_SONGS, ...SWEDISH_CHRISTMAS_SONGS]) {
+      expect(carol.id.startsWith(CHRISTMAS_SONGS.includes(carol) ? 'carol-' : 'jul-')).toBe(true);
       expect(carol.tags).toContain('christmas');
       expect(ids).toContain(carol.id);
       expect(findSong(carol.id)).toBe(carol);
       expect(allSongs()).toContain(carol);
     }
-    expect(BUILTIN_SONGS.slice(PROGRESSIONS.length + 1)).toEqual(CHRISTMAS_SONGS);
+    expect(BUILTIN_SONGS.slice(PROGRESSIONS.length + 1)).toEqual([...CHRISTMAS_SONGS, ...SWEDISH_CHRISTMAS_SONGS]);
   });
 
   it('never lists generated exercise songs (path / course) as built-ins', () => {

@@ -4,8 +4,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTestServices, pressKey, readFixture, renderWithApp, settle } from '../testUtils';
 import { LibraryScreen } from './LibraryScreen';
 import { chordPreview, titleFromFileName } from './library/libraryUtils';
+import { LISTEN_TUNE_NOTE } from './library/SongCard';
 import { BUILTIN_SONGS } from '../../core/curriculum';
 import { CHRISTMAS_SONGS } from '../../core/carols';
+import { SWEDISH_CHRISTMAS_SONGS } from '../../core/julsanger';
 import { ALL_PROGRESSIONS, PROGRESSIONS } from '../../core/curriculum';
 import { MORE_PROGRESSIONS, PROGRESSION_GROUPS } from '../../core/progressionLibrary';
 import { useApp } from '../AppContext';
@@ -189,12 +191,14 @@ describe('LibraryScreen Christmas carols', () => {
   const songCards = (root: ParentNode = document) =>
     [...root.querySelectorAll<HTMLElement>('[data-song-id]')].map(el => el.dataset.songId!);
   const carolIds = CHRISTMAS_SONGS.map(s => s.id);
+  const julIds = SWEDISH_CHRISTMAS_SONGS.map(s => s.id);
+  const christmasIds = [...carolIds, ...julIds];
   const atDate = (iso: string) => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date(`${iso}T12:00:00`));
   };
 
-  it('shows regular songs first, then a "Christmas carols" group, by default', async () => {
+  it('shows regular songs first, then a "Christmas carols" group, then "Svenska julsånger", by default', async () => {
     atDate('2026-07-01');
     renderWithApp(<LibraryScreen />);
     await settle();
@@ -202,21 +206,45 @@ describe('LibraryScreen Christmas carols', () => {
     expect(within(filter).getByRole('button', { name: 'All songs' }).getAttribute('aria-pressed')).toBe('true');
     const ids = songCards();
     expect(ids).toContain('someone-you-loved-chords');
-    expect(ids).toEqual(expect.arrayContaining(carolIds));
-    // Every carol comes after every regular song.
+    expect(ids).toEqual(expect.arrayContaining(christmasIds));
+    // Every Christmas song comes after every regular song: the carols, then the Swedish songs.
     const firstCarol = ids.findIndex(id => carolIds.includes(id));
-    expect(ids.slice(firstCarol).every(id => carolIds.includes(id))).toBe(true);
+    expect(ids.slice(firstCarol)).toEqual(christmasIds);
     const group = screen.getByRole('heading', { level: 2, name: 'Christmas carols' }).closest('section')!;
     expect(songCards(group).sort()).toEqual([...carolIds].sort());
+    const jul = screen.getByRole('heading', { level: 2, name: 'Svenska julsånger' });
+    expect(jul.getAttribute('lang')).toBe('sv');
+    const julGroup = jul.closest('section')!;
+    expect(songCards(julGroup)).toEqual(julIds);
+    expect(within(julGroup).getByText(/Swedish Christmas songs — dance round the tree/)).toBeTruthy();
+    expect(within(julGroup).getByRole('heading', { level: 3, name: 'Räven raskar över isen' })).toBeTruthy();
   });
 
-  it('the Christmas filter shows only carols', async () => {
+  it('a Swedish song card: its Swedish title, the tune\'s author, Christmas and 3/4 chips, a Listen with the tune', async () => {
+    atDate('2026-07-01');
+    renderWithApp(<LibraryScreen />);
+    await settle();
+    const tomte = card('jul-hej-tomtegubbar');
+    expect(within(tomte).getByRole('heading', { level: 3, name: 'Hej tomtegubbar' })).toBeTruthy();
+    expect(within(tomte).getByRole('heading', { level: 3 }).getAttribute('lang')).toBe('sv');
+    expect(within(tomte).getByText('Traditionell').getAttribute('lang')).toBe('sv');
+    expect(within(tomte).getByText('Traditionell')).toBeTruthy();
+    expect(within(tomte).getByText('Christmas')).toBeTruthy();
+    expect(within(tomte).getByText('3/4')).toBeTruthy();
+    expect(within(tomte).getByText(LISTEN_TUNE_NOTE)).toBeTruthy();
+    const staffan = card('jul-staffan');
+    expect(within(staffan).getByText('A minor')).toBeTruthy();
+    expect(within(card('jul-glans-over-sjo')).getByText('Alice Tegnér')).toBeTruthy();
+  });
+
+  it('the Christmas filter shows only the carols and the Swedish Christmas songs', async () => {
     atDate('2026-07-01');
     renderWithApp(<LibraryScreen />);
     await settle();
     fireEvent.click(within(screen.getByRole('group', { name: 'Show songs' })).getByRole('button', { name: 'Christmas' }));
     await settle();
-    expect(songCards().sort()).toEqual([...carolIds].sort());
+    expect(songCards()).toEqual(christmasIds);
+    expect(screen.getByRole('heading', { level: 2, name: 'Svenska julsånger' })).toBeTruthy();
     expect(screen.queryByText('Got the real piano part?')).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'All songs' }));
     await settle();
@@ -240,14 +268,15 @@ describe('LibraryScreen Christmas carols', () => {
     atDate('2026-11-20');
     renderWithApp(<LibraryScreen />);
     await settle();
-    expect(screen.getByText(`It's carol season — ${carolIds.length} carols to accompany.`)).toBeTruthy();
+    expect(screen.getByText(`It's carol season — ${carolIds.length} carols and ${julIds.length} Swedish Christmas songs to accompany.`)).toBeTruthy();
+    expect(screen.getByText("It's carol season — 7 carols and 10 Swedish Christmas songs to accompany.")).toBeTruthy();
     // The default filter never depends on the date.
     expect(screen.getByRole('button', { name: 'All songs' }).getAttribute('aria-pressed')).toBe('true');
     const banner = screen.getByRole('button', { name: 'Show Christmas songs' });
     banner.focus();
     fireEvent.click(banner);
     await settle();
-    expect(songCards().sort()).toEqual([...carolIds].sort());
+    expect(songCards()).toEqual(christmasIds);
     expect(screen.getByRole('button', { name: 'Christmas' }).getAttribute('aria-pressed')).toBe('true');
     // The banner went away with its button: focus lands on the "Christmas" choice, not <body>.
     expect(document.activeElement).toBe(screen.getByRole('button', { name: 'Christmas' }));

@@ -32,6 +32,14 @@ const coloured = () => within(screen.getByRole('list', { name: 'Coloured chords'
 const plain = () => within(screen.getByRole('list', { name: 'Plain chords' }));
 
 describe('ColourLabScreen', () => {
+  it('opens a Swedish song in A minor (Staffan) and colours its chords', async () => {
+    renderWithApp(<ColourLabScreen songId="jul-staffan" />, { services: createTestServices() });
+    await settle();
+    expect(screen.getByRole('heading', { level: 1 }).textContent).toMatch(/Staffan var en stalledräng/);
+    expect(plain().getAllByText('Am').length).toBeGreaterThan(0);
+    expect(plain().getAllByText('E7').length).toBeGreaterThan(0);
+  });
+
   it('colours the chart with maj7 and names the chord the learner plays', async () => {
     const { services, profile } = setup();
     await settle();

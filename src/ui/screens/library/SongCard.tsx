@@ -9,7 +9,7 @@ import { useSongPreview } from './useSongPreview';
 
 /** A built-in song's Listen button: what the preview is (and isn't) — its tooltip and screen-reader description. */
 export const LISTEN_NOTE = "Chords and band only — the tune isn't included.";
-/** The same for a built-in song that brings its tune (the Christmas carols). */
+/** The same for a built-in song that brings its tune (the Christmas carols and Swedish Christmas songs). */
 export const LISTEN_TUNE_NOTE = 'Chords, band and the tune, hummed — no words.';
 
 export interface SongCardProps {
@@ -35,7 +35,10 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
   const active = profile.activeSongIds.includes(song.id);
   const source = SOURCE_LABEL[song.source];
   const { symbols, more } = chordsUsed(song);
-  const sr = <span className="cm-sr-only"> {song.title}</span>;
+  // Swedish titles (and the 'Traditionell' artist) are read with a Swedish voice.
+  const lang = song.tags.includes('swedish') ? 'sv' : undefined;
+  const title = <span lang={lang}>{song.title}</span>;
+  const sr = <span className="cm-sr-only"> {title}</span>;
 
   const addActive = () => {
     try {
@@ -62,7 +65,7 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
   return (
     <article className={`card lib-card${active ? ' lib-card-active' : ''}`} aria-labelledby={titleId} data-song-id={song.id}>
       <header className="lib-card-head">
-        <h3 id={titleId} className="lib-card-title">{song.title}</h3>
+        <h3 id={titleId} className="lib-card-title" lang={lang}>{song.title}</h3>
         {(source || song.tags.includes('christmas') || badges) && (
           <div className="lib-card-badges">
             {source && <span className={`chip chip-sm ${source.cls}`}>{source.text}</span>}
@@ -76,7 +79,7 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
         {metaParts.map((part, i) => (
           <Fragment key={i}>
             {i > 0 && <span aria-hidden="true" className="lib-dot">·</span>}
-            <span className={part === bpmLabel(song.chart.bpm) ? 'mono' : undefined}>{part}</span>
+            <span className={part === bpmLabel(song.chart.bpm) ? 'mono' : undefined} lang={part === song.artist ? lang : undefined}>{part}</span>
           </Fragment>
         ))}
       </p>
@@ -108,8 +111,8 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
             onClick={() => preview.toggle(titleId, song)}
           >
             {listening
-              ? <><span aria-hidden="true" className="lib-listen-icon">■</span> Stop<span className="cm-sr-only"> listening to {song.title}</span></>
-              : <><span aria-hidden="true" className="lib-listen-icon">▶</span> Listen<span className="cm-sr-only"> to {song.title}</span></>}
+              ? <><span aria-hidden="true" className="lib-listen-icon">■</span> Stop<span className="cm-sr-only"> listening to {title}</span></>
+              : <><span aria-hidden="true" className="lib-listen-icon">▶</span> Listen<span className="cm-sr-only"> to {title}</span></>}
           </button>
         )}
         {builtinNote && <span id={listenNoteId} className="cm-sr-only">{builtinNote}</span>}
@@ -120,18 +123,18 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
           title={active ? 'One of your active songs — click to rest it' : 'Add to your active songs'}
           onClick={active ? removeActive : addActive}
         >
-          <span aria-hidden="true">{active ? '✓' : '+'}</span> Active<span className="cm-sr-only">: {song.title}</span>
+          <span aria-hidden="true">{active ? '✓' : '+'}</span> Active<span className="cm-sr-only">: {title}</span>
         </button>
         <span className="lib-actions-icons">
           <button type="button" className="btn btn-ghost btn-sm lib-icon-btn" title="Memory game" onClick={() => navigate({ name: 'memory', songId: song.id })}>
-            <span aria-hidden="true">🧠</span><span className="cm-sr-only">Memory game: {song.title}</span>
+            <span aria-hidden="true">🧠</span><span className="cm-sr-only">Memory game: {title}</span>
           </button>
           <button type="button" className="btn btn-ghost btn-sm lib-icon-btn" title="Colour lab" onClick={() => navigate({ name: 'colour', songId: song.id })}>
-            <span aria-hidden="true">🎨</span><span className="cm-sr-only">Colour lab: {song.title}</span>
+            <span aria-hidden="true">🎨</span><span className="cm-sr-only">Colour lab: {title}</span>
           </button>
           {onRemove && (
             <button type="button" className="btn btn-ghost btn-sm lib-icon-btn btn-danger" title="Remove from library" onClick={() => onRemove(song)}>
-              <span aria-hidden="true">🗑</span><span className="cm-sr-only">Remove from library: {song.title}</span>
+              <span aria-hidden="true">🗑</span><span className="cm-sr-only">Remove from library: {title}</span>
             </button>
           )}
         </span>

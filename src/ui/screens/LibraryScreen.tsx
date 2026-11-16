@@ -1,5 +1,6 @@
 /**
- * Library: built-in songs (with the Christmas carols as their own group and filter), the progressions
+ * Library: built-in songs (with the Christmas carols and the Swedish Christmas songs as their own groups,
+ * behind one Christmas filter), the progressions
  * behind them (all 36, grouped by PROGRESSION_GROUPS; each one opens Jam with "Jam with it"), and the
  * learner's own MIDI imports and recorded snippets. Add/remove active songs, jump to practice / memory game / colour lab, import a
  * MIDI file or record a snippet, and remove them again. Every song card can play a short "Listen" preview
@@ -28,10 +29,20 @@ type Tab = 'songs' | 'progressions' | 'imports';
 /** Songs-tab filter. The default never depends on the date. */
 type SongFilter = 'all' | 'christmas';
 
-const isCarol = (s: Song): boolean => s.tags.includes('christmas');
+const isChristmas = (s: Song): boolean => s.tags.includes('christmas');
+const isSwedish = (s: Song): boolean => s.tags.includes('swedish');
 const BUILTIN = BUILTIN_SONGS.filter(s => s.source === 'builtin');
-const SONGS = BUILTIN.filter(s => !isCarol(s));
-const CAROLS = BUILTIN.filter(isCarol);
+const SONGS = BUILTIN.filter(s => !isChristmas(s));
+/** The English carols (core/carols) and the Swedish Christmas songs (core/julsanger). */
+const CAROLS = BUILTIN.filter(s => isChristmas(s) && !isSwedish(s));
+const JULSANGER = BUILTIN.filter(s => isChristmas(s) && isSwedish(s));
+const CHRISTMAS_COUNT = CAROLS.length + JULSANGER.length;
+const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
+/** The season banner's count: "7 carols and 10 Swedish Christmas songs". */
+const SEASON_COUNT = [
+  CAROLS.length > 0 ? plural(CAROLS.length, 'carol', 'carols') : '',
+  JULSANGER.length > 0 ? plural(JULSANGER.length, 'Swedish Christmas song', 'Swedish Christmas songs') : '',
+].filter(Boolean).join(' and ');
 const PROGRESSION_ROWS: { progression: Progression; song: Song }[] = [...PROGRESSIONS]
   .sort((a, b) => a.order - b.order)
   .flatMap(p => {
@@ -62,7 +73,7 @@ function Library({ preview }: { preview: SongPreview }): JSX.Element {
   const [tab, setTab] = useState<Tab>('songs');
   const [filter, setFilter] = useState<SongFilter>('all');
   const today = useToday();
-  const carolSeason = CAROLS.length > 0 && inSeason(CAROL_SEASON, today);
+  const carolSeason = CHRISTMAS_COUNT > 0 && inSeason(CAROL_SEASON, today);
   const songsRef = useRef<HTMLElement>(null);
   const [focusCarols, setFocusCarols] = useState(false);
   // The banner (and its focused button) goes away: put focus on the "Christmas" choice it switched on.
@@ -160,7 +171,7 @@ function Library({ preview }: { preview: SongPreview }): JSX.Element {
       {carolSeason && !(tab === 'songs' && filter === 'christmas') && (
         <aside className="card-flat lib-season" aria-label="Carol season">
           <p className="lib-season-text">
-            It's carol season — {CAROLS.length} carol{CAROLS.length === 1 ? '' : 's'} to accompany.
+            It's carol season — {SEASON_COUNT} to accompany.
           </p>
           <button type="button" className="btn btn-sm btn-primary" onClick={showCarols}>Show Christmas songs</button>
         </aside>
@@ -170,7 +181,7 @@ function Library({ preview }: { preview: SongPreview }): JSX.Element {
         <section className="lib-panel" aria-labelledby="lib-songs-h" ref={songsRef}>
           <div className="lib-panel-head">
             <h2 id="lib-songs-h" className="lib-panel-title">Songs</h2>
-            {CAROLS.length > 0 && (
+            {CHRISTMAS_COUNT > 0 && (
               <Segmented<SongFilter>
                 ariaLabel="Show songs"
                 value={filter}
@@ -203,6 +214,17 @@ function Library({ preview }: { preview: SongPreview }): JSX.Element {
               </p>
               <div className="lib-grid">
                 {CAROLS.map(song => <SongCard key={song.id} song={song} />)}
+              </div>
+            </section>
+          )}
+          {JULSANGER.length > 0 && (
+            <section className="lib-group" aria-labelledby="lib-jul-h">
+              <h2 id="lib-jul-h" className="lib-group-title" lang="sv">Svenska julsånger</h2>
+              <p className="muted lib-panel-intro">
+                Swedish Christmas songs — dance round the tree, Lucia and the classics. Chords to play, the tune hummed along.
+              </p>
+              <div className="lib-grid">
+                {JULSANGER.map(song => <SongCard key={song.id} song={song} />)}
               </div>
             </section>
           )}

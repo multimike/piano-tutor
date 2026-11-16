@@ -21,6 +21,7 @@ Content files import only `../types`, and only as types. Small local helper func
   always have notes.
 - **Christmas content is public-domain carols only, as chord charts.** Never lyrics. A carol's tune
   (core/carolTunes) is hummed, wordless, when it is practised from the Library; course text never quotes it.
+  The same goes for the Swedish Christmas songs (core/julsanger, ids `jul-*`), which are Library songs only.
 
 ## Ids are forever
 

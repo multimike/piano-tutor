@@ -1,7 +1,8 @@
 /**
  * The tunes of the built-in Christmas carols (core/carols.ts): public-domain melodies, NEVER lyrics.
  * Each is heard in practice and in the Library's Listen as a wordless singer part (the 'voice' sound),
- * like an imported song's singer track: never lit, never scored.
+ * like an imported song's singer track: never lit, never scored. The encoding, parseTune and tuneNotes
+ * below are shared with the Swedish Christmas songs' tunes (core/julsangerTunes.ts).
  *
  * Encoding: one pass of the carol's chart, in C, on the chart's own grid (one chart beat = one beat
  * of the chart; Silent Night's 6/8 is written as 3/4, so one beat = one 6/8 eighth). Bars are split
@@ -22,14 +23,14 @@
  *  - Deck the Halls, O Christmas Tree, Up on the Housetop, Jolly Old Saint Nicholas: the forms
  *    commonly sung in English (e.g. O Christmas Tree's repeated E4 in bars 2/6/14).
  *
- * Pickups and loops (see carolTuneNotes): the pickup is sung before bar 1 (during practice's
+ * Pickups and loops (see tuneNotes): the pickup is sung before bar 1 (during practice's
  * count-in, at negative beats), and again at the end of every pass, leading back into bar 1, with
  * the last held note shortened so nothing overlaps.
  */
 import { parseNoteName } from './theory';
 import type { NoteEvent } from './types';
 
-export interface CarolTune {
+export interface HummedTune {
   /** Notes sung before bar 1, ending on the bar line ('' = none). */
   pickup: string;
   /** One pass of the chart's bars, '|' between bars. */
@@ -44,7 +45,7 @@ export interface TuneNote {
   beats: number;
 }
 
-export const CAROL_TUNES: Record<string, CarolTune> = {
+export const CAROL_TUNES: Record<string, HummedTune> = {
   // Sources: Peter Gerloff's CC0 melody setting (https://commons.wikimedia.org/wiki/File:Jingle_Bells.mid,
   // in E, moved to C); https://pages.cpsc.ucalgary.ca/~bdstephe/217_F26/jingle_bells_with_lyrics.abc;
   // https://de.wikibooks.org/wiki/Liederbuch/_Jingle_Bells; https://www.flutetunes.com/tunes.php?id=239.
@@ -163,7 +164,7 @@ const tokensOf = (text: string): string[] => text.trim().split(/\s+/).filter((t)
  * and the number of bars. Throws when a bar doesn't add up to `beatsPerBar`, a tie doesn't land on the
  * same pitch, or the pickup is a whole bar or more.
  */
-export function parseTune(tune: CarolTune, beatsPerBar: number): { notes: TuneNote[]; pickupBeats: number; bars: number } {
+export function parseTune(tune: HummedTune, beatsPerBar: number): { notes: TuneNote[]; pickupBeats: number; bars: number } {
   const notes: TuneNote[] = [];
   const pickup = tokensOf(tune.pickup).map((t) => parseToken(t, 'pickup'));
   const pickupBeats = pickup.reduce((s, t) => s + t.beats, 0);
@@ -209,7 +210,7 @@ const VELOCITY = 76;
  * with the count-in) and at the end of every pass, leading into the next one or back to bar 1 when
  * practice loops; a note still held there is shortened so the pickup never overlaps it.
  */
-export function carolTuneNotes(tune: CarolTune, beatsPerBar: number, passes = 1): NoteEvent[] {
+export function tuneNotes(tune: HummedTune, beatsPerBar: number, passes = 1): NoteEvent[] {
   const { notes, pickupBeats, bars } = parseTune(tune, beatsPerBar);
   const passBeats = bars * beatsPerBar;
   const event = (n: TuneNote, start: number): NoteEvent => ({
