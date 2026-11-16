@@ -12,6 +12,7 @@ import { daysPlayedThisWeek } from '../../practice/coach';
 import { exportProfileBackup, importProfileBackup } from '../../profile/backup';
 import { useApp } from '../AppContext';
 import { Modal } from '../components/common';
+import { HeroKeyboard } from './profiles/HeroKeyboard';
 import { NewPlayerForm } from './profiles/NewPlayerForm';
 import { ProfileCard } from './profiles/ProfileCard';
 import { downloadTextFile, exportFileName, readFileText } from './profiles/profileFiles';
@@ -151,7 +152,7 @@ export function ProfilesScreen(): JSX.Element {
     return (
       <section className="pf pf-first" aria-labelledby="pf-title">
         <div className="hero pf-hero">
-          <div className="pf-hero-keys" aria-hidden="true"><i /><i className="lit" /><i /><i /><i className="lit" /><i /><i /></div>
+          <HeroKeyboard />
           <h1 id="pf-title">Welcome to Piano Tutor</h1>
           <p className="pf-lead">
             Let's get you playing. Make a profile — in about a minute you'll be playing a chord loop with a band behind you.

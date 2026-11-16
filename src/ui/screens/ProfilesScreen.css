@@ -9,16 +9,21 @@
 .pf-hero { position: relative; overflow: hidden; padding-top: 30px; }
 .pf-hero h1 { margin-top: 14px; }
 .pf-lead { color: var(--ink-2); font-size: 1.05rem; max-width: 46ch; margin: 0; }
-.pf-hero-keys { display: flex; gap: 3px; }
-.pf-hero-keys i {
-  display: block; width: 16px; height: 40px; border-radius: 0 0 5px 5px;
-  background: var(--key-white); border: 1px solid var(--key-white-edge);
-}
-.pf-hero-keys i.lit {
-  background: var(--lit-now);
-  border-color: var(--accent);
-  box-shadow: 0 0 14px var(--accent-soft), 0 0 4px var(--lit-now);
-}
+/* The welcome keyboard (profiles/HeroKeyboard.tsx): theme tokens only, steady lit keys. */
+.pf-hero-keys { display: block; max-width: 100%; height: auto; overflow: visible; }
+.pf-hk-white { stop-color: var(--key-white); }
+.pf-hk-white-top { stop-color: color-mix(in srgb, var(--key-white) 72%, var(--key-white-edge)); }
+.pf-hk-wk { stroke: var(--key-white-edge); stroke-width: 1; }
+.pf-hk-wk-lit { stroke: var(--accent-strong); }
+.pf-hk-lit-top { stop-color: color-mix(in srgb, var(--lit-now) 70%, var(--accent-strong)); }
+.pf-hk-lit { stop-color: var(--lit-now); }
+.pf-hk-lit-low { stop-color: color-mix(in srgb, var(--lit-now) 55%, var(--lit-next)); }
+.pf-hk-black { stop-color: var(--key-black); }
+.pf-hk-black-low { stop-color: color-mix(in srgb, var(--key-black) 78%, var(--key-white)); }
+.pf-hk-bk-shine { fill: var(--key-white); opacity: 0.22; }
+.pf-hk-cover-top { stop-color: color-mix(in srgb, var(--key-black) 80%, var(--accent-strong)); }
+.pf-hk-felt { fill: var(--accent); opacity: 0.85; }
+.pf-hk-shadow { fill: var(--key-black); opacity: 0.18; }
 
 /* Avatars carry the profile colour (data), mixed with theme tokens so both themes stay calm. */
 .pf-avatar {
