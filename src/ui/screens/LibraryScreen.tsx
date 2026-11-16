@@ -2,7 +2,8 @@
  * Library: built-in songs (with the Christmas carols as their own group and filter), the progressions
  * behind them (all 36, grouped by PROGRESSION_GROUPS; each one opens Jam with "Jam with it"), and the
  * learner's own MIDI imports and recorded snippets. Add/remove active songs, jump to practice / memory game / colour lab, import a
- * MIDI file or record a snippet, and remove them again.
+ * MIDI file or record a snippet, and remove them again. Every song card can play a short "Listen" preview
+ * (one at a time, see library/useSongPreview).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CAROL_SEASON } from '../../core/carols';
@@ -20,6 +21,7 @@ import { RECORD_BLURB, RECORD_TITLE, RecordSnippetModal } from './library/Record
 import { ProgressionCard } from './library/ProgressionCard';
 import { SongCard } from './library/SongCard';
 import { readFileBytes } from './library/libraryUtils';
+import { SongPreviewContext, useSongPreviewController, type SongPreview } from './library/useSongPreview';
 import './LibraryScreen.css';
 
 type Tab = 'songs' | 'progressions' | 'imports';
@@ -46,6 +48,15 @@ const PROGRESSION_SECTIONS = PROGRESSION_GROUPS.map(group => ({
 }));
 
 export function LibraryScreen(): JSX.Element {
+  const preview = useSongPreviewController();
+  return (
+    <SongPreviewContext.Provider value={preview}>
+      <Library preview={preview} />
+    </SongPreviewContext.Provider>
+  );
+}
+
+function Library({ preview }: { preview: SongPreview }): JSX.Element {
   const { services, toast, navigate, unlockAudio } = useApp();
   const profile = useProfile();
   const [tab, setTab] = useState<Tab>('songs');
@@ -99,6 +110,7 @@ export function LibraryScreen(): JSX.Element {
   const activeCount = profile.activeSongIds.length;
 
   const onFile = (file: File) => {
+    preview.stop(); // the import modal has its own Listen
     const id = ++pickId.current;
     readFileBytes(file)
       .then(bytes => { if (pickId.current === id) setPicked({ id, name: file.name, bytes }); })
@@ -124,6 +136,7 @@ export function LibraryScreen(): JSX.Element {
 
   return (
     <div className="lib">
+      <p className="cm-sr-only" aria-live="polite">{preview.playingTitle ? `Playing a preview of ${preview.playingTitle}` : ''}</p>
       <header className="lib-head">
         <div>
           <h1>Library</h1>
@@ -265,7 +278,7 @@ export function LibraryScreen(): JSX.Element {
                 <h3>{RECORD_TITLE}</h3>
                 <p className="small">{RECORD_BLURB}</p>
               </div>
-              <button type="button" className="btn btn-primary btn-big lib-record-open" onClick={() => setRecording(true)}>
+              <button type="button" className="btn btn-primary btn-big lib-record-open" onClick={() => { preview.stop(); setRecording(true); }}>
                 <span aria-hidden="true" className="lib-rec-btn-dot" /> {RECORD_TITLE}
               </button>
             </div>

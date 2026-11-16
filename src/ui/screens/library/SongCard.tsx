@@ -1,8 +1,13 @@
 /** One song in the Library: what it is, how it sounds, and what you can do with it. */
-import { useId, type ReactNode } from 'react';
+import { useEffect, useId, type ReactNode } from 'react';
 import type { Song } from '../../../core/types';
 import { useApp, useProfile } from '../../AppContext';
 import { SOURCE_LABEL, bpmLabel, chordPreview, feelLabel, keyLabel } from './libraryUtils';
+import { hasPreview } from './songPreview';
+import { useSongPreview } from './useSongPreview';
+
+/** Under a built-in song's Listen button: what the preview is (and isn't). Built-ins are chord charts only. */
+export const LISTEN_NOTE = "Chords and band only — the tune isn't included.";
 
 export interface SongCardProps {
   song: Song;
@@ -18,6 +23,12 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
   const { services, navigate, toast } = useApp();
   const profile = useProfile();
   const titleId = useId();
+  const listenNoteId = useId();
+  const preview = useSongPreview();
+  const listening = preview?.playing === titleId;
+  // The card going away (another tab, a removed import) stops its preview.
+  const release = preview?.release;
+  useEffect(() => () => release?.(titleId), [release, titleId]);
   const active = profile.activeSongIds.includes(song.id);
   const source = SOURCE_LABEL[song.source];
   const { symbols, more } = chordPreview(song);
@@ -72,8 +83,29 @@ export function SongCard({ song, children, badges, onRemove }: SongCardProps): J
         </ol>
       )}
 
+      {preview && hasPreview(song) && (
+        <div className="lib-listen-row">
+          <button
+            type="button"
+            className={`btn btn-sm lib-listen-btn${listening ? ' lib-listen-on' : ''}`}
+            aria-pressed={listening}
+            aria-describedby={song.source === 'builtin' ? listenNoteId : undefined}
+            onClick={() => preview.toggle(titleId, song)}
+          >
+            {listening
+              ? <><span aria-hidden="true" className="lib-listen-icon">■</span> Stop<span className="cm-sr-only"> listening to {song.title}</span></>
+              : <><span aria-hidden="true" className="lib-listen-icon">▶</span> Listen<span className="cm-sr-only"> to {song.title}</span></>}
+          </button>
+          {song.source === 'builtin' && <p id={listenNoteId} className="lib-listen-note small muted">{LISTEN_NOTE}</p>}
+        </div>
+      )}
+
       <div className="lib-actions">
-        <button type="button" className="btn btn-primary" onClick={() => navigate({ name: 'practice', songId: song.id })}>
+        <button
+          type="button"
+          className="btn btn-primary"
+          onClick={() => { preview?.stop(); navigate({ name: 'practice', songId: song.id }); }}
+        >
           Practise{sr}
         </button>
         {active ? (

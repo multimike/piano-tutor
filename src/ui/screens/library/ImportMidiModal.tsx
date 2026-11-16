@@ -16,6 +16,7 @@ import { useApp, useProfile } from '../../AppContext';
 import { Modal } from '../../components/common';
 import { REF_LEVELS, type RefLevel } from '../practice/helpers';
 import { bpmLabel, titleFromFileName } from './libraryUtils';
+import { PREVIEW_BARS, previewStart } from './songPreview';
 
 export interface PickedFile {
   /** Changes for every pick (resets the modal). */
@@ -26,8 +27,8 @@ export interface PickedFile {
   readError?: string;
 }
 
-/** Bars played by a "Listen" preview. */
-const LISTEN_BARS = 8;
+/** Bars played by a "Listen" preview (the same as the Library's song previews). */
+const LISTEN_BARS = PREVIEW_BARS;
 /** Chord symbols shown before "+N more". */
 const PREVIEW_CHORDS = 24;
 
@@ -190,8 +191,7 @@ export function ImportMidiModal({ file, onClose, onSaved, onPickAnother }: {
     const limit = bpb * LISTEN_BARS;
     // The first bars, or, when your part at this level comes in later (a long intro), the bars from
     // where it comes in, so there is always something of yours to hear.
-    const first = arr.notes.reduce((m, n) => Math.min(m, n.startBeat), Infinity);
-    const from = first < limit || !Number.isFinite(first) ? 0 : Math.floor(first / bpb) * bpb;
+    const from = previewStart(arr.notes, bpb, LISTEN_BARS);
     const head = (notes: NoteEvent[] = []) => notes.filter(n => n.startBeat >= from && n.startBeat < from + limit);
     // Your part at this level, with what it leaves out played softly (as in practice).
     await audio.playNotes(head(arr.notes), preview.chart.bpm, { backing: head(arr.backingNotes) });

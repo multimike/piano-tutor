@@ -71,6 +71,13 @@
 .lib-actions-minor .lib-remove { margin-left: auto; }
 .lib-active { display: inline-flex; align-items: center; gap: 4px; }
 
+/* "Listen": a short preview of the song. Steady when playing (no pulsing). */
+.lib-listen-row { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 10px; min-width: 0; }
+.lib-listen-btn { flex-shrink: 0; }
+.lib-listen-icon { display: inline-block; width: 1em; text-align: center; font-size: 0.8em; }
+.lib-listen-on { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-ink); }
+.lib-listen-note { margin: 0; flex: 1 1 180px; min-width: 0; }
+
 .lib-tip { display: flex; flex-direction: column; gap: 6px; align-items: flex-start; border: 1.5px dashed var(--line); }
 .lib-tip-title { margin: 0; }
 .lib-tip p { margin: 0; color: var(--ink-2); }
