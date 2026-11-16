@@ -147,7 +147,7 @@ export const THEORY_BASICS: Course = {
                 to: 'E4',
                 keys: [
                   { note: 'C#4', label: 'C♯' },
-                  { note: 'D#4', label: 'E♭' },
+                  { note: 'D#4', label: 'D♯' },
                 ],
               },
             },

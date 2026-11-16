@@ -34,6 +34,13 @@
   -webkit-touch-callout: none;
 }
 .pk-scroll .pk-board { height: 90px; }
+/* shape 'piano': centred, white keys ≈ 3.3× as tall as wide (100cqw = the board's width here) */
+.pk-piano { margin-inline: auto; }
+.pk-piano.pk-fit .pk-board { height: clamp(90px, calc(100cqw / var(--pk-whites, 7) * 3.3), 250px); }
+/* text sized from the key, not the (narrow) frame: ≈ 19 % of a white key's width */
+.pk-piano { --pk-text: clamp(9px, calc(100cqw / var(--pk-whites, 7) * 0.19), 15px); }
+.pk-piano .pk-label, .pk-piano .pk-anno { font-size: var(--pk-text); }
+.pk-piano .pk-black .pk-label { font-size: calc(var(--pk-text) * 0.92); }
 .pk-interactive.pk-fit .pk-board { touch-action: none; }
 .pk-interactive.pk-scroll .pk-board { touch-action: pan-x; }
 /* felt strip along the top of the keys */
@@ -184,6 +191,9 @@
 .pk-now .pk-label, .pk-flash .pk-label { color: var(--key-black); }
 .pk-black .pk-label { margin-bottom: 7px; font-size: clamp(7px, 0.95cqw, 10px); color: color-mix(in srgb, var(--key-white) 80%, transparent); }
 .pk-black.pk-now .pk-label, .pk-black.pk-next .pk-label { color: var(--key-black); }
+/* a black key's two names, stacked (C♯ over D♭) */
+.pk-two-names .pk-label { white-space: pre; text-align: center; line-height: 1.25; }
+.pk-black.pk-two-names.pk-colour .pk-label { color: var(--key-black); }
 
 .pk-anno {
   position: relative;

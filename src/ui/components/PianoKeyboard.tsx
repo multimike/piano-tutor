@@ -45,6 +45,18 @@ export interface PianoKeyboardProps {
   keyNames?: 'notes' | 'hidden';
   /** Spoken word for keys on the colour layer (default "colour note"; diagrams say "marked"). */
   colourWord?: string;
+  /**
+   * 'fill' (default) stretches the keys across the container. 'piano' keeps a real keyboard's
+   * proportions: white keys at most PIANO_WHITE_MAX_PX wide and about 3.3× as tall as wide, centred —
+   * so a close-up of a few keys still looks like a piano rather than wide blocks.
+   */
+  shape?: 'fill' | 'piano';
+  /**
+   * How lit black keys are named in 'lit' label mode: 'one' (default, the key's spelling) or 'both'
+   * (both names stacked, e.g. C♯ over D♭ — a black key has two names). With 'both', an annotation that
+   * just repeats one of the key's names is left out (the two names already say it).
+   */
+  blackLabels?: 'one' | 'both';
 }
 
 type Light = 'now' | 'next' | 'colour' | 'safe' | 'flash' | '';
@@ -62,6 +74,20 @@ const BLACK_PCS = new Set([1, 3, 6, 8, 10]);
 const BLACK_OFFSET: Record<number, number> = { 1: -0.07, 3: 0.07, 6: -0.09, 8: 0, 10: 0.09 };
 const BLACK_WIDTH = 0.6;
 const MIN_WHITE_PX = 14;
+/** Widest a white key gets in shape 'piano' (px). */
+export const PIANO_WHITE_MAX_PX = 80;
+/** Both names of each black key (pitch class → [sharp, flat]). */
+const BLACK_NAMES: Record<number, readonly [string, string]> = {
+  1: ['C♯', 'D♭'], 3: ['D♯', 'E♭'], 6: ['F♯', 'G♭'], 8: ['G♯', 'A♭'], 10: ['A♯', 'B♭'],
+};
+/** 'C#' / 'Db' / 'C♯' → 'C♯' / 'D♭' (for comparing an annotation with a key's names). */
+function prettyAccidental(s: string): string {
+  return s.trim().replace(/^([A-G])#/, '$1♯').replace(/^([A-G])b/, '$1♭');
+}
+/** The two names of a black key, stacked on two lines; undefined for a white key. */
+export function blackKeyNames(midi: Midi): readonly [string, string] | undefined {
+  return BLACK_NAMES[((midi % 12) + 12) % 12];
+}
 const CELEBRATE_MS = 1100;
 
 export function isBlackKey(midi: Midi): boolean {
@@ -125,7 +151,7 @@ interface KeyProps {
 }
 
 const Key = memo(function Key({ layout, light, aria, held, label, annotation, focusable, interactive }: KeyProps) {
-  const cls = `pk-key ${layout.black ? 'pk-black' : 'pk-white'}${light ? ` pk-${light}` : ''}${held ? ' pk-held' : ''}${layout.isC ? ' pk-c' : ''}`;
+  const cls = `pk-key ${layout.black ? 'pk-black' : 'pk-white'}${light ? ` pk-${light}` : ''}${held ? ' pk-held' : ''}${layout.isC ? ' pk-c' : ''}${label?.includes('\n') ? ' pk-two-names' : ''}`;
   return (
     <button
       type="button"
@@ -154,7 +180,7 @@ function midiFromTarget(target: EventTarget | null): Midi | null {
 
 export function PianoKeyboard({
   lowest, highest, held, frame, onNote, labels = 'c', keyName = 'C', annotations, className, ariaLabel,
-  keyNames = 'notes', colourWord,
+  keyNames = 'notes', colourWord, shape = 'fill', blackLabels = 'one',
 }: PianoKeyboardProps): JSX.Element {
   const { keys, whites } = useMemo(() => buildLayout(lowest, highest, keyName), [lowest, highest, keyName]);
 
@@ -304,14 +330,19 @@ export function PianoKeyboard({
     'pk',
     scrollable ? 'pk-scroll' : 'pk-fit',
     interactive ? 'pk-interactive' : '',
+    shape === 'piano' ? 'pk-piano' : '',
     celebrate > 0 ? `pk-celebrate pk-celebrate-${celebrate % 2}` : '',
     className ?? '',
   ].filter(Boolean).join(' ');
 
   const boardStyle: CSSProperties = scrollable ? { width: `${whites * MIN_WHITE_PX}px` } : {};
+  // 'piano': cap the frame so a white key is at most PIANO_WHITE_MAX_PX (+ the frame's 12px padding).
+  const rootStyle: CSSProperties | undefined = shape === 'piano'
+    ? { maxWidth: `${whites * PIANO_WHITE_MAX_PX + 12}px`, ['--pk-whites' as string]: whites }
+    : undefined;
 
   return (
-    <div className={cls} ref={scrollerRef}>
+    <div className={cls} ref={scrollerRef} style={rootStyle}>
       <div
         className="pk-board"
         style={boardStyle}
@@ -334,7 +365,10 @@ export function PianoKeyboard({
           if (labels === 'c') label = k.isC ? k.name : undefined;
           else if (labels === 'all') label = k.black ? undefined : k.shortName;
           else if (labels === 'lit') label = light ? (k.black ? k.shortName : k.name) : undefined;
-          const anno = light && annotations ? annotations[k.midi] : undefined;
+          const both = k.black && blackLabels === 'both' ? blackKeyNames(k.midi) : undefined;
+          if (both && labels === 'lit' && light) label = both.join('\n');
+          let anno = light && annotations ? annotations[k.midi] : undefined;
+          if (both && labels === 'lit' && anno !== undefined && both.includes(prettyAccidental(anno))) anno = undefined;
           const name = keyNames === 'hidden' ? (k.black ? 'Black key' : 'White key') : k.name;
           const word = light ? (light === 'colour' && colourWord ? colourWord : LIGHT_WORDS[light]) : '';
           return (

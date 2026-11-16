@@ -30,6 +30,23 @@ describe('lesson components', () => {
     expect(lights.renders).toHaveLength(0);
   });
 
+  it('KeyboardDiagram gives a marked black key both names and keeps piano proportions', async () => {
+    // The "two names for one key" picture: each black key shows its sharp AND flat name; a chip that just
+    // repeats one of them is dropped, a different chip (a half-step count) stays.
+    const diagram = { from: 'C4', to: 'E4', keys: [{ note: 'C#4', label: 'C♯' }, { note: 'D#4', label: '1' }] };
+    const r = renderWithApp(<KeyboardDiagram diagram={diagram} held={[]} />);
+    await settle();
+    const key = (m: number) => r.container.querySelector<HTMLElement>(`.pk-key[data-midi="${m}"]`)!;
+    expect(key(61).querySelector('.pk-label')!.textContent).toBe('C♯\nD♭');
+    expect(key(61).querySelector('.pk-anno')).toBeNull();
+    expect(key(63).querySelector('.pk-label')!.textContent).toBe('D♯\nE♭');
+    expect(key(63).querySelector('.pk-anno')!.textContent).toBe('1');
+    // Three white keys: the frame is capped so a key is never a wide block (80px each + 12px frame).
+    const pk = r.container.querySelector<HTMLElement>('.pk')!;
+    expect(pk.classList.contains('pk-piano')).toBe(true);
+    expect(pk.style.maxWidth).toBe('252px');
+  });
+
   it('useSteadyLights renders now-only frames and clears when empty and on unmount', async () => {
     const services = createTestServices();
     const r = renderWithApp(<Lit keys={[]} />, { services });

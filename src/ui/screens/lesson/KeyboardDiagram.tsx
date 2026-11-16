@@ -45,6 +45,8 @@ export function KeyboardDiagram({ diagram, held, onNote, ariaLabel, quiz = false
         annotations={view.annotations}
         keyNames={quiz && hidesNames(view) ? 'hidden' : 'notes'}
         colourWord="marked"
+        shape="piano"
+        blackLabels="both"
         ariaLabel={ariaLabel ?? 'Keyboard picture — the marked keys are the ones this is about'}
       />
     </div>
