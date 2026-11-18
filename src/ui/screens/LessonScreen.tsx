@@ -4,7 +4,8 @@
  * - Starts at the route's stepId, else where the learner left off (course progress `current`), else 0.
  * - Writes nothing on mount: the first write is the first Next or the first finished step
  *   (saveLessonStep, which also creates the course entry).
- * - After the last step: completeLesson (schedules the lesson's recap cards) and a completion panel.
+ * - After the last step: completeLesson (schedules the lesson's recap cards) and a completion panel
+ *   (with "Today's session: next — …" while a plan for today is stored).
  * - Lights: only play steps (useSteadyLights) and practice steps (the practice hook) light keys, steady.
  *   No celebration lights; a short sound (audio.celebrate) is fine.
  */
@@ -15,6 +16,7 @@ import { CATALOG } from '../../courses/registry';
 import type { LessonRef } from '../../courses/types';
 import { useApp, useProfile } from '../AppContext';
 import { EmptyState, ProgressBar } from '../components/common';
+import { TodayNext } from '../components/TodayNext';
 import { useToday } from '../hooks';
 import type { Screen } from '../services';
 import { NoMidiHint } from './lesson/NoMidiHint';
@@ -277,6 +279,7 @@ function CompletionPanel({ lessonRef, completion, today, headingRef, onAgain, on
           )}
         </p>
       )}
+      <TodayNext here={{ name: 'lesson', lessonId: lesson.id }} />
       <div className="row ls-done-actions">
         {next && (
           <button type="button" className="btn btn-primary" onClick={() => onNext(next.id)}>

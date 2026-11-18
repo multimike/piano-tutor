@@ -54,6 +54,11 @@
  *   and after recordSession: active and repertoire jams are always kept, the rest newest first. Every
  *   other entry is untouched, and so are memoryBest and the sessions of dropped jams. Saves without jams
  *   (all older ones) load unchanged; there is no new Profile field and no storage version bump.
+ * - Today's session (`today`, the stored daily plan — see practice/todaySession) is optional: saves
+ *   without it load unchanged (the field stays absent). It is normalised leniently on load and import
+ *   ({@link normalizeTodayPlan}): unusable items are dropped, and a plan without a valid date or without
+ *   any usable item is dropped whole — it is only a suggestion and Home makes a new one. An import never
+ *   fails over it. setTodayPlan keeps the plan already stored for that date (a plan is fixed for its day).
  */
 import type {
   BackingTrack,
@@ -74,6 +79,10 @@ import type {
   Song,
   SongProgress,
   SongStage,
+  TodayItem,
+  TodayItemKind,
+  TodayPlan,
+  TodayTarget,
   TrackMix,
   TrackSound,
 } from '../core/types';
@@ -608,6 +617,62 @@ function normalizeRecap(x: unknown): Record<string, RecapCardState> {
   return capByDate(entries, MAX_RECAP_CARDS, (c) => c.lastSeen ?? c.due);
 }
 
+// ─── Today's session (the stored daily plan) ────────────────────────────────
+
+export const MAX_TODAY_MINUTES = 240;
+const TODAY_KINDS: readonly TodayItemKind[] = ['warmup', 'new', 'song', 'high'];
+
+function normalizeTodayTarget(v: unknown): TodayTarget | undefined {
+  if (!isRecord(v)) return undefined;
+  const id = (x: unknown): x is string => typeof x === 'string' && x !== '';
+  switch (v.name) {
+    case 'recap': return { name: 'recap' };
+    case 'memory': return id(v.songId) ? { name: 'memory', songId: v.songId } : undefined;
+    case 'practice': return id(v.songId) ? { name: 'practice', songId: v.songId } : undefined;
+    case 'lesson': return id(v.courseId) && id(v.lessonId) ? { name: 'lesson', courseId: v.courseId, lessonId: v.lessonId } : undefined;
+    default: return undefined;
+  }
+}
+
+function normalizeTodayItem(v: unknown): TodayItem | undefined {
+  if (!isRecord(v)) return undefined;
+  const kind = TODAY_KINDS.find((k) => k === v.kind);
+  const target = normalizeTodayTarget(v.target);
+  if (!kind || !target || typeof v.title !== 'string' || v.title.trim() === '') return undefined;
+  if (!isFiniteNumber(v.minutes) || v.minutes <= 0) return undefined;
+  // An item's id is its kind (one item per kind), whatever the stored id says.
+  const item: TodayItem = {
+    id: kind,
+    kind,
+    title: v.title,
+    why: str(v.why, ''),
+    minutes: clamp(Math.round(v.minutes), 1, MAX_TODAY_MINUTES),
+    target,
+  };
+  if (typeof v.from === 'string') item.from = v.from;
+  return item;
+}
+
+/**
+ * The stored daily plan, or undefined when it can't be used: not an object, no valid date, or no usable
+ * item. Items are kept in slot order (warm up, new, song, end on a high), one per kind (the first wins);
+ * `done` keeps only ids of the plan's own items.
+ */
+export function normalizeTodayPlan(x: unknown): TodayPlan | undefined {
+  if (!isRecord(x) || !isDateString(x.date) || !Array.isArray(x.items)) return undefined;
+  const byKind = new Map<TodayItemKind, TodayItem>();
+  for (const raw of x.items) {
+    const item = normalizeTodayItem(raw);
+    if (item && !byKind.has(item.kind)) byKind.set(item.kind, item);
+  }
+  const items = TODAY_KINDS.map((k) => byKind.get(k)).filter((i): i is TodayItem => i !== undefined);
+  if (items.length === 0) return undefined;
+  const ids = new Set<string>(items.map((i) => i.id));
+  const plan: TodayPlan = { date: x.date, items, done: uniqueStrings(x.done).filter((id) => ids.has(id)) };
+  if (x.first === true) plan.first = true;
+  return plan;
+}
+
 // Pure course-progress changes used by the ProfileStore helpers: each returns the changed profile, or null
 // when nothing would change (so the helper can skip the write and the notification).
 
@@ -735,6 +800,7 @@ export function normalizeProfile(x: unknown): Profile | undefined {
   if (isRecord(x.memoryBest)) for (const [k, v] of Object.entries(x.memoryBest)) if (isFiniteNumber(v)) memoryBest[k] = v;
 
   const name = typeof x.name === 'string' && x.name.trim() !== '' ? x.name.trim() : 'Player';
+  const today = normalizeTodayPlan(x.today);
   return capJamProgress({
     id: x.id,
     name,
@@ -758,6 +824,8 @@ export function normalizeProfile(x: unknown): Profile | undefined {
     lessons: normalizeLessons(x.lessons),
     courses: normalizeCourses(x.courses),
     recap: normalizeRecap(x.recap),
+    // Absent on older saves; a corrupt one is dropped (Home makes a new plan).
+    ...(today ? { today } : {}),
   });
 }
 
@@ -1318,6 +1386,33 @@ export class ProfileStore {
       const recap = { ...p.recap };
       for (const k of cardKeys) delete recap[k];
       return { ...p, courses, lessons, recap };
+    });
+  }
+
+  // ─── Today's session ───
+
+  /**
+   * Store the day's plan. A plan is fixed for its day: when one is already stored for `plan.date` it is
+   * kept and nothing is written. A plan with no usable item (or a bad date) is not stored either.
+   */
+  setTodayPlan(id: string, plan: TodayPlan): Profile {
+    const next = normalizeTodayPlan(plan);
+    return this.changeCourses(id, (p) => {
+      if (!next || p.today?.date === next.date) return null;
+      return { ...p, today: next };
+    });
+  }
+
+  /**
+   * An item of today's plan was finished on its screen (for what the records can't tell: the memory game,
+   * a recap run). No-op unless a plan is stored for `today`, has that item, and it is not marked yet.
+   */
+  markTodayDone(id: string, itemId: string, today: string): Profile {
+    requireDate(today);
+    return this.changeCourses(id, (p) => {
+      const plan = p.today;
+      if (!plan || plan.date !== today || plan.done.includes(itemId) || !plan.items.some((i) => i.id === itemId)) return null;
+      return { ...p, today: { ...plan, done: [...plan.done, itemId] } };
     });
   }
 

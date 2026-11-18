@@ -21,6 +21,7 @@ npm run build     # production build in dist/
 
 ## What's inside
 
+- **Today's session**: Home opens with one short plan for the day and one button — warm up (a quick recap or a memory game), one new thing (your next lesson or path step), your song, and something comfortable to end on. It fits the session length you chose in Settings (5 minutes is just "something new" and "your song"), ticks items off as you play them, and stays the same all day. It is only a suggestion: everything else is still on Home under "More to play", and nothing is ever cut off.
 - **Courses**: short, plain-English lessons — First Steps (no music reading needed), Rhythm & Accompaniment Patterns, Music Theory Basics, Play by Ear, Colour Your Chords, Boogie-Woogie and a seasonal Christmas Carols course.
   Each lesson mixes reading, playing (the lit keys show only what to press now), quick quizzes and a practice panel with the band. A short daily **Recap** brings back what you learned, a unit **Check** or a lesson **Quick check** lets you skip what you already know, and Home shows one **Today's tip**. Everything works with the on-screen keys or the computer keyboard.
 - **Learning path** of common progressions (I–V–vi–IV first, all white keys). Each step changes one thing at a time.

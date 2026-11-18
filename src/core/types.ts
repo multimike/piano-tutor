@@ -486,6 +486,44 @@ export interface RecapCardState {
   lastSeen?: string;
 }
 
+// ─── Today's session (the daily plan; the rules live in practice/todaySession) ──
+
+/** The four slots of a daily plan, in playing order. An item's id is its kind (one item per kind). */
+export type TodayItemKind = 'warmup' | 'new' | 'song' | 'high';
+
+/** Where a plan item opens. Every shape is also a valid `Screen` (ui/services). */
+export type TodayTarget =
+  | { name: 'recap' }
+  | { name: 'memory'; songId: string }
+  | { name: 'practice'; songId: string }
+  | { name: 'lesson'; courseId: string; lessonId: string };
+
+export interface TodayItem {
+  id: string;
+  kind: TodayItemKind;
+  title: string;
+  /** One short friendly line: why this is in today's plan. */
+  why: string;
+  minutes: number;
+  target: TodayTarget;
+  /**
+   * Lesson items only: where the lesson stood when the plan was made (`<stepId>:<results>`, '' = not
+   * started), so "its step moved today" can be told from the course progress alone.
+   */
+  from?: string;
+}
+
+/** The plan for one local day. Made once and kept until the date changes, so it never reshuffles. */
+export interface TodayPlan {
+  /** YYYY-MM-DD (local) */
+  date: string;
+  items: TodayItem[];
+  /** Ids of items their screen marked as finished (what the records can't tell: a memory game, a recap run). */
+  done: string[];
+  /** Set on a brand-new learner's plan (Home words it as the welcome). */
+  first?: true;
+}
+
 export interface Profile {
   id: string;
   name: string;
@@ -517,6 +555,8 @@ export interface Profile {
   courses: Record<string, CourseProgress>;
   /** `${lessonId}:${cardId}` → recap schedule. */
   recap: Record<string, RecapCardState>;
+  /** Today's session: the stored daily plan. Absent until Home makes one (and on profiles saved before it existed). */
+  today?: TodayPlan;
 }
 
 export const MAX_ACTIVE_SONGS = 3;

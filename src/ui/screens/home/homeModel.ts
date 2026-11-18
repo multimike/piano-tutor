@@ -22,7 +22,8 @@ export function activeSongIds(profile: Profile): string[] {
 }
 
 /**
- * What the big "Continue" button does:
+ * Where "carry on" leads (Home's top card is Today's session now — practice/todaySession — which plans
+ * with nextPathStep and the active songs directly; this stays as the plain "what was I doing" answer):
  *  - brand-new profile (no sessions, nothing completed) → the first path step;
  *  - otherwise the most recently practised song that is still active;
  *  - otherwise the next learning-path step;

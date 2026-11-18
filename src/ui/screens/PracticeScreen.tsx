@@ -30,14 +30,16 @@ import { jamSongId } from '../../core/songIds';
 import { chordSymbol, chordToRoman, keyDisplayName, keyToPc, pcToKey } from '../../core/theory';
 import type { Arrangement, GuideFrame, GuideLevel, HandsMode, KeyName, PracticeMode, Song, SongProgress, TrackMix } from '../../core/types';
 import { reduceReference } from '../../midi/midiFile';
+import { CATALOG } from '../../courses/registry';
 import { newSongProgress, suggestSwitch } from '../../practice/coach';
 import { hasPlayerNotes } from '../../practice/engine';
+import { planStatus, practiceNudge, sameTarget } from '../../practice/todaySession';
 import { MAX_TRANSPOSE, normalizeTranspose } from '../../profile/store';
 import { useApp, useProfile } from '../AppContext';
 import { ChordStrip } from '../components/ChordStrip';
 import { EmptyState, ProgressBar, StageBadge } from '../components/common';
 import { PianoKeyboard } from '../components/PianoKeyboard';
-import { useHeldNotes, useScreenKeys } from '../hooks';
+import { useHeldNotes, useScreenKeys, useToday } from '../hooks';
 import { BandMix, type MixRole } from './practice/BandMix';
 import { Controls } from './practice/Controls';
 import {
@@ -332,8 +334,22 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
   const comfortTitle = comfort ? findSong(comfort.songId, profile)?.title ?? 'your comfort song' : null;
   const showStruggle = playing && view.struggle === 'unproductive' && !struggleDismissed;
   const lastPass = view.passAccuracies[view.passAccuracies.length - 1];
+  // Today's session: opened as a plan item that was still to do, the "that's your time" nudge waits for
+  // the item's minutes (not the whole session length) and points at the plan's next item. The item is
+  // remembered for as long as this song stays open, so "Again" keeps the same nudge. Outside the plan
+  // nothing changes.
+  const today = useToday();
+  const planItemRef = useRef<{ songId: string; itemId: string | null } | null>(null);
+  const plan = useMemo(() => (profile.today?.date === today ? planStatus(profile, CATALOG, today) : null), [profile, today]);
+  if (planItemRef.current?.songId !== song.id) {
+    const open = plan?.entries.find(e => !e.done && sameTarget(e.item.target, { name: 'practice', songId: song.id }));
+    planItemRef.current = { songId: song.id, itemId: open?.item.id ?? null };
+  }
+  const planItem = plan?.entries.find(e => e.item.id === planItemRef.current?.itemId)?.item ?? null;
+  const planNext = planItem ? plan?.entries.find(e => !e.done && e.item !== planItem)?.item ?? null : null;
+  const nudge = practiceNudge(profile.settings.sessionMinutes, planItem, planNext);
   const showHigh = playing && !showStruggle && !highDismissed
-    && view.elapsedSec >= profile.settings.sessionMinutes * 60 && lastPass !== undefined && lastPass >= 0.85;
+    && view.elapsedSec >= nudge.minutes * 60 && lastPass !== undefined && lastPass >= 0.85;
 
   const feelName = imported ? 'Your imported part' : hasStyle(styleId) ? getStyle(styleId).name : styleId;
   const keyLabel = `${keyDisplayName(chart.key, chart.mode)} ${chart.mode === 'minor' ? 'minor' : 'major'}${soundsIn ? ` · sounds in ${soundsIn}` : ''}`;
@@ -493,7 +509,7 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
           )}
           {showHigh && (
             <section className="card pr-banner pr-banner-good" role="status" aria-label="End on a high">
-              <p>That's your {profile.settings.sessionMinutes} minutes — and that last time through was lovely. End on a high?</p>
+              <p>{nudge.text}</p>
               <div className="row">
                 <button type="button" className="btn btn-primary btn-sm" onClick={() => void stop()}>Finish here</button>
                 <button type="button" className="btn btn-ghost btn-sm" onClick={() => setHighDismissed(true)}>Keep playing</button>

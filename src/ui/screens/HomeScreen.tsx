@@ -1,8 +1,12 @@
 /**
- * Home — the practice room. A big "Continue", the 2–3 active songs, the Jam card (start jamming, or your
- * last jam again), today's tip (recap, a course to pick up, a technique or a song to freshen up), a gentle
- * week view, what you can already play (each progression opens Jam), path progress, a warm-up memory game
- * and the repertoire.
+ * Home — the practice room. The top is ONE card, "Today's session": a short plan for the day (warm up →
+ * something new → your song → end on a high; practice/todaySession) as a checklist with the screen's only
+ * primary button. The week's dots sit right under it. Everything else is still here, clearly secondary,
+ * under "More to play": the 2–3 active songs, the Jam card, today's tip, path progress, what you can
+ * already play (each progression opens Jam) and the repertoire.
+ *
+ * The plan is stored on the profile the first time Home shows it on a given day (ProfileStore
+ * setTodayPlan), so finishing an item ticks it instead of reshuffling the plan.
  */
 import { useEffect, useMemo } from 'react';
 import { LEARNING_PATH, findSong, nextPathStep, playableProgressions, relatedSongs } from '../../core/curriculum';
@@ -11,17 +15,16 @@ import { CATALOG } from '../../courses/registry';
 import { todaysTip } from '../../courses/tipModel';
 import { TECHNIQUE_TIPS } from '../../courses/tipsLibrary';
 import type { Tip } from '../../courses/types';
-import { STAGE_INFO, daysPlayedThisWeek } from '../../practice/coach';
+import { daysPlayedThisWeek } from '../../practice/coach';
+import { KIND_LABEL, planStatus, type PlanStatus } from '../../practice/todaySession';
 import { useApp, useProfile } from '../AppContext';
-import { ProgressBar, StageBadge } from '../components/common';
+import { ProgressBar } from '../components/common';
 import { useToday } from '../hooks';
 import type { Screen } from '../services';
 import { needsAudio, tipScreen } from './courses/courseNav';
 import { ActiveSongCard } from './home/ActiveSongCard';
 import { JamCard } from './home/JamCard';
-import {
-  activeSongIds, continueTarget, greeting, pathSongId, relativeDay, songRoles, weekDays, weekMessage, type ContinueTarget,
-} from './home/homeModel';
+import { activeSongIds, greeting, pathSongId, relativeDay, songRoles, weekDays, weekMessage } from './home/homeModel';
 import './HomeScreen.css';
 
 export function HomeScreen(): JSX.Element {
@@ -39,7 +42,17 @@ export function HomeScreen(): JSX.Element {
     navigate(screen);
   };
 
-  const target = continueTarget(profile);
+  // Today's session: the stored plan for today, or a fresh one — stored now so it stays put all day.
+  const todayStr = useToday();
+  const status = useMemo(() => planStatus(profile, CATALOG, todayStr), [profile, todayStr]);
+  const storedDate = profile.today?.date;
+  useEffect(() => {
+    if (storedDate === todayStr || status.plan.items.length === 0) return;
+    try {
+      services.profiles.setTodayPlan(profile.id, status.plan);
+    } catch { /* the plan is only a suggestion: Home still shows it */ }
+  }, [services, profile.id, storedDate, todayStr, status]);
+
   const roles = songRoles(profile);
   const activeIds = activeSongIds(profile);
   const active = activeIds.map(id => ({ id, song: findSong(id, profile) }));
@@ -74,62 +87,69 @@ export function HomeScreen(): JSX.Element {
     <div className="hm stack-lg">
       <Greeting profile={profile} today={today} />
 
-      <ContinueHero target={target} profile={profile} today={today} onGo={go} />
+      <TodayCard status={status} onGo={go} />
 
-      <section className="hm-section" aria-labelledby="hm-songs-h">
-        <div className="row-between hm-section-head">
-          <h2 id="hm-songs-h">Your songs</h2>
-          <span className="muted small">{active.length} of {MAX_ACTIVE_SONGS} — a stretch, a comfort, a fun one</span>
+      <WeekCard profile={profile} today={today} />
+
+      <section className="hm-more stack-lg" aria-labelledby="hm-more-h">
+        <div className="hm-more-head">
+          <h2 id="hm-more-h" className="hm-more-title">More to play</h2>
+          <p className="muted small hm-more-sub">Anything here, any time — today’s session is only a suggestion.</p>
         </div>
-        <ul className="hm-songs">
-          {active.map(({ id, song }) => (
-            <li key={id}>
-              {song ? (
-                <ActiveSongCard
-                  song={song}
-                  progress={profile.songProgress[id]}
-                  role={roles[id]}
-                  related={id === stretchId ? related : undefined}
-                  today={today}
-                  onPractise={() => go({ name: 'practice', songId: id })}
-                  onMemory={() => go({ name: 'memory', songId: id })}
-                  onColour={() => go({ name: 'colour', songId: id })}
-                  onRemove={() => removeSong(song)}
-                  onGraduate={() => graduate(song)}
-                />
-              ) : (
-                <MissingSongCard onRemove={() => services.profiles.removeActiveSong(profile.id, id)} />
-              )}
-            </li>
-          ))}
-          {Array.from({ length: emptySlots }, (_, i) => (
-            <li key={`empty-${i}`}>
-              <div className="hm-slot">
-                <span className="hm-slot-icon" aria-hidden="true">＋</span>
-                <p className="hm-slot-text">
-                  {active.length === 0 && i === 0
-                    ? 'Pick a song to learn alongside the path.'
-                    : 'Room for one more — something to stretch you, something comfy, or just for fun.'}
-                </p>
-                <button type="button" className="btn btn-sm" onClick={() => go({ name: 'library' })}>
-                  Add from Library
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
+
+        <section className="hm-section" aria-labelledby="hm-songs-h">
+          <div className="row-between hm-section-head">
+            <h3 id="hm-songs-h">Your songs</h3>
+            <span className="muted small">{active.length} of {MAX_ACTIVE_SONGS} — a stretch, a comfort, a fun one</span>
+          </div>
+          <ul className="hm-songs">
+            {active.map(({ id, song }) => (
+              <li key={id}>
+                {song ? (
+                  <ActiveSongCard
+                    song={song}
+                    progress={profile.songProgress[id]}
+                    role={roles[id]}
+                    related={id === stretchId ? related : undefined}
+                    today={today}
+                    onPractise={() => go({ name: 'practice', songId: id })}
+                    onMemory={() => go({ name: 'memory', songId: id })}
+                    onColour={() => go({ name: 'colour', songId: id })}
+                    onRemove={() => removeSong(song)}
+                    onGraduate={() => graduate(song)}
+                  />
+                ) : (
+                  <MissingSongCard onRemove={() => services.profiles.removeActiveSong(profile.id, id)} />
+                )}
+              </li>
+            ))}
+            {Array.from({ length: emptySlots }, (_, i) => (
+              <li key={`empty-${i}`}>
+                <div className="hm-slot">
+                  <span className="hm-slot-icon" aria-hidden="true">＋</span>
+                  <p className="hm-slot-text">
+                    {active.length === 0 && i === 0
+                      ? 'Pick a song to learn alongside the path.'
+                      : 'Room for one more — something to stretch you, something comfy, or just for fun.'}
+                  </p>
+                  <button type="button" className="btn btn-sm" onClick={() => go({ name: 'library' })}>
+                    Add from Library
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+
+        <div className="hm-board">
+          <JamCard profile={profile} onGo={go} />
+          <TipCard profile={profile} onGo={go} />
+          <PathCard profile={profile} onGo={go} />
+          <ProgressionsCard profile={profile} onGo={go} />
+        </div>
+
+        <RepertoireSection profile={profile} today={today} onGo={go} />
       </section>
-
-      <div className="hm-board">
-        <JamCard profile={profile} onGo={go} />
-        <TipCard profile={profile} onGo={go} />
-        <WeekCard profile={profile} today={today} />
-        <PathCard profile={profile} onGo={go} />
-        <WarmUpCard profile={profile} onGo={go} />
-        <ProgressionsCard profile={profile} onGo={go} />
-      </div>
-
-      <RepertoireSection profile={profile} today={today} onGo={go} />
     </div>
   );
 }
@@ -150,66 +170,79 @@ function Greeting({ profile, today }: { profile: Profile; today: Date }): JSX.El
   );
 }
 
-// ─── Continue hero ───────────────────────────────────────────────────────────
+// ─── Today's session ─────────────────────────────────────────────────────────
 
-function ContinueHero({ target, profile, today, onGo }: { target: ContinueTarget; profile: Profile; today: Date; onGo: (s: Screen) => void }): JSX.Element {
-  let eyebrow: string;
-  let title: string;
-  let body: string;
-  let label = 'Continue';
-  let screen: Screen;
-  let badge: JSX.Element | null = null;
+/**
+ * The one card at the top: today's plan as a checklist (done items ticked — in words too, not colour
+ * only —, the next one highlighted with its reason, minutes per item) and Home's only primary button:
+ * "Start" → the first item, later "Continue: <item>". All done: a warm finish line and no button.
+ * A brand-new learner's plan is worded as the welcome (first chord loop; First Steps as a quiet link).
+ */
+function TodayCard({ status, onGo }: { status: PlanStatus; onGo: (s: Screen) => void }): JSX.Element {
+  const { entries, next, allDone, doneCount, minutes, first } = status;
 
-  switch (target.kind) {
-    case 'first':
-      eyebrow = 'Welcome';
-      title = 'Play your first chord loop — takes a minute';
-      body = 'Four chords on the white keys. The lights show you where, and the band plays along with you.';
-      label = 'Start playing';
-      screen = { name: 'practice', songId: target.songId };
-      break;
-    case 'song': {
-      const p = profile.songProgress[target.songId];
-      const when = relativeDay(target.lastPracticed, today);
-      eyebrow = 'Pick up where you left off';
-      title = target.song.title;
-      body = `${STAGE_INFO[p?.stage ?? 'chords'].goal}.${when ? ` Last played ${when}.` : ''}`;
-      badge = <StageBadge stage={p?.stage ?? 'chords'} />;
-      screen = { name: 'practice', songId: target.songId };
-      break;
-    }
-    case 'path':
-      eyebrow = 'Next on your path';
-      title = target.step.title;
-      body = target.step.goal;
-      screen = { name: 'practice', songId: target.songId };
-      break;
-    default:
-      eyebrow = 'Path complete 🎉';
-      title = 'Pick your next song';
-      body = 'You’ve walked the whole learning path. Choose something new from the Library to keep the spark going.';
-      label = 'Open the Library';
-      screen = { name: 'library' };
+  if (entries.length === 0) {
+    // Nothing to plan (path walked, no song on the go, every course finished): one way forward.
+    return (
+      <section className="hero hm-today" aria-labelledby="hm-today-h" data-state="empty">
+        <div className="hm-today-head">
+          <h2 id="hm-today-h" className="hm-today-title">Today’s session</h2>
+          <p className="hm-today-lead">Pick your next song</p>
+          <p className="hm-today-note">Nothing is lined up for today. Choose something new from the Library and tomorrow’s plan builds itself around it.</p>
+        </div>
+        <div className="hm-today-actions">
+          <button type="button" className="btn btn-primary btn-big hm-today-btn" onClick={() => onGo({ name: 'library' })}>
+            Open the Library <span aria-hidden="true">→</span>
+          </button>
+        </div>
+      </section>
+    );
   }
 
+  const welcome = first && !allDone;
   return (
-    <section className="hero hm-hero" aria-labelledby="hm-hero-h">
-      <div className="hm-hero-text">
-        <p className="hm-eyebrow">{eyebrow}</p>
-        <h2 id="hm-hero-h" className="hm-hero-title">{title}</h2>
-        {badge && <div className="hm-hero-badge">{badge}</div>}
-        <p className="hm-hero-body">{body}</p>
+    <section className="hero hm-today" aria-labelledby="hm-today-h" data-state={allDone ? 'done' : doneCount > 0 ? 'going' : 'fresh'}>
+      <div className="hm-today-head">
+        {welcome && <p className="hm-eyebrow">Welcome</p>}
+        <h2 id="hm-today-h" className="hm-today-title">
+          Today’s session <span className="hm-today-min">· about {minutes} min</span>
+        </h2>
+        {welcome && <p className="hm-today-lead">Play your first chord loop — takes a minute</p>}
       </div>
-      <div className="hm-hero-actions">
-        <button
-          type="button"
-          className="btn btn-primary btn-big hm-hero-btn"
-          onClick={() => onGo(screen)}
-          aria-describedby="hm-hero-h"
-        >
-          {label} <span aria-hidden="true">→</span>
-        </button>
-        {target.kind === 'first' && CATALOG.getCourse('first-steps') && (
+
+      <ol className="hm-today-list" aria-label="Today's plan">
+        {entries.map(({ item, done, next: isNext }, i) => (
+          <li
+            key={item.id}
+            className={`hm-today-item${done ? ' is-done' : ''}${isNext ? ' is-next' : ''}`}
+            data-item={item.id}
+            aria-current={isNext ? 'step' : undefined}
+          >
+            <span className="hm-today-mark" aria-hidden="true">{done ? '✓' : i + 1}</span>
+            <div className="hm-today-body">
+              <p className="hm-today-kind">{KIND_LABEL[item.kind]} · {item.minutes} min</p>
+              <p className="hm-today-name">{item.title}</p>
+              {isNext && item.why && <p className="hm-today-why">{item.why}</p>}
+            </div>
+            {done ? <span className="chip chip-good hm-today-state">Done</span>
+              : isNext ? <span className="chip chip-accent hm-today-state">Next</span>
+                : <span className="hm-sr">Still to come</span>}
+          </li>
+        ))}
+      </ol>
+
+      <div className="hm-today-actions">
+        {allDone ? (
+          <div className="hm-today-finish" role="status">
+            <p className="hm-today-lead">That’s today done — lovely.</p>
+            <p className="hm-today-note">There’s more to play below whenever you fancy it.</p>
+          </div>
+        ) : next && (
+          <button type="button" className="btn btn-primary btn-big hm-today-btn" onClick={() => onGo(next.target)}>
+            {doneCount === 0 ? 'Start' : `Continue: ${next.title}`} <span aria-hidden="true">→</span>
+          </button>
+        )}
+        {welcome && CATALOG.getCourse('first-steps') && (
           <button type="button" className="btn btn-ghost btn-sm hm-hero-alt" onClick={() => onGo({ name: 'course', courseId: 'first-steps' })}>
             Or start the First Steps course
           </button>
@@ -249,14 +282,14 @@ function TipCard({ profile, onGo }: { profile: Profile; onGo: (s: Screen) => voi
   return (
     <section className="card hm-card hm-tip" aria-labelledby="hm-tip-h" data-tip={tip.id}>
       <div className="row-between hm-tip-head">
-        <h2 id="hm-tip-h" className="hm-card-title">Today's tip</h2>
+        <h3 id="hm-tip-h" className="hm-card-title">Today's tip</h3>
         <span className={`chip ${chip.cls}`}>{chip.text}</span>
       </div>
       <p className="hm-tip-title">{tip.title}</p>
       <p className="hm-tip-text">{tip.text}</p>
       {action && (
         <div>
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => onGo(tipScreen(action.target))}>
+          <button type="button" className="btn btn-sm" onClick={() => onGo(tipScreen(action.target))}>
             {action.label}
           </button>
         </div>
@@ -272,7 +305,7 @@ function WeekCard({ profile, today }: { profile: Profile; today: Date }): JSX.El
   const count = daysPlayedThisWeek(profile, today);
   const playedToday = days.some(d => d.isToday && d.played);
   return (
-    <section className="card hm-card hm-week" aria-labelledby="hm-week-h">
+    <section className="card hm-card hm-week hm-week-top" aria-labelledby="hm-week-h">
       <h2 id="hm-week-h" className="hm-card-title">This week</h2>
       <ol className="hm-dots" aria-label={`Days played this week: ${count} of 7`}>
         {days.map(d => (
@@ -300,7 +333,7 @@ function PathCard({ profile, onGo }: { profile: Profile; onGo: (s: Screen) => vo
   const next = nextPathStep(profile);
   return (
     <section className="card hm-card hm-path" aria-labelledby="hm-path-h">
-      <h2 id="hm-path-h" className="hm-card-title">Learning path</h2>
+      <h3 id="hm-path-h" className="hm-card-title">Learning path</h3>
       <ProgressBar value={total ? completed / total : 0} label={`${completed} of ${total} steps`} />
       {next ? (
         <div className="hm-path-next">
@@ -313,44 +346,12 @@ function PathCard({ profile, onGo }: { profile: Profile; onGo: (s: Screen) => vo
       )}
       <div className="row">
         {next && (
-          <button type="button" className="btn btn-sm btn-primary" onClick={() => onGo({ name: 'practice', songId: pathSongId(next) })}>
+          <button type="button" className="btn btn-sm" onClick={() => onGo({ name: 'practice', songId: pathSongId(next) })}>
             Start this step
           </button>
         )}
         <button type="button" className="btn btn-sm btn-ghost" onClick={() => onGo({ name: 'path' })}>
           See the whole path
-        </button>
-      </div>
-    </section>
-  );
-}
-
-// ─── Warm-up ─────────────────────────────────────────────────────────────────
-
-function warmUpSong(profile: Profile): Song | undefined {
-  for (const id of activeSongIds(profile)) {
-    const s = findSong(id, profile);
-    if (s) return s;
-  }
-  const step = nextPathStep(profile) ?? LEARNING_PATH[LEARNING_PATH.length - 1];
-  return step ? findSong(pathSongId(step), profile) : undefined;
-}
-
-function WarmUpCard({ profile, onGo }: { profile: Profile; onGo: (s: Screen) => void }): JSX.Element | null {
-  const song = warmUpSong(profile);
-  if (!song) return null;
-  const best = profile.memoryBest[song.id];
-  return (
-    <section className="card hm-card hm-warm" aria-labelledby="hm-warm-h">
-      <h2 id="hm-warm-h" className="hm-card-title">Warm-up</h2>
-      <p className="hm-warm-text">
-        <span aria-hidden="true">👂 </span>
-        Listen to a little phrase from <strong>{song.title}</strong>, then play it back. Two easy minutes.
-      </p>
-      {best !== undefined && <p className="small muted">Your best so far: level {best}</p>}
-      <div>
-        <button type="button" className="btn btn-sm" onClick={() => onGo({ name: 'memory', songId: song.id })}>
-          Play the memory game
         </button>
       </div>
     </section>
@@ -364,9 +365,9 @@ function ProgressionsCard({ profile, onGo }: { profile: Profile; onGo: (s: Scree
   const n = progs.length;
   return (
     <section className="card hm-card hm-progs" aria-labelledby="hm-progs-h">
-      <h2 id="hm-progs-h" className="hm-card-title">
+      <h3 id="hm-progs-h" className="hm-card-title">
         {n === 0 ? 'Your first progression is one loop away' : `You can now play ${n} progression${n === 1 ? '' : 's'}`}
-      </h2>
+      </h3>
       {n === 0 ? (
         <p className="small muted">Play the first path step and the chords you learn start showing up here.</p>
       ) : (
@@ -409,7 +410,7 @@ function RepertoireSection({ profile, today, onGo }: { profile: Profile; today: 
   return (
     <section className="hm-section" aria-labelledby="hm-rep-h">
       <div className="row-between hm-section-head">
-        <h2 id="hm-rep-h">Repertoire</h2>
+        <h3 id="hm-rep-h">Repertoire</h3>
         {items.length > 0 && <span className="muted small">Play one now and then to keep it warm</span>}
       </div>
       {items.length === 0 ? (

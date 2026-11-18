@@ -1,6 +1,7 @@
 /**
  * End-of-session summary: encouragement, stats, transition report, progress you can hear.
  * Jam songs add "Where next?" (change one thing at a time) and "Back to Jam".
+ * With a plan for today (Today's session), one button under the hero goes on to its next item.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPathStep, nextPathStep, allSongs } from '../../../core/curriculum';
@@ -12,6 +13,7 @@ import {
 } from '../../../practice/coach';
 import { useApp, useProfile } from '../../AppContext';
 import { StageBadge, StatTile } from '../../components/common';
+import { TodayNext } from '../../components/TodayNext';
 import { formatMs, gapText, isExerciseSong, isPathSong, pct, transitionAdvice } from './helpers';
 import type { SessionResult } from './usePracticeSession';
 import { WhereNext } from './WhereNext';
@@ -145,6 +147,9 @@ export function PracticeSummary({ song, result, onAgain, transpose = 0 }: Summar
           <span className="small muted">{STAGE_INFO[progressAfter.stage].goal}</span>
         </div>
       </section>
+
+      {/* Today's session: straight on to the next item (only while a plan for today is stored). */}
+      <TodayNext here={{ name: 'practice', songId }} />
 
       <section className="card" aria-label="Session stats">
         <div className="pr-tiles">

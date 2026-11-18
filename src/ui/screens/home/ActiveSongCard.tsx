@@ -47,7 +47,7 @@ export function ActiveSongCard({ song, progress, role, related, today, onPractis
         </button>
       </div>
 
-      <h3 id={titleId} className="hm-song-title">{song.title}</h3>
+      <h4 id={titleId} className="hm-song-title">{song.title}</h4>
       {song.artist && <p className="muted small hm-song-artist">{song.artist}</p>}
 
       <ul className="hm-chords" aria-label="Chords">
@@ -66,7 +66,7 @@ export function ActiveSongCard({ song, progress, role, related, today, onPractis
       </div>
 
       <div className="hm-song-actions">
-        <button type="button" className="btn btn-primary" onClick={onPractise}>Practise</button>
+        <button type="button" className="btn hm-song-main" onClick={onPractise}>Practise</button>
         <button type="button" className="btn btn-sm" onClick={onMemory}>Memory game</button>
         <button type="button" className="btn btn-sm" onClick={onColour}>Colour lab</button>
       </div>

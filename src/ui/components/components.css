@@ -551,3 +551,23 @@ button.cs-face:hover { border-color: var(--accent); }
 @media (prefers-reduced-motion: reduce) {
   .cm-backdrop, .cm-modal, .cm-toast { animation: none; }
 }
+
+/* ═══ TodayNext: "Today's session: next — …" on the screens where a plan item finishes ═══ */
+
+.cm-today { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; min-width: 0; max-width: 100%; }
+/* Two classes so the global .btn (nowrap) cannot win: a long song title must wrap on a phone. */
+/* Tinted, not filled: it sits next to the screen's own primary button (Again, Listen, Next lesson). */
+.cm-today .cm-today-btn {
+  white-space: normal; text-align: left; justify-content: space-between; max-width: 100%;
+  background: var(--accent-soft); border-color: var(--accent); color: var(--accent-ink);
+}
+.cm-today .cm-today-btn:hover { border-color: var(--accent-strong); }
+.cm-today .cm-today-btn > span:first-child { min-width: 0; overflow-wrap: anywhere; }
+.cm-today-done {
+  padding: 10px 14px; border-radius: var(--radius);
+  background: var(--good-soft); border: 1px solid var(--good); color: var(--ink);
+}
+.cm-today-text { margin: 0; font-weight: 650; }
+@media (max-width: 640px) {
+  .cm-today .cm-today-btn { width: 100%; }
+}

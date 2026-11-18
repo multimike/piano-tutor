@@ -7,6 +7,7 @@
  * twins too (so the same drill does not come back the same day). Each answer is saved with
  * answerRecap; a skipped play card ("can't play now") and "Practise a few anyway" write nothing.
  * Lights: play cards only (keys to press now, steady); quiz cards light nothing.
+ * Today's session: finishing a (real) run marks the plan's recap item, and the end shows its next item.
  */
 import { useEffect, useRef, useState } from 'react';
 import { dedupeRecapKeys, missingCardKeys, recapCardSignature, recapDue, recapTwins } from '../../courses/model';
@@ -16,6 +17,7 @@ import type { RecapCard } from '../../courses/types';
 import type { Profile } from '../../core/types';
 import { useApp, useProfile } from '../AppContext';
 import { EmptyState } from '../components/common';
+import { TodayNext } from '../components/TodayNext';
 import { useToday } from '../hooks';
 import { CardView, dayText, onDayText } from './lesson/stepViews';
 import './LessonScreen.css';
@@ -140,6 +142,7 @@ export function RecapScreen({ courseId }: RecapScreenProps): JSX.Element {
               : later ? (later === 'today' ? ' More cards are ready — come back any time today.' : ` Next recap: ${later}.`) : ''}
           </p>
           {tally.skipped > 0 && <p className="small muted">Skipped cards stay as they were and will come back.</p>}
+          <TodayNext here={{ name: 'recap' }} />
           <div className="row rc-actions">
             <button type="button" className="btn btn-primary" onClick={() => navigate({ name: 'courses' })}>Back to courses</button>
             <button type="button" className="btn" onClick={() => navigate({ name: 'home' })}>Home</button>
@@ -170,7 +173,15 @@ export function RecapScreen({ courseId }: RecapScreenProps): JSX.Element {
   };
   const next = () => {
     moved.current = true;
-    if (isLast) { setOver(true); return; }
+    if (isLast) {
+      // Today's session: a finished recap run ticks its warm-up, even when more cards are still due.
+      if (!practice) {
+        const item = live.today?.date === today ? live.today.items.find(i => i.target.name === 'recap') : undefined;
+        if (item) { try { services.profiles.markTodayDone(profile.id, item.id, today); } catch { /* the plan is only a suggestion */ } }
+      }
+      setOver(true);
+      return;
+    }
     setIndex(i => i + 1);
     setAnswered(false);
   };

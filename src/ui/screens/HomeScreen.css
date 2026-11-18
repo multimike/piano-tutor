@@ -20,23 +20,50 @@
 .hm-greet-title { margin: 0; overflow-wrap: anywhere; }
 .hm-greet-sub { margin: 2px 0 0; }
 
-/* Hero */
-.hm-hero {
+/* Today's session — the one card at the top */
+.hm-today {
   position: relative; overflow: hidden;
-  display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 18px 28px;
-  padding: 26px 28px;
+  display: flex; flex-direction: column; gap: 16px;
+  padding: 24px 28px;
 }
-.hm-hero-text { position: relative; z-index: 1; min-width: 0; }
+.hm-today > :not(.hm-hero-keys) { position: relative; z-index: 1; min-width: 0; }
 .hm-eyebrow {
   margin: 0 0 6px; font-size: 0.78rem; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase;
   color: var(--accent-ink);
 }
-.hm-hero-title { font-size: 1.7rem; margin: 0 0 8px; overflow-wrap: anywhere; }
-.hm-hero-badge { margin-bottom: 8px; }
-.hm-hero-body { margin: 0; color: var(--ink-2); max-width: 58ch; }
-.hm-hero-actions { position: relative; z-index: 1; display: flex; flex-direction: column; align-items: center; gap: 6px; min-width: 0; }
-.hm-hero-btn { position: relative; z-index: 1; }
-.hm-hero-alt { white-space: normal; text-align: center; }
+.hm-today-title { font-size: 1.55rem; margin: 0; overflow-wrap: anywhere; }
+.hm-today-min { font-family: var(--font); font-size: 1rem; font-weight: 600; letter-spacing: 0; color: var(--ink-2); white-space: nowrap; }
+.hm-today-lead { margin: 6px 0 0; font-family: var(--font-display); font-weight: 700; font-size: 1.15rem; overflow-wrap: anywhere; }
+.hm-today-note { margin: 4px 0 0; color: var(--ink-2); max-width: 58ch; }
+
+.hm-today-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; max-width: 720px; }
+.hm-today-item {
+  display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 4px 12px;
+  padding: 9px 12px; border-radius: var(--radius-sm);
+  background: color-mix(in srgb, var(--surface) 70%, transparent); border: 1px solid var(--line);
+}
+.hm-today-item.is-next { background: var(--surface); border-color: var(--accent); box-shadow: var(--shadow); }
+.hm-today-mark {
+  width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center;
+  font-weight: 700; font-size: 0.9rem; font-variant-numeric: tabular-nums;
+  background: var(--surface-2); border: 2px solid var(--line); color: var(--ink-2);
+}
+.hm-today-item.is-next .hm-today-mark { border-color: var(--accent); color: var(--ink); }
+.hm-today-item.is-done .hm-today-mark { background: var(--good-soft); border-color: var(--good); color: var(--good); }
+.hm-today-body { min-width: 0; }
+.hm-today-kind {
+  margin: 0; font-size: 0.74rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted);
+}
+.hm-today-name { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
+.hm-today-item.is-done .hm-today-name { color: var(--ink-2); }
+.hm-today-why { margin: 2px 0 0; color: var(--ink-2); font-size: 0.92rem; }
+.hm-today-state { white-space: nowrap; }
+
+.hm-today-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+/* Two classes: the global .btn (nowrap) may load later, and "Continue: <a long title>" must wrap on a phone. */
+.hm-today .hm-today-btn { white-space: normal; text-align: center; max-width: 100%; overflow-wrap: anywhere; }
+.hm-today-finish .hm-today-lead { margin-top: 0; }
+.hm-today .hm-hero-alt { white-space: normal; text-align: center; }
 
 /* A few soft key-lights in the corner of the hero. */
 .hm-hero-keys {
@@ -48,9 +75,14 @@
 }
 .hm-hero-keys i.on { background: var(--lit-now); border-color: var(--accent); box-shadow: 0 0 14px var(--lit-now); }
 
+/* "More to play": everything else on Home, clearly secondary under a quiet heading */
+.hm-more { min-width: 0; padding-top: 18px; border-top: 1px solid var(--line); }
+.hm-more-title { margin: 0; font-size: 1.05rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.hm-more-sub { margin: 2px 0 0; }
+
 /* Sections */
 .hm-section-head { margin-bottom: 10px; }
-.hm-section-head h2 { margin: 0; }
+.hm-section-head h3 { margin: 0; font-size: 1.2rem; }
 
 /* Active songs */
 .hm-songs {
@@ -62,7 +94,7 @@
 .hm-song-top { display: flex; align-items: center; justify-content: space-between; min-height: 28px; }
 .hm-remove { font-size: 1.2rem; line-height: 1; padding: 2px 9px; color: var(--muted); }
 .hm-remove:hover { color: var(--danger); }
-.hm-song-title { margin: 0; overflow-wrap: anywhere; }
+.hm-song-title { margin: 0; font-size: 1.08rem; font-weight: 680; overflow-wrap: anywhere; }
 .hm-song-artist { margin: -6px 0 0; }
 
 .hm-chords { list-style: none; margin: 2px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 5px; }
@@ -80,7 +112,7 @@
 .hm-song-meta { margin: 0; }
 
 .hm-song-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: auto; padding-top: 4px; }
-.hm-song-actions .btn-primary { flex: 1 1 100%; }
+.hm-song-actions .hm-song-main { flex: 1 1 100%; }
 .hm-song-actions .btn-sm { flex: 1 1 auto; }
 .hm-graduate { align-self: flex-start; color: var(--good); }
 .hm-related { margin: 0; padding-top: 8px; border-top: 1px dashed var(--line); }
@@ -123,6 +155,10 @@
 .hm-day-label { font-size: 0.75rem; font-weight: 600; color: var(--muted); }
 .hm-day.is-today .hm-day-label { color: var(--ink); }
 .hm-week-text { margin: 0; color: var(--ink-2); }
+/* Under Today's session: one slim row — title, dots, a kind word. */
+.hm-week-top { flex-direction: row; flex-wrap: wrap; align-items: center; gap: 10px 22px; padding: 12px 16px; }
+.hm-week-top .hm-dots { flex: 0 1 300px; min-width: min(100%, 220px); }
+.hm-week-top .hm-week-text { flex: 1 1 220px; min-width: 0; }
 
 /* Path card */
 .hm-path-next { display: flex; flex-direction: column; gap: 2px; }
@@ -132,17 +168,13 @@
   margin: 0; color: var(--ink-2);
   display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
 }
-.hm-path .row, .hm-progs > div:last-child, .hm-warm > div:last-child, .hm-tip > div:last-child { margin-top: auto; }
+.hm-path .row, .hm-progs > div:last-child, .hm-tip > div:last-child { margin-top: auto; }
 
 /* Today's tip */
 .hm-tip-head { gap: 8px; flex-wrap: wrap; }
 .hm-tip-title { margin: 0; font-family: var(--font-display); font-weight: 700; font-size: 1.05rem; overflow-wrap: anywhere; }
 .hm-tip-text { margin: 0; color: var(--ink-2); overflow-wrap: anywhere; }
 .hm-tip .btn { white-space: normal; text-align: center; }
-
-/* Warm-up */
-.hm-warm-text { margin: 0; color: var(--ink-2); }
-.hm-warm p.small { margin: 0; }
 
 /* Progressions */
 .hm-chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
@@ -175,10 +207,11 @@
 .hm-rep-empty { margin: 0; }
 
 @media (max-width: 640px) {
-  .hm-hero { grid-template-columns: minmax(0, 1fr); padding: 20px 18px; }
-  .hm-hero-title { font-size: 1.4rem; }
+  .hm-today { padding: 18px 14px; gap: 14px; }
+  .hm-today-title { font-size: 1.3rem; }
+  .hm-today-item { padding: 8px 10px; gap: 4px 10px; }
+  .hm-today-actions { flex-direction: column; align-items: stretch; }
   .hm-hero-keys { display: none; }
-  .hm-hero-actions { align-items: stretch; }
   .hm-avatar { width: 46px; height: 46px; font-size: 1.45rem; }
 }
 

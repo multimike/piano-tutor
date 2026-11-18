@@ -5,6 +5,8 @@
  * → Your turn (note-ons go to MemoryGame.input, tick every 100 ms) → success (chunk name, score, maybe
  * a level up) or fail (the right shapes are shown one by one, then Try again / Hear it again).
  * After ~3 minutes the screen suggests moving on to practice.
+ * Today's session: as the plan's warm-up it is ticked once a round is won (or after its minutes), and
+ * from then on one button goes on to the plan's next item. Not when a course lesson launched the game.
  */
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { noteName } from '../../core/theory';
@@ -15,7 +17,8 @@ import { useApp, useProfile } from '../AppContext';
 import type { LessonLink } from '../services';
 import { EmptyState } from '../components/common';
 import { PianoKeyboard } from '../components/PianoKeyboard';
-import { useHeldNotes, useNoteInput, useScreenKeys, useStableSong } from '../hooks';
+import { TodayNext } from '../components/TodayNext';
+import { useHeldNotes, useNoteInput, useScreenKeys, useStableSong, useToday } from '../hooks';
 import { LessonTaskBanner, useLessonTask } from './lesson/LessonTaskBanner';
 import './MemoryGameScreen.css';
 
@@ -194,6 +197,18 @@ function MemoryGameBody({ songId, songTitle, chart, keyName, onRoundWon, startLe
     return () => window.clearInterval(id);
   }, []);
   const warmedUp = elapsed >= WARM_UP_MS;
+
+  // ── Today's session: the warm-up counts once a round is won, or after its minutes (no record says so) ──
+  const today = useToday();
+  const planItem = !inLesson && profile.today?.date === today
+    ? profile.today.items.find(i => i.target.name === 'memory' && i.target.songId === songId)
+    : undefined;
+  const planItemId = planItem?.id;
+  const warmUpPlayed = roundsWon >= 1 || warmedUp || (planItem !== undefined && elapsed >= planItem.minutes * 60_000);
+  useEffect(() => {
+    if (!planItemId || !warmUpPlayed) return;
+    try { profiles.markTodayDone(profile.id, planItemId, today); } catch { /* the plan is only a suggestion */ }
+  }, [planItemId, warmUpPlayed, profile.id, profiles, today]);
 
   // ── Cleanup on unmount: stop sound, clear lights, cancel timers ──
   useEffect(() => () => {
@@ -399,6 +414,8 @@ function MemoryGameBody({ songId, songTitle, chart, keyName, onRoundWon, startLe
           <button type="button" className="btn btn-ghost btn-sm" onClick={back}>Back</button>
         </div>
       </header>
+
+      {warmUpPlayed && !inLesson && <TodayNext here={{ name: 'memory', songId }} />}
 
       {warmedUp && !inLesson && (
         <section className="mg-warm card" aria-label="Warm-up done">

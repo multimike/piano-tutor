@@ -57,6 +57,7 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `practice/engine.ts` | Wait / play-along scoring engine (pure, time injected) |
 | `practice/coach.ts` | Adaptive tempo, struggle, stages, overnight effect, switching |
 | `practice/memoryGame.ts` | Memory game generator + state machine |
+| `practice/todaySession.ts` | Today's session (pure): the daily plan, minutes per session length, done detection, what is next |
 | `profile/store.ts` | Profiles (localStorage), export/import; jam progress cap (`capJamProgress`, 60) |
 | `profile/recordings.ts` | Recordings (IndexedDB) |
 | `courses/` | Course content (data, one file per course in `content/`), the catalog, and pure models: level estimate, recommended start, recap schedule, tips, play checks, quiz generators (see `docs/COURSES.md`) |
@@ -102,8 +103,11 @@ Single-page app, no router library: `Screen` union in `ui/services.ts`, state in
   set up and checked on the spot: known model preset or channel search, so lit keys are on before the first loop;
   leaving forward while a preset's C E G is showing counts as "yes"),
   then straight into the first path step: "Play your first chord loop" within ~1 minute.
-- **Home** — big "Continue" button; active songs (max 3, with stage + role); warm-up memory game; learning
-  path progress ("you can now play N progressions"); days played this week; repertoire.
+- **Home** — one card at the top, **Today's session**: a short plan for the day (warm up → something new →
+  your song → end on a high, scaled to the session length) as a checklist with Home's only primary button
+  ("Start", then "Continue: <item>"); days played this week right under it; then, under "More to play",
+  everything else: active songs (max 3, with stage + role), Jam, today's tip, learning path progress
+  ("you can now play N progressions") and the repertoire. See "Today's session" below.
 - **Practice** — on-screen keyboard with guide lights; current & next chord; wait / play-along; hands
   (L/R/both); auto tempo; guide level; style (default = song's own; remix is opt-in); live feedback
   (transition gaps, colour naming); end-of-session summary with encouragement, transition report,
@@ -124,6 +128,28 @@ Single-page app, no router library: `Screen` union in `ui/services.ts`, state in
 - **Courses** — see the Courses section below.
 - **Settings** — MIDI input/output, keyboard range, lit-keys setup with channel probe wizard, volumes,
   session length, computer-keyboard help.
+
+## Today's session
+
+One plan instead of many doors (principle 7: short sessions that end on a success). `practice/todaySession`
+builds it from the profile, pure and tested: **warm up** (Recap when cards are due, else the memory game on
+the song played last; none for a brand-new learner) → **something new** (one thing: the next lesson of a
+started course, else the next Learning path step — "Your first chord loop" on day one — else the
+recommended course's start) → **your song** (the Stretch active song, else the one played longest ago, else
+the latest path / jam song; never the same song as "new") → **end on a high** (the active or repertoire song
+with the best accuracy, 0.85 or better; left out until there is one). `settings.sessionMinutes` sets the
+minutes: 5 → new 3 + song 2; 10 → 2 + 3 + 3 + 2; longer sessions give the song the extra time.
+
+Home stores the plan on the profile the first time it shows it that day (`Profile.today`, with its date;
+optional, normalised in `profile/store`, part of export / import), so finishing an item ticks it instead of
+reshuffling the plan; the next day a new one replaces it. "Done" is read from what the profile already
+records (a session on that song today, a lesson finished or moved on today, no recap card due); the memory
+game and a finished recap run have no such record, so their screens mark the item (`markTodayDone`). An item
+whose song or lesson no longer exists is skipped. Where an item finishes — practice summary, lesson
+completion, recap end, a won memory round — `components/TodayNext` adds one button, "Today's session: next —
+<item> (N min)", or "That's today's session done." after the last one; every other exit stays. Practice's
+"that's your time" nudge uses the item's minutes when the song was opened as a plan item. The plan only
+suggests: no timers that cut anything off, no streaks, and it never touches the lit keys.
 
 ## Courses
 
@@ -149,7 +175,7 @@ reading and no MIDI piano (on-screen keys or the computer keyboard work everywhe
   offers to skip; skipping itself needs evidence (`knownIf`, a passed Check or Quick check).
 - **Home** shows one "Today's tip" card (`courses/tipModel.todaysTip`: recap → First Steps for newcomers →
   pick up a course → carol season → freshen up a song or a technique tip), deterministic per day.
-  Onboarding's last step and the first-time Home hero also offer First Steps.
+  Onboarding's last step and the first day's "Today's session" card also offer First Steps.
 - **Lights.** Courses light only the keys to press now, steadily, and only in play and practice steps.
   Read, quiz, Home, Courses and Course screens light nothing; diagrams use the on-screen static colour layer.
 - **Audio.** Lesson, Check, Recap, practice, memory and colour screens make sound, so every button that
