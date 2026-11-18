@@ -33,9 +33,13 @@ export type ChartSpec =
   | { from: 'bars'; bars: string; key: KeyName; mode?: Mode; beatsPerBar: 3 | 4; repeats?: number; bpm?: number }
   | { from: 'song'; songId: string; bpm?: number };   // built-in song's chart (carol-*, prog-*); bpm overrides
 
-type SoundPart =
-  | { kind: 'notes'; notes: NoteName[]; together?: boolean; beats?: number }
-  | { kind: 'chords'; chords: ChordSymbol[]; beats?: number; broken?: boolean }
+/**
+ * `velocity` (1–127) plays a part softer or louder than usual, so "Hear it" can show touch. `blur` lets
+ * every chord ring on to the end of the part: what a pedal held straight through sounds like.
+ */
+export type SoundPart =
+  | { kind: 'notes'; notes: NoteName[]; together?: boolean; beats?: number; velocity?: number }
+  | { kind: 'chords'; chords: ChordSymbol[]; beats?: number; broken?: boolean; velocity?: number; blur?: boolean }
   | { kind: 'groove'; chart: ChartSpec; styleId: string; bars?: number; hands?: 'both' | 'left' | 'right' };
 export type SoundSpec =
   | (SoundPart & { bpm?: number })
@@ -56,9 +60,42 @@ export type PlayTarget =
   | { kind: 'keys'; notes: NoteName[]; octave?: OctaveRule }     // ≥ 2; all of them, any order
   | { kind: 'sequence'; items: PlayItem[]; octave?: OctaveRule };// ≥ 2; in order
 
+/**
+ * HOW a play task should sound (Pedal & Touch). The right keys always come first; these rules never
+ * count as misses and never light a key — a try that misses the rule gets a friendly line and another go.
+ *
+ * Touch needs a touch-sensitive MIDI keyboard. On the computer keyboard, the on-screen keys or a keyboard
+ * that sends one fixed velocity it is waived: any touch passes, and the step says a connected piano lets
+ * the app check it. So a task with a touch rule must carry a `sound` ("Hear it") that shows the touch.
+ * - 'louder': a sequence whose LAST item is clearly louder than its FIRST (soft, then loud).
+ * - 'even': every item about the same strength.
+ * - 'lean': a sequence where items 1, 1 + every, 1 + 2·every … are firm and the others lighter
+ *   (every 3 = firm-light-light; every 2 with a bass note then a chord = bass under, chords over).
+ */
+export type TouchRule = { kind: 'louder' } | { kind: 'even' } | { kind: 'lean'; every: number };
+/**
+ * The sustain pedal in a play task — a real pedal or the virtual one (hold Space or V, or the on-screen
+ * Pedal control), so it works without a piano.
+ * - 'ring': pedal down, play the target, let go of every key (it rings on), then lift the pedal.
+ * - 'change': a sequence of chords: the first under the pedal, each next one with a clean pedal change
+ *   (up as you play it, down again right after — the clean / blurred / dry rule of practice/touch).
+ */
+export type PedalRule = { kind: 'ring' } | { kind: 'change' };
+/**
+ * Note length in a play task (any input). 'held': the last key that completes an item stays down for at
+ * least `ms` (500–5000). 'short': every key of an item is let go within `ms` (150–1000) of being pressed.
+ */
+export type LengthRule = { kind: 'held'; ms: number } | { kind: 'short'; ms: number };
+
 export interface PlaySpec {
   prompt: string;
   target: PlayTarget;
+  /** How it should be struck (waived without a touch-sensitive piano). Needs `sound`. */
+  touch?: TouchRule;
+  /** What the pedal should do. Not together with `length`. */
+  pedal?: PedalRule;
+  /** How long the notes should last. Not together with `pedal`. */
+  length?: LengthRule;
   /** 'lit' = target lit from the start; 'hint' (default) = hint ladder; 'none' = test (no hints; "Show me" still available). */
   show?: 'lit' | 'hint' | 'none';
   hints?: string[];                                // only allowed when show is 'hint' (validated)
@@ -105,6 +142,17 @@ export interface PracticeGoal {
   minGuideLevel?: GuideLevel;
   /** Auto-check after this many loops; default 1 when the chart is ≥ 16 bars, else 2. */
   loops?: number;
+  /**
+   * The pedal (real or virtual, so it also works without a piano): `{ clean: 0.6 }` = at least that share
+   * (0.5–1) of the pedal changes clean; `'dry'` = no pedal at all.
+   */
+  pedal?: { clean: number } | 'dry';
+  /**
+   * Touch: 'lean' = the style's accented beats lead (the style must have accents); 'bass' = the left hand
+   * sits a little firmer than the right (a 'both' hands step); 'even' = an even touch. Waived without a
+   * touch-sensitive piano, exactly like mode and tempo without MIDI.
+   */
+  touch?: 'lean' | 'bass' | 'even';
 }
 
 interface StepBase {
@@ -152,7 +200,7 @@ export interface KnownIf {
 }
 
 export interface Lesson {
-  id: string;            // globally unique, kebab, course prefix (fs-, th-, cc-, bw-, rp-, ear-, xm-), no '--'
+  id: string;            // globally unique, kebab, course prefix (fs-, th-, cc-, bw-, rp-, ear-, xm-, pt-), no '--'
   title: string;
   level: Level;
   minutes: number;       // 2–15
@@ -170,7 +218,7 @@ export interface Unit {
   id: string;            // globally unique, course prefix, no '--'
   title: string; summary: string; lessons: Lesson[]; check?: UnitCheck;
 }
-export type CourseIcon = 'keys' | 'theory' | 'colour' | 'boogie' | 'rhythm' | 'ear' | 'carol';
+export type CourseIcon = 'keys' | 'theory' | 'colour' | 'boogie' | 'rhythm' | 'ear' | 'carol' | 'pedal';
 export interface Course {
   id: string; title: string; tagline: string; description: string; icon: CourseIcon;
   units: Unit[]; season?: SeasonWindow; forBeginners?: boolean;

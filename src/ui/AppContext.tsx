@@ -245,6 +245,18 @@ export function AppProvider({ services, children }: { services: Services; childr
     return () => { offNote(); offSustain(); releaseRinging(); };
   }, [midi, services.audio, profile?.settings.monitorInput]); // eslint-disable-line react-hooks/exhaustive-deps
 
+  // Remember on the profile that a real sustain pedal has been seen (the first CC64 from a MIDI input):
+  // the Pedal control then stops explaining the virtual pedal. Written once per profile.
+  useEffect(() => {
+    if (!profileId) return;
+    const mark = () => {
+      if (profiles.get(profileId)?.settings.pedalSeen) return;
+      profiles.update(profileId, p => ({ ...p, settings: { ...p.settings, pedalSeen: true } }));
+    };
+    if (midi.realPedalSeen()) mark();
+    return midi.onRealPedal(mark);
+  }, [midi, profileId, profiles]);
+
   const navigate = useCallback((s: Screen) => setHistory(h => [...h.slice(-30), s]), []);
   const back = useCallback(() => setHistory(h => (h.length > 1 ? h.slice(0, -1) : h)), []);
 

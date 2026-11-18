@@ -1,5 +1,6 @@
 /**
- * Web MIDI input/output + virtual input (computer keyboard / on-screen keys).
+ * Web MIDI input/output + virtual input (computer keyboard / on-screen keys, and a virtual sustain
+ * pedal: hold Space or V, or the on-screen Pedal control).
  * Works without MIDI support (virtual input only).
  */
 import type { Midi, MidiPortInfo, NoteInput } from '../core/types';
@@ -16,6 +17,13 @@ export const OCTAVE_DOWN_KEY = 'z';
 export const OCTAVE_UP_KEY = 'x';
 /** Velocity used for computer-keyboard notes (same as on-screen keys). */
 export const COMPUTER_KEYBOARD_VELOCITY = 80;
+/**
+ * The virtual sustain pedal's letter key (see attachVirtualPedal): hold V. It is not a note key, and
+ * unlike Space it also works while a button has focus.
+ */
+export const PEDAL_KEY = 'v';
+/** Who is holding the virtual pedal: a computer key or the on-screen control. */
+export type VirtualPedalSource = 'keyboard' | 'screen';
 
 /** The bit of `navigator` the manager needs; injectable for tests. `Navigator` satisfies it. */
 export interface MidiNavigatorLike {
@@ -68,6 +76,32 @@ interface ElementLike {
 function asElement(x: unknown): ElementLike | null {
   if (!x || typeof x !== 'object') return null;
   return typeof (x as { tagName?: unknown }).tagName === 'string' ? (x as ElementLike) : null;
+}
+
+/** ARIA roles that take Space themselves. */
+const CONTROL_ROLES = new Set([
+  'button', 'link', 'checkbox', 'radio', 'switch', 'slider', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
+  'option', 'combobox', 'textbox', 'spinbutton', 'listbox',
+]);
+const CONTROL_TAGS = new Set(['BUTTON', 'INPUT', 'SELECT', 'TEXTAREA', 'SUMMARY', 'OPTION', 'AUDIO', 'VIDEO']);
+
+/**
+ * True when the element is a control that uses Space itself (a button, an input, a select, a link, an
+ * on-screen piano key, anything in the tab order or editable). A heading or paragraph focused from
+ * code (tabindex="-1") is not a control. The virtual pedal never takes Space from a control.
+ */
+function isControlElement(x: unknown): boolean {
+  const el = asElement(x);
+  if (!el) return false;
+  const tag = el.tagName.toUpperCase();
+  if (CONTROL_TAGS.has(tag)) return true;
+  if (tag === 'A' && el.getAttribute?.('href') != null) return true;
+  if (isEditableElement(el)) return true;
+  const role = el.getAttribute?.('role');
+  if (role && CONTROL_ROLES.has(role.toLowerCase())) return true;
+  const tab = el.getAttribute?.('tabindex');
+  if (tab != null && tab !== '' && Number(tab) >= 0) return true;
+  return false;
 }
 
 function isEditableElement(x: unknown): boolean {
@@ -130,6 +164,9 @@ export class MidiManager {
   /** Sustain pedal state per MIDI input; the manager reports "down" if any input holds it. */
   private readonly sustainByInput = new Map<string, boolean>();
   private sustainDown = false;
+  /** A real pedal has sent CC64 on some MIDI input (the virtual pedal never sets this). */
+  private realPedal = false;
+  private readonly realPedalListeners = new Set<() => void>();
 
   private readonly noteListeners = new Set<(e: NoteInput) => void>();
   private readonly sustainListeners = new Set<(down: boolean) => void>();
@@ -247,9 +284,37 @@ export class MidiManager {
     };
   }
 
-  /** Whether the sustain pedal is down right now (on any listened-to input). */
+  /** Whether the sustain pedal is down right now (on any listened-to input, or the virtual pedal). */
   isSustainDown(): boolean {
     return this.sustainDown;
+  }
+
+  /**
+   * The virtual sustain pedal, for learners without a MIDI pedal: the on-screen Pedal control
+   * (`source` 'screen') and the computer keys (attachVirtualPedal, 'keyboard'). It joins the same
+   * sustain state as CC64, so onSustain / isSustainDown — and with them the monitored sound, the
+   * session recording and every pedal check — follow it. Each source holds the pedal on its own: it
+   * stays down until every source (and every real pedal) has let go.
+   */
+  setVirtualSustain(down: boolean, source: VirtualPedalSource = 'screen'): void {
+    if (this.disposed) return;
+    const id = `virtual:${source}`;
+    if (down) this.sustainByInput.set(id, true);
+    else if (!this.sustainByInput.delete(id)) return;
+    this.updateSustain();
+  }
+
+  /** True once a real pedal has been seen: a CC64 message from a MIDI input (never the virtual pedal). */
+  realPedalSeen(): boolean {
+    return this.realPedal;
+  }
+
+  /** Called once, the first time a real pedal sends CC64. Returns unsubscribe. */
+  onRealPedal(cb: () => void): () => void {
+    this.realPedalListeners.add(cb);
+    return () => {
+      this.realPedalListeners.delete(cb);
+    };
   }
 
   /** Device list changed; `connected` lists ports that just appeared (used to "wake up" the app). */
@@ -373,6 +438,72 @@ export class MidiManager {
     return detach;
   }
 
+  /**
+   * Attach the virtual pedal's computer keys to a window: hold Space or V ({@link PEDAL_KEY}) for
+   * pedal down, let go for pedal up. Screens that use the pedal attach it while they are shown
+   * (ui/components/PedalControl), so Space keeps scrolling the page everywhere else.
+   *
+   * Space is the pedal only when NO control has focus (see isControlElement): a focused button,
+   * input, select, link or on-screen piano key keeps its Space. V works with a button focused too,
+   * but like the note keys it is ignored while typing in a text box and with Ctrl / Alt / Meta.
+   * Key repeat is ignored. The pedal comes up when the key comes up, when the window loses focus and
+   * on detach — it can never stay stuck down.
+   */
+  attachVirtualPedal(target: Window): () => void {
+    const held = new Set<'space' | 'letter'>();
+    const sync = (): void => this.setVirtualSustain(held.size > 0, 'keyboard');
+
+    const pedalKey = (e: KeyboardEvent): 'space' | 'letter' | null => {
+      if (e.code === 'Space' || (!e.code && e.key === ' ')) return 'space';
+      return keyOf(e) === PEDAL_KEY ? 'letter' : null;
+    };
+
+    const onKeyDown = (e: KeyboardEvent): void => {
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      const key = pedalKey(e);
+      if (!key) return;
+      const active = target.document?.activeElement;
+      if (key === 'space') {
+        if (isControlElement(e.target) || isControlElement(active)) return;
+      } else if (isEditableElement(e.target) || isEditableElement(active)) {
+        return;
+      }
+      e.preventDefault(); // no page scroll (Space) and no select typeahead (V)
+      if (e.repeat || held.has(key)) return;
+      held.add(key);
+      sync();
+    };
+
+    const onKeyUp = (e: KeyboardEvent): void => {
+      const key = pedalKey(e);
+      if (!key || !held.delete(key)) return;
+      sync();
+    };
+
+    const releaseAll = (): void => {
+      if (held.size === 0) return;
+      held.clear();
+      sync();
+    };
+
+    target.addEventListener('keydown', onKeyDown);
+    target.addEventListener('keyup', onKeyUp);
+    target.addEventListener('blur', releaseAll);
+
+    let attached = true;
+    const detach = (): void => {
+      if (!attached) return;
+      attached = false;
+      target.removeEventListener('keydown', onKeyDown);
+      target.removeEventListener('keyup', onKeyUp);
+      target.removeEventListener('blur', releaseAll);
+      releaseAll();
+      this.keyboardDetachers.delete(detach);
+    };
+    this.keyboardDetachers.add(detach);
+    return detach;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     for (const detach of [...this.keyboardDetachers]) detach();
@@ -385,6 +516,7 @@ export class MidiManager {
     this.noteListeners.clear();
     this.sustainListeners.clear();
     this.deviceListeners.clear();
+    this.realPedalListeners.clear();
   }
 
   // ─── internals ───────────────────────────────────────────────────────────────
@@ -474,6 +606,16 @@ export class MidiManager {
       const cc = data[1] & 0x7f;
       const value = data[2] & 0x7f;
       if (cc === 64) {
+        if (!this.realPedal) {
+          this.realPedal = true;
+          for (const cb of [...this.realPedalListeners]) {
+            try {
+              cb();
+            } catch (err) {
+              console.error('Pedal listener failed', err);
+            }
+          }
+        }
         this.sustainByInput.set(inputId, value >= 64);
         this.updateSustain();
       } else if (cc === 120 || cc === 123) {

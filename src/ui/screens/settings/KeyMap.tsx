@@ -1,10 +1,11 @@
 /**
  * Visual map of the computer keyboard as a little piano: A S D F … are white keys, W E T Y U O P the
- * black keys, Z / X shift the octave. Caps light up while you press them (by physical key, e.code).
+ * black keys, Z / X shift the octave, Space / V are the virtual sustain pedal (active on Practice and in
+ * pedal lessons). Caps light up while you press them (by physical key, e.code).
  */
 import { useEffect, useState } from 'react';
 import { pcName } from '../../../core/theory';
-import { COMPUTER_KEYMAP, OCTAVE_DOWN_KEY, OCTAVE_UP_KEY } from '../../../midi/midiIO';
+import { COMPUTER_KEYMAP, OCTAVE_DOWN_KEY, OCTAVE_UP_KEY, PEDAL_KEY } from '../../../midi/midiIO';
 
 /** Physical key → e.code. */
 function codeOf(key: string): string {
@@ -87,8 +88,13 @@ export function KeyMap(): JSX.Element {
           <span className="st-cap-key">{OCTAVE_UP_KEY.toUpperCase()}</span>
           <span className="st-cap-note">octave ↑</span>
         </kbd>
+        <kbd className={`st-cap st-cap-fn${down.has('Space') || down.has(codeOf(PEDAL_KEY)) ? ' is-down' : ''}`}>
+          <span className="st-cap-key">Space / {PEDAL_KEY.toUpperCase()}</span>
+          <span className="st-cap-note">pedal</span>
+        </kbd>
         <p className="muted small st-keymap-tip">
-          Starts at middle C. Notes don't play while you're typing in a text box.
+          Starts at middle C. Notes don't play while you're typing in a text box. Space or {PEDAL_KEY.toUpperCase()} hold
+          the sustain pedal on the Practice screen and in pedal lessons (Space only while no button has focus).
         </p>
       </div>
     </div>

@@ -31,9 +31,15 @@
  *   song; without them the best accuracy so far stands in for "the previous session". bestTempoFactor
  *   only counts tempos played with accuracy ≥ 0.85.
  *   lastPracticed is the session's ISO start timestamp.
+ * - How it sounded ({@link soundFeedback}, {@link touchDetail}): pedal, touch and note length are compared
+ *   with the style's feel record (core/patterns styleFeel). They are advice only — no stage, best, tempo
+ *   or guide level depends on them (not everyone has a pedal or a touch-sensitive keyboard), and a
+ *   session without those stats (older saves, computer keys) simply gets no such line.
  */
-import type { GuideLevel, Profile, SessionStats, SessionSummary, Song, SongProgress, SongStage, Struggle } from '../core/types';
+import type { GuideLevel, Profile, SessionStats, SessionSummary, Song, SongProgress, SongStage, Struggle, StyleFeel } from '../core/types';
+import { hasStyle, getStyle, styleFeel } from '../core/patterns';
 import { suggestGuideLevel } from '../lights/guide';
+import { LENGTH_MIN_NOTES, TOUCH_BASS_MIN, TOUCH_EVEN_SD, TOUCH_LEAN_MIN, TOUCH_MIN_STRIKES } from './touch';
 
 export const MIN_TEMPO = 0.5;
 export const MAX_TEMPO = 1.0;
@@ -414,10 +420,12 @@ function pick(options: string[], seed: number): string {
  * Encouraging one-liner for the end of a session based on stats & progress. Never shaming.
  *
  * Deterministic: the band (by accuracy) decides the tone, one concrete detail (personal best, smoothest
- * change, steady timing, even touch, hardest change to target) is added, and the wording variant is
- * picked from a hash of the stats. Works whether `progress` is before or after applySession.
+ * change, steady timing, a touch that fits the style, hardest change to target) is added, and the wording
+ * variant is picked from a hash of the stats. Works whether `progress` is before or after applySession.
+ * `styleId` is the style the session was played in: touch is only praised for what that style asks for
+ * (a firm beat 1 in a waltz, an even touch in a broken chord) — see {@link touchDetail}.
  */
-export function encouragement(stats: SessionStats, progress: SongProgress): string {
+export function encouragement(stats: SessionStats, progress: SongProgress, styleId?: string): string {
   const seed =
     Math.abs(stats.stepsHit * 31 + stats.stepsTotal * 17 + stats.wrongNotes * 7 + Math.round((stats.durationMs || 0) / 1000)) +
     progress.sessions;
@@ -458,12 +466,163 @@ export function encouragement(stats: SessionStats, progress: SongProgress): stri
     detail = `Your ${smooth.key} change is down to ${smooth.medianMs} ms — smooth.`;
   } else if (stats.timingErrorsMs.length >= 4 && timing < 80) {
     detail = 'Your timing was rock-steady.';
-  } else if (stats.velocityStdDev > 0 && stats.velocityStdDev < 8) {
-    detail = 'Lovely even touch, too.';
+  } else if (touchDetail(stats, styleId) !== null) {
+    detail = touchDetail(stats, styleId) ?? '';
   } else if (report.length > 0) {
     detail = `${report[0].key} is the one to polish next — you're close.`;
   } else {
     detail = 'Keep it up!';
   }
   return `${opener} ${detail}`;
+}
+
+// ─── How it sounded: pedal, touch, note length ──────────────────────────────
+
+/** A held / short share below this gets a tip; at or above {@link LENGTH_GOOD_SHARE} it gets a nod. */
+const LENGTH_LOW_SHARE = 0.6;
+const LENGTH_GOOD_SHARE = 0.85;
+/** In a style where even is the goal, a spread at or above this gets a tip. */
+const TOUCH_UNEVEN_SD = 14;
+/** Fewest strikes before an even touch is commented on. */
+const TOUCH_EVEN_MIN_STRIKES = 8;
+
+function feelOf(styleId: string | undefined): { feel: StyleFeel; beatsPerBar: number } | null {
+  if (!styleId || !hasStyle(styleId)) return null;
+  const feel = styleFeel(styleId);
+  return feel ? { feel, beatsPerBar: getStyle(styleId).beatsPerBar } : null;
+}
+
+function joinWords(xs: string[]): string {
+  return xs.length <= 1 ? xs.join('') : `${xs.slice(0, -1).join(', ')} and ${xs[xs.length - 1]}`;
+}
+
+/**
+ * Plain names for a style's leaning notes and for the rest of the bar: waltz → "beat 1" / "beats 2 and
+ * 3"; ballad pulse → "beats 1 and 3" / "beats 2 and 4"; every beat (pop drive, shuffle) → "the beats" /
+ * "the off-beats"; anything else → "the leaning notes" / "the other notes".
+ */
+export function accentWords(accents: readonly number[], beatsPerBar: number): { lead: string; rest: string } {
+  const whole = accents.every((a) => Number.isInteger(a));
+  if (!whole || accents.length === 0) return { lead: 'the leaning notes', rest: 'the other notes' };
+  const beats = Array.from({ length: beatsPerBar }, (_, i) => i);
+  const others = beats.filter((b) => !accents.includes(b));
+  if (others.length === 0) return { lead: 'the beats', rest: 'the off-beats' };
+  const name = (xs: number[]): string => `beat${xs.length === 1 ? '' : 's'} ${joinWords(xs.map((b) => String(b + 1)))}`;
+  return { lead: name([...accents].sort((a, b) => a - b)), rest: others.length <= 2 ? name(others) : 'the other beats' };
+}
+
+function capital(s: string): string {
+  return s.charAt(0).toUpperCase() + s.slice(1);
+}
+
+type TouchVerdict = { kind: 'tip' | 'praise'; text: string } | null;
+
+/** How far the accented strikes sit above the others, or null when there are too few of either. */
+function leanOf(stats: SessionStats): number | null {
+  const t = stats.touch;
+  if (!t?.accent || !t.other || t.accent.n < TOUCH_MIN_STRIKES || t.other.n < TOUCH_MIN_STRIKES) return null;
+  return t.accent.mean - t.other.mean;
+}
+
+function accentVerdict(stats: SessionStats, feel: StyleFeel, beatsPerBar: number): TouchVerdict {
+  if (feel.accents.length === 0) return null;
+  const lean = leanOf(stats);
+  if (lean === null) return null;
+  const { lead, rest } = accentWords(feel.accents, beatsPerBar);
+  return lean >= TOUCH_LEAN_MIN
+    ? { kind: 'praise', text: `${capital(lead)} led the bar (nice).` }
+    : { kind: 'tip', text: `${capital(rest)} were as loud as ${lead} — try them lighter.` };
+}
+
+function balanceVerdict(stats: SessionStats, feel: StyleFeel): TouchVerdict {
+  const t = stats.touch;
+  if (feel.balance !== 'bass' || !t?.left || !t.right || t.left.n < TOUCH_MIN_STRIKES || t.right.n < TOUCH_MIN_STRIKES) return null;
+  return t.left.mean - t.right.mean >= TOUCH_BASS_MIN
+    ? { kind: 'praise', text: 'The bass sat firmly under the chords (nice).' }
+    : { kind: 'tip', text: 'The right hand was as loud as the bass — let the left hand lead a little.' };
+}
+
+function evenVerdict(stats: SessionStats, feel: StyleFeel): TouchVerdict {
+  const all = stats.touch?.other;
+  if (feel.accents.length > 0 || !all || all.n < TOUCH_EVEN_MIN_STRIKES) return null;
+  if (all.sd < TOUCH_EVEN_SD) return { kind: 'praise', text: 'Lovely and even.' };
+  if (all.sd >= TOUCH_UNEVEN_SD) return { kind: 'tip', text: 'A few notes jumped out — aim for the same gentle weight on each.' };
+  return null;
+}
+
+/** The one thing to say about touch for this style (a tip before praise), or null. */
+function touchVerdict(stats: SessionStats, feel: StyleFeel, beatsPerBar: number): TouchVerdict {
+  if (!stats.touch) return null;
+  const verdicts = [accentVerdict(stats, feel, beatsPerBar), balanceVerdict(stats, feel), evenVerdict(stats, feel)]
+    .filter((v): v is NonNullable<TouchVerdict> => v !== null);
+  return verdicts.find((v) => v.kind === 'tip') ?? verdicts[0] ?? null;
+}
+
+/**
+ * Touch praise that fits the style, for {@link encouragement}: the accented beats led (a style with an
+ * accent plan), the bass sat under the chords, or the touch was even where even is the goal. Null when
+ * touch was not judged (no velocity, a fixed velocity, an older session), when the style is unknown, or
+ * when there is nothing to praise — never a criticism.
+ */
+export function touchDetail(stats: SessionStats, styleId: string | undefined): string | null {
+  const f = feelOf(styleId);
+  if (!f || !stats.touch) return null;
+  const v = touchVerdict(stats, f.feel, f.beatsPerBar);
+  if (!v || v.kind !== 'praise') return null;
+  if (v.text === 'Lovely and even.') return 'Lovely even touch, too.';
+  return v.text.replace(' (nice).', ' — just the feel for this pattern.');
+}
+
+function pedalVerdict(stats: SessionStats, feel: StyleFeel | undefined): TouchVerdict {
+  const p = stats.pedal;
+  if (!p || p.changes <= 0) return null;
+  if (feel?.pedal === 'none') {
+    return p.clean + p.blurred > 0
+      ? { kind: 'tip', text: 'This pattern sounds best without the pedal — the gaps between the chords are the groove.' }
+      : null;
+  }
+  const count = p.clean === p.changes ? `all ${p.changes} changes clean` : `${p.clean} of ${p.changes} changes clean`;
+  if (p.blurred > 0) {
+    const worst = p.blurredTransitions[0]?.key;
+    const what = worst ? `${worst} blurred` : p.blurred === 1 ? 'One blurred' : 'Some blurred';
+    return { kind: 'tip', text: `${capital(count)}. ${what} — lift just as you play the new chord.` };
+  }
+  if (p.dry * 2 >= p.changes && feel?.pedal === 'change') {
+    return { kind: 'tip', text: `${capital(count)}. On the others the new chord had no pedal — press it again right after you play.` };
+  }
+  return { kind: 'praise', text: p.clean === p.changes ? `${capital(count)} (nice).` : `${capital(count)}.` };
+}
+
+function lengthVerdict(stats: SessionStats, feel: StyleFeel | undefined): TouchVerdict {
+  const l = stats.length;
+  if (!l || !feel?.length || l.notes < LENGTH_MIN_NOTES) return null;
+  if (feel.length === 'held') {
+    const share = l.held / l.notes;
+    if (share < LENGTH_LOW_SHARE) return { kind: 'tip', text: 'Some notes were let go early — hold them (or use the pedal) so the chords ring.' };
+    return share >= LENGTH_GOOD_SHARE ? { kind: 'praise', text: 'The notes rang for their full length.' } : null;
+  }
+  const share = l.short / l.notes;
+  if (share < LENGTH_LOW_SHARE) return { kind: 'tip', text: 'The chords rang a little long — let go quickly, short and crisp.' };
+  return share >= LENGTH_GOOD_SHARE ? { kind: 'praise', text: 'Short and crisp — just right.' } : null;
+}
+
+/**
+ * The session summary's "Pedal and touch" lines: at most two, the most useful first — a tip before
+ * praise, and pedal before touch before note length. Each starts with its label ("Pedal: ", "Touch: ",
+ * "Length: "). Empty when there is nothing to say: the pedal was not used, touch could not be judged
+ * (computer or on-screen keys, a keyboard with one fixed velocity, an older session) and the style asks
+ * for no particular note length. `styleId` picks the feel record; an unknown style (an imported part)
+ * only gets the pedal line. Never shaming, never a score.
+ */
+export function soundFeedback(stats: SessionStats, styleId: string | undefined): string[] {
+  const f = feelOf(styleId);
+  const items: { kind: 'tip' | 'praise'; text: string }[] = [];
+  const add = (label: string, v: TouchVerdict): void => {
+    // After the label the sentence starts in lower case ("Touch: beat 1 led the bar").
+    if (v) items.push({ kind: v.kind, text: `${label}: ${v.text.charAt(0).toLowerCase()}${v.text.slice(1)}` });
+  };
+  add('Pedal', pedalVerdict(stats, f?.feel));
+  add('Touch', f ? touchVerdict(stats, f.feel, f.beatsPerBar) : null);
+  add('Length', lengthVerdict(stats, f?.feel));
+  return [...items.filter((i) => i.kind === 'tip'), ...items.filter((i) => i.kind === 'praise')].slice(0, 2).map((i) => i.text);
 }

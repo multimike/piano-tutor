@@ -263,7 +263,7 @@ describe('answerKeys, playScore, playRange', () => {
     tap(c, 60);
     tap(c, 61);
     c.reset();
-    expect(c.state()).toEqual({ status: 'listening', done: 0, total: 2, misses: 0 });
+    expect(c.state()).toEqual({ status: 'listening', done: 0, total: 2, misses: 0, retries: 0 });
   });
 
   it('playScore and playCorrect', () => {

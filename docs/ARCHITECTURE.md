@@ -15,8 +15,11 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
    opt-in. Imported MIDI parts and recorded snippets are simplified by *moving* detail to the app (level 1
    = the right-hand pattern, the app plays the left hand; level 2 adds the bass; level 3 = the full part),
    never replaced by a generic pattern.
-4. **Measure what accompanists struggle with.** Chord-change gap per transition (e.g. "G→Am 180 ms"),
-   steadiness, evenness of touch. Feedback is specific and never shaming.
+4. **Measure what accompanists struggle with — and how it sounds.** Chord-change gap per transition
+   (e.g. "G→Am 180 ms") and steadiness; then the sound itself: the pedal at each chord change (clean /
+   blurred / dry), the touch against what the pattern asks for (a firm beat 1 in a waltz, even where even
+   is the goal, the bass under the chords) and note lengths (held or short). Feedback is specific and never
+   shaming, and the sound measures never gate a stage: not everyone has a pedal or a touch-sensitive keyboard.
 5. **Progress you can hear.** Every session is recorded; "Day 1 vs today" playback. The "overnight
    effect" is shown when a hard transition got faster after sleep.
 6. **Scaffolding fades.** Guide lights: full → chord changes only → anchor note → hint on hesitation →
@@ -37,14 +40,14 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `core/types.ts` | Shared domain types (the contract) |
 | `core/theory.ts` | Notes, chords, keys, roman numerals, chord recognition, key detection |
 | `core/voicing.ts` | Voice-led RH voicings, bass notes, inversions |
-| `core/patterns.ts` | Style library (22 styles, incl. the 5 sheet patterns; `STYLE_GROUPS`, `STYLE_LADDER`) + arrangement engine (chart × style → notes + steps; sheet voicing) |
+| `core/patterns.ts` | Style library (22 styles, incl. the 5 sheet patterns; `STYLE_GROUPS`, `STYLE_LADDER`) + arrangement engine (chart × style → notes + steps; sheet voicing); each style's feel record (`styleFeel`, `feelLine`: accents, held / short, pedal advice) |
 | `core/curriculum.ts` | Progressions (path tier `PROGRESSIONS` + `ALL_PROGRESSIONS`), built-in songs, learning path, `findSong` (incl. jam songs, `jamSong`, `jamBpm`) |
 | `core/progressionLibrary.ts` | The 26 library-only progressions (`MORE_PROGRESSIONS`), `PROGRESSION_GROUPS`, `PROGRESSION_META` for all 36 (data) |
 | `core/jams.ts` | Jam model (pure): combo validation, initial combo, recent jams, owned, start tempo, unknown chords, "Where next?", pattern / progression boards |
 | `core/patternPicture.ts` | One bar of an arrangement as a static rhythm picture + spoken summary (PatternGrid) |
 | `core/songIds.ts` | Song id families: `course-<lessonId>--<stepId>`, `jam-<progressionId>--<key>--<styleId>` |
 | `core/colour.ts` | Colour techniques, chart transformations, played-chord feedback |
-| `midi/midiIO.ts` | Web MIDI in/out, computer-keyboard & on-screen input |
+| `midi/midiIO.ts` | Web MIDI in/out, computer-keyboard & on-screen input, the sustain pedal (CC64 and the virtual pedal: Space / V / on-screen control) |
 | `midi/midiFile.ts` | SMF parse/write, import a reference part, the 3-level ladder (`reduceReference`: learner's notes + `backingNotes` / `Step.backing` the app plays) |
 | `midi/snippet.ts` | Recorded snippets: tempo, beat tracking, metre, pickup and quantising of a free take (`analyseSnippet`), then a `'recorded'` Song via the MIDI import pipeline (`snippetToSong`) |
 | `midi/recorder.ts` | Session recording |
@@ -54,8 +57,9 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `audio/voices.ts` | Voice builders: the recorded piano voice (`sampledPianoVoice`), the oscillator piano (`pianoVoice`, its fallback and the "Classic synth" choice), bass, pad, singer, drums |
 | `audio/pianoSamples.ts` | The recorded grand piano (Salamander Grand Piano V3, CC BY 3.0, via Tone.js; `public/samples/piano`, 30 MP3s A0–C8 every 3 semitones, 1.1 MB): sample table, onset detection, per-sample level table, velocity curves, loader |
 | `audio/room.ts` | Synthesized stereo room impulse response (RT60 ≈ 1.2 s) for the reverb send |
-| `practice/engine.ts` | Wait / play-along scoring engine (pure, time injected) |
-| `practice/coach.ts` | Adaptive tempo, struggle, stages, overnight effect, switching |
+| `practice/engine.ts` | Wait / play-along scoring engine (pure, time injected); feeds the sound tracker |
+| `practice/touch.ts` | How it sounds (pure): pedal change classification, touch groups, note lengths, fixed-velocity detection (`SoundTracker`) |
+| `practice/coach.ts` | Adaptive tempo, struggle, stages, overnight effect, switching; the "Pedal and touch" lines (`soundFeedback`) |
 | `practice/memoryGame.ts` | Memory game generator + state machine |
 | `practice/todaySession.ts` | Today's session (pure): the daily plan, minutes per session length, done detection, what is next |
 | `profile/store.ts` | Profiles (localStorage), export/import; jam progress cap (`capJamProgress`, 60) |
@@ -109,9 +113,10 @@ Single-page app, no router library: `Screen` union in `ui/services.ts`, state in
   everything else: active songs (max 3, with stage + role), Jam, today's tip, learning path progress
   ("you can now play N progressions") and the repertoire. See "Today's session" below.
 - **Practice** — on-screen keyboard with guide lights; current & next chord; wait / play-along; hands
-  (L/R/both); auto tempo; guide level; style (default = song's own; remix is opt-in); live feedback
-  (transition gaps, colour naming); end-of-session summary with encouragement, transition report,
-  overnight effect, "Day 1 vs today" playback, switch suggestion.
+  (L/R/both); auto tempo; guide level; style (default = song's own; remix is opt-in); one feel line and
+  the live pedal indicator / virtual pedal; live feedback (transition gaps, colour naming);
+  end-of-session summary with encouragement, "Pedal and touch", transition report, overnight effect,
+  "Day 1 vs today" playback, switch suggestion.
 - **Memory game** — listen → your turn → success/fail, lights optional ("ears only").
 - **Colour lab** — loop the song's chords with backing; technique palette by level; safe/colour notes lit;
   detection names what you played.
@@ -128,6 +133,38 @@ Single-page app, no router library: `Screen` union in `ui/services.ts`, state in
 - **Courses** — see the Courses section below.
 - **Settings** — MIDI input/output, keyboard range, lit-keys setup with channel probe wizard, volumes,
   session length, computer-keyboard help.
+
+## Pedal and touch
+
+How it sounds, beside which keys and when. Advice only: nothing here gates a stage, changes accuracy or
+touches the lit keys.
+
+- **One sustain path.** `MidiManager` keeps one pedal state: a real pedal's CC64 and the virtual pedal
+  (`setVirtualSustain`: the on-screen `components/PedalControl`, and Space / V through
+  `attachVirtualPedal`) feed it, and `onSustain` / `isSustainDown` serve the monitored sound (AppContext),
+  the session recorder, the practice engine and lesson play checks alike. Space is the pedal only while
+  no control has focus; the keys are attached only while a Pedal control is on screen (Practice, pedal
+  lesson steps), and the pedal is released on key-up, window blur and unmount. The first real CC64 is
+  remembered as `settings.pedalSeen` (optional, normalised).
+- **Measured in the engine** (`practice/touch.SoundTracker`, both modes): every matched player note
+  (velocity, hand, bar position, written length), every release, every pedal change and every chord change
+  the learner played. `stop()` adds three OPTIONAL fields to `SessionStats` — `pedal` (per chord change:
+  clean / blurred / dry, and which transitions blurred; only when the pedal was used), `touch` (mean,
+  spread and count for accented vs other strikes and for left vs right hand; only with a touch-sensitive
+  MIDI keyboard: never for computer / on-screen keys, fewer than 12 notes, or a keyboard that sends at
+  most two velocity values) and `length` (held / short counts). Old sessions without them load unchanged.
+- **Pedal rule.** Around a new chord — from 120 ms before its first note to 250 ms after its last — the
+  pedal is up at some moment and goes down again within 600 ms of the last note: clean. Down through the
+  whole window: blurred. Otherwise: dry.
+- **What each pattern asks for.** Every style has a feel record (`StyleInfo.feel`): the bar positions
+  that lean, held or short notes, pedal advice ('change' / 'light' / 'none') and, where it matters, a firm
+  bass. Practice shows it as one line under the keyboard (`feelLine`), next to the pedal indicator.
+- **Feedback.** The session summary's "Pedal and touch" block has at most two lines
+  (`coach.soundFeedback`: a tip before praise; pedal, then touch, then length), and
+  `coach.encouragement` praises touch only for what the style asks for.
+- **Course.** "Pedal & Touch" (`courses/content/pedal-touch.ts`) teaches it with play rules
+  (`PlaySpec.touch` / `pedal` / `length`, judged by `courses/playCheck`) and practice goals
+  (`PracticeGoal.pedal` / `touch`); see `docs/COURSES.md`.
 
 ## Today's session
 
@@ -153,8 +190,8 @@ suggests: no timers that cut anything off, no streaks, and it never touches the 
 
 ## Courses
 
-Short, plain-English lessons for learning to accompany songs (First Steps, rhythm patterns, theory, play
-by ear, colour, boogie-woogie, Christmas carols). A complete beginner can follow them with no music
+Short, plain-English lessons for learning to accompany songs (First Steps, rhythm patterns, pedal and
+touch, theory, play by ear, colour, boogie-woogie, Christmas carols). A complete beginner can follow them with no music
 reading and no MIDI piano (on-screen keys or the computer keyboard work everywhere).
 
 - **Content is data.** `src/courses/content/<id>.ts` holds one `Course` (units → lessons → steps and

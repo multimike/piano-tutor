@@ -951,3 +951,106 @@ describe('PracticeScreen: Key and Transpose', () => {
     expect(services.audio.getLiveTranspose()).toBe(0);
   });
 });
+
+describe('PracticeScreen: feel line and pedal', () => {
+  const pedalButton = () => screen.getByRole('button', { name: /^Pedal — press and hold/ });
+  const pedalKey = (type: 'keydown' | 'keyup') => act(() => {
+    document.body.dispatchEvent(new KeyboardEvent(type, { code: 'Space', key: ' ', bubbles: true, cancelable: true }));
+  });
+
+  it('shows one short line on how the pattern should sound, next to the live pedal indicator', async () => {
+    renderWithApp(<PracticeScreen songId={SONG} />);
+    await settle();
+    // The first path step is whole notes.
+    expect(screen.getByText('Feel: even, and let each chord ring · Pedal: change with each chord')).toBeTruthy();
+    expect(document.querySelectorAll('.pr-feel')).toHaveLength(1);
+    expect(pedalButton().getAttribute('aria-pressed')).toBe('false');
+    expect(screen.getByTestId('pedal-state').textContent).toBe('up ▲');
+  });
+
+  it('the line follows the chosen pattern', async () => {
+    renderWithApp(<PracticeScreen songId="prog-pop-axis" styleId="waltz" />);
+    await settle();
+    expect(screen.getByText('Feel: firm on 1, light on 2 and 3 · Pedal: a little, or none')).toBeTruthy();
+  });
+
+  it('the pedal never changes what is lit', async () => {
+    const renders: GuideFrame[] = [];
+    const lights: LightDriver = {
+      id: 'stub', label: 'Stub', render: f => { renders.push(f); }, clear: () => undefined, celebrate: () => undefined, dispose: () => undefined,
+    };
+    const { services } = renderWithApp(<PracticeScreen songId={SONG} />);
+    await settle();
+    services.lights = lights; // after mount: the app clears services.lights while lit keys are off in settings
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    const litNow = () => [...document.querySelectorAll('.pk-now')].map(el => (el as HTMLElement).dataset.midi).join(',');
+    const before = litNow();
+    const count = renders.length;
+    expect(before).not.toBe('');
+    expect(count).toBeGreaterThan(0);
+    pedalKey('keydown');
+    expect(screen.getByTestId('pedal-state').textContent).toBe('down ▼');
+    expect(litNow()).toBe(before);
+    pedalKey('keyup');
+    expect(litNow()).toBe(before);
+    expect(renders.length).toBe(count);
+    expect(document.querySelectorAll('.pk-next, .pk-flash').length).toBe(0);
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+  });
+
+  it('a session played with the virtual pedal measures the pedal changes and reports them', async () => {
+    const { services, profile } = renderWithApp(<PracticeScreen songId={SONG} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    useFakeClock();
+    // Hold the pedal through the first change (blurred), then change it cleanly on every chord.
+    pedalKey('keydown');
+    playChord(services, stepMidis(0));
+    clockOffset += 3000;
+    playChord(services, stepMidis(1));
+    for (let i = 2; i < 8; i++) {
+      clockOffset += 3000;
+      pedalKey('keyup');
+      playChord(services, stepMidis(i));
+      clockOffset += 150;
+      pedalKey('keydown');
+    }
+    clockOffset += 1000;
+    pedalKey('keyup');
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy());
+
+    const saved = services.profiles.get(profile!.id)!.sessions[0].stats;
+    expect(saved.accuracy).toBe(1);
+    expect(saved.pedal).toEqual({ changes: 7, clean: 6, blurred: 1, dry: 0, blurredTransitions: [{ key: 'C→G', count: 1 }] });
+    // Computer keys have no touch to judge; the notes rang under the pedal.
+    expect(saved.touch).toBeUndefined();
+    expect(saved.length?.notes).toBeGreaterThan(0);
+    // Stages do not depend on it: 100% in wait mode moves on as before.
+    expect(services.profiles.get(profile!.id)!.songProgress[SONG].stage).toBe('pattern');
+
+    const block = document.querySelector('.pr-sound');
+    expect(block?.querySelector('h3')?.textContent).toBe('Pedal and touch');
+    expect(within(block as HTMLElement).getByText('Pedal: 6 of 7 changes clean. C→G blurred — lift just as you play the new chord.')).toBeTruthy();
+    // The recording followed the pedal too (same sustain path).
+    expect(services.profiles.get(profile!.id)!.sessions[0].recordingId).toBeTruthy();
+  });
+
+  it('without the pedal the summary has no "Pedal and touch" block on computer keys', async () => {
+    const { services } = renderWithApp(<PracticeScreen songId={SONG} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
+    useFakeClock();
+    for (let i = 0; i < 8; i++) {
+      // Hold each chord for most of its bar, so the note lengths are fine too.
+      for (const m of stepMidis(i)) pressKey(services, m);
+      clockOffset += 2800;
+      for (const m of stepMidis(i)) pressKey(services, m, false);
+      clockOffset += 200;
+    }
+    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy());
+    const lines = [...document.querySelectorAll('.pr-sound-list li')].map(li => li.textContent ?? '');
+    expect(lines.some(l => /^(Pedal|Touch):/.test(l))).toBe(false);
+  });
+});

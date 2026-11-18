@@ -75,6 +75,8 @@ import type {
   ProfileSettings,
   RecapCardState,
   SessionStats,
+  TouchGroup,
+  TouchStats,
   SessionSummary,
   Song,
   SongProgress,
@@ -306,6 +308,8 @@ function normalizeSettings(x: unknown): ProfileSettings {
   if (r.pianoSound === 'recorded' || r.pianoSound === 'synth') out.pianoSound = r.pianoSound;
   // Words (Practice's karaoke line): absent = on; only a real true / false is kept.
   if (typeof r.showWords === 'boolean') out.showWords = r.showWords;
+  // A real sustain pedal has been seen: only a real true is kept (absent = not yet).
+  if (r.pedalSeen === true) out.pedalSeen = true;
   return out;
 }
 
@@ -386,7 +390,59 @@ function normalizeStats(x: unknown): SessionStats {
     accuracy: isFiniteNumber(r.accuracy) ? clamp(r.accuracy, 0, 1) : stepsTotal > 0 ? clamp(stepsHit / stepsTotal, 0, 1) : 0,
     velocityStdDev: Math.max(0, num(r.velocityStdDev, 0)),
     durationMs: Math.max(0, num(r.durationMs, 0)),
+    ...normalizeSoundStats(r),
   };
+}
+
+/** A whole number ≥ 0, or undefined. */
+function count(v: unknown): number | undefined {
+  return isFiniteNumber(v) && v >= 0 ? Math.floor(v) : undefined;
+}
+
+function normalizeTouchGroup(x: unknown): TouchGroup | undefined {
+  if (!isRecord(x)) return undefined;
+  const n = count(x.n);
+  if (!isFiniteNumber(x.mean) || !isFiniteNumber(x.sd) || n === undefined || n < 1) return undefined;
+  return { mean: clamp(x.mean, 0, 127), sd: Math.max(0, x.sd), n };
+}
+
+/**
+ * How a session sounded (pedal, touch, note lengths). All three are optional: a session saved before
+ * they existed has none and loads as it is, and a malformed one is dropped rather than repaired.
+ */
+function normalizeSoundStats(r: Rec): Pick<SessionStats, 'pedal' | 'touch' | 'length'> {
+  const out: Pick<SessionStats, 'pedal' | 'touch' | 'length'> = {};
+  if (isRecord(r.pedal)) {
+    const p = r.pedal;
+    const clean = count(p.clean);
+    const blurred = count(p.blurred);
+    const dry = count(p.dry);
+    if (clean !== undefined && blurred !== undefined && dry !== undefined) {
+      const blurredTransitions = Array.isArray(p.blurredTransitions)
+        ? p.blurredTransitions
+            .filter((t): t is Rec => isRecord(t) && typeof t.key === 'string' && count(t.count) !== undefined)
+            .map((t) => ({ key: t.key as string, count: count(t.count) ?? 0 }))
+        : [];
+      out.pedal = { changes: clean + blurred + dry, clean, blurred, dry, blurredTransitions };
+    }
+  }
+  if (isRecord(r.touch)) {
+    const touch: TouchStats = {};
+    for (const name of ['accent', 'other', 'left', 'right'] as const) {
+      const g = normalizeTouchGroup(r.touch[name]);
+      if (g) touch[name] = g;
+    }
+    if (Object.keys(touch).length > 0) out.touch = touch;
+  }
+  if (isRecord(r.length)) {
+    const notes = count(r.length.notes);
+    const held = count(r.length.held);
+    const short = count(r.length.short);
+    if (notes !== undefined && notes > 0 && held !== undefined && short !== undefined) {
+      out.length = { notes, held: Math.min(held, notes), short: Math.min(short, notes) };
+    }
+  }
+  return out;
 }
 
 function normalizeSession(x: unknown): SessionSummary | undefined {

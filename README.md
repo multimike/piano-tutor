@@ -12,6 +12,10 @@ npm run dev
 Open http://localhost:5173 in **Chrome or Edge** (Web MIDI is needed for a USB piano) and allow MIDI access when asked.
 No piano connected? The computer keyboard works too: `A W S E D F T G Y H U J K O L P ;` play the notes,
 and `Z` / `X` shift the octave down or up.
+No sustain pedal? On the Practice screen and in the pedal lessons, hold `Space` or `V` for the pedal — or press
+and hold the on-screen **Pedal** button. `Space` is the pedal only while no button, box or menu has focus (a
+focused control keeps its `Space`); `V` also works with a button focused. A real pedal plugged into your piano
+works everywhere, as before.
 
 ```bash
 npm test          # unit + UI tests (Vitest)
@@ -22,12 +26,13 @@ npm run build     # production build in dist/
 ## What's inside
 
 - **Today's session**: Home opens with one short plan for the day and one button — warm up (a quick recap or a memory game), one new thing (your next lesson or path step), your song, and something comfortable to end on. It fits the session length you chose in Settings (5 minutes is just "something new" and "your song"), ticks items off as you play them, and stays the same all day. It is only a suggestion: everything else is still on Home under "More to play", and nothing is ever cut off.
-- **Courses**: short, plain-English lessons — First Steps (no music reading needed), Rhythm & Accompaniment Patterns, Music Theory Basics, Play by Ear, Colour Your Chords, Boogie-Woogie and a seasonal Christmas Carols course.
+- **Courses**: short, plain-English lessons — First Steps (no music reading needed), Rhythm & Accompaniment Patterns, Pedal & Touch, Music Theory Basics, Play by Ear, Colour Your Chords, Boogie-Woogie and a seasonal Christmas Carols course.
   Each lesson mixes reading, playing (the lit keys show only what to press now), quick quizzes and a practice panel with the band. A short daily **Recap** brings back what you learned, a unit **Check** or a lesson **Quick check** lets you skip what you already know, and Home shows one **Today's tip**. Everything works with the on-screen keys or the computer keyboard.
 - **Learning path** of common progressions (I–V–vi–IV first, all white keys). Each step changes one thing at a time.
 - **Jam**: pick any of 36 common chord progressions (vamps, pop, rock, classic, minor, jazz & blues), any of 22 patterns and any of the 12 keys, hear it, then play it in Practice. It includes the five pop-piano patterns from the G-major sheets (Broken over octaves, Rocking 8ths, Falling cascade, Syncopated ballad, Kick-drum bass), played exactly as written whenever the chords are G, D, Em and C. Each combination keeps its own progress, and the session summary suggests the next step (one change at a time: new pattern, new chords or new key). Library → Progressions lists all 36 with a "Jam with it" button.
 - **Practice** in *wait mode* (the app waits for you while a soft band holds the chord) or *play along* (backing band with count-in).
   It measures how quickly you find each chord change ("G→Am 140 ms"), adjusts the tempo for you, and fades out the guide lights as you improve.
+- **Pedal and touch** — how it sounds, not only which keys. Every pattern has one line of advice under the keyboard ("Feel: firm on 1, light on 2 and 3 · Pedal: a little, or none") next to a live pedal indicator. After a session the summary adds a line or two when there is something to say: "Pedal: 6 of 8 changes clean. G→Am blurred — lift just as you play the new chord." or "Touch: beat 1 led the bar (nice)." Touch needs a touch-sensitive piano; on the computer keyboard, the on-screen keys or a keyboard that sends one fixed strength it is simply not judged. None of it holds a song back (stages never depend on pedal or touch), and it never changes the lit keys. The **Pedal & Touch** course teaches it step by step: soft and loud, even hands, a lean on beat 1, long and short, bass under the chords, then what the pedal does, changing it with the chord, and when to leave it alone.
 - **Styles** (22 patterns: the five sheet patterns, ballad pulse, broken chords, waltz, reggae, bossa, swing, gospel and more). Any song works with any style. Each song keeps its own feel by default, and remixing is opt-in.
 - **Colour lab**: decorate chords (add9, maj7, sus4→3, secondary dominants, borrowed iv, passing diminished, two-five and more). The app names what you played.
 - **Memory game** built from the song you're learning: musical call and response.

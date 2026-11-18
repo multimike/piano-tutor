@@ -7,10 +7,14 @@
  * celebration frame. Without a MIDI piano, mode and tempo rules are waived and 'both' hands become
  * the right hand (the band plays the left). Computer keys count by letter in any octave, and the
  * on-screen keyboard shows only the learner's own notes (narrower on a phone).
+ *
+ * Pedal & Touch steps (goal.pedal / goal.touch): the style's feel line is shown, and a step that uses the
+ * pedal shows the Pedal control (press and hold, or Space / V), so it works without a pedal. A touch goal
+ * is waived when the session has no touch to judge ("touch not checked").
  */
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { findSong } from '../../../core/curriculum';
-import { arrange, type ArrangeOptions } from '../../../core/patterns';
+import { arrange, feelLine, type ArrangeOptions } from '../../../core/patterns';
 import type { Arrangement, GuideLevel, PracticeMode } from '../../../core/types';
 import { estimateLevel, goalLine, practiceHands, practicePassed, practiceStart, type PracticeSettings } from '../../../courses/model';
 import { CATALOG } from '../../../courses/registry';
@@ -22,6 +26,7 @@ import { hasPlayerNotes } from '../../../practice/engine';
 import { useApp, useProfile } from '../../AppContext';
 import { ChordStrip } from '../../components/ChordStrip';
 import { Segmented } from '../../components/common';
+import { PedalControl } from '../../components/PedalControl';
 import { PianoKeyboard } from '../../components/PianoKeyboard';
 import { useHeldNotes, useScreenKeys } from '../../hooks';
 import { chordLoop, practiceRange } from '../practice/helpers';
@@ -43,7 +48,7 @@ const MIN_CHECK_SEC = 20;
 const MIN_CHECK_STEPS = 16;
 
 type Outcome =
-  | { kind: 'pass'; accuracy: number; waived: boolean }
+  | { kind: 'pass'; accuracy: number; waived: boolean; touchWaived: boolean }
   | { kind: 'fail'; hint: string }
   | { kind: 'empty' };
 
@@ -123,7 +128,7 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
       const res = practicePassed(step.goal, r.summary, ctx, step.hands);
       if (res.passed) {
         const accuracy = Math.round(r.summary.stats.accuracy * 100) / 100;
-        setOutcome({ kind: 'pass', accuracy, waived: res.waived });
+        setOutcome({ kind: 'pass', accuracy, waived: res.waived, touchWaived: res.touchWaived });
         onDone(accuracy, res.waived);
       } else {
         setOutcome({ kind: 'fail', hint: res.hint ?? 'Keep going a little longer — play the loop through.' });
@@ -152,6 +157,9 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
   }, [settings.guideLevel, step.goal.minGuideLevel]);
 
   const stripIndex = playing && loop ? (view.soundingChord ?? 0) % Math.max(1, loop.period) : -1;
+  // Steps that are about how it sounds show the style's feel line, and the pedal control when the pedal is used.
+  const usesPedal = step.goal.pedal !== undefined && step.goal.pedal !== 'dry';
+  const feelText = step.goal.pedal !== undefined || step.goal.touch !== undefined ? feelLine(step.styleId) : null;
   const reduced = step.hands === 'both' && hands !== 'both';
   const frame = busy ? keysToPressOnly(view.frame) : undefined;
 
@@ -167,6 +175,7 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
         {reduced ? 'Right hand only for now — the band plays the left' : `Hands: ${HANDS_TEXT[hands]}`}
       </p>
       {!midi && <p className="small muted ls-anyoctave">{ANY_OCTAVE_TEXT}</p>}
+      {feelText && <p className="small ls-feel">{feelText}</p>}
 
       <div className="ls-settings">
         <div className="ls-setting">
@@ -220,6 +229,8 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
         />
       </div>
 
+      {usesPedal && <PedalControl className="ls-pedal" />}
+
       <div className="row ls-practice-actions">
         {playing ? (
           <>
@@ -240,7 +251,8 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
       <div role="status" aria-live="polite" className="ls-practice-result">
         {outcome?.kind === 'pass' && (
           <p className="ls-feedback is-good">
-            <span aria-hidden="true">✓ </span>Passed — {Math.round(outcome.accuracy * 100)}%{outcome.waived ? ' (on-screen keys)' : ''}
+            <span aria-hidden="true">✓ </span>Passed — {Math.round(outcome.accuracy * 100)}%
+            {outcome.waived && !midi ? ' (on-screen keys)' : outcome.touchWaived ? ' (touch not checked)' : outcome.waived ? ' (on-screen keys)' : ''}
           </p>
         )}
         {outcome?.kind === 'fail' && <p className="ls-feedback">{outcome.hint}</p>}

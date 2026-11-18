@@ -491,10 +491,14 @@ export function usePracticeSession(songId: string): PracticeSession {
     if (rtRef.current === rt) publish(rt, perf());
   });
 
-  // The recording follows the sustain pedal, so a pedalled performance plays back as it was heard.
+  // The recording follows the sustain pedal (real or virtual), so a pedalled performance plays back as it
+  // was heard — and the engine measures the pedal changes against the chord changes (stats.pedal).
   useEffect(() => services.midi.onSustain(down => {
     const rt = rtRef.current;
-    if (rt && !rt.stopping) rt.recorder.sustain(down, perf());
+    if (!rt || rt.stopping) return;
+    const t = perf();
+    rt.recorder.sustain(down, t);
+    rt.engine.sustain(down, t);
   }), [services.midi]);
 
   // ── Animation loop ──────────────────────────────────────────────────────
@@ -536,6 +540,7 @@ export function usePracticeSession(songId: string): PracticeSession {
     const bpm = engine.bpm();
     const recorder = new SessionRecorder(p.id, songId, bpm);
     recorder.sustain(services.midi.isSustainDown(), now); // the pedal may already be down
+    engine.sustain(services.midi.isSustainDown(), now);
     recorder.start(now);
     const rt: Runtime = {
       cfg, profileId: p.id, engine, recorder, backing: null, startedAt: new Date().toISOString(), startPerf: now, bpm,

@@ -19,12 +19,17 @@
  * above the chord strip (practice/KaraokeLine), timed by the session (PracticeSession.lyricBeat), the
  * verses carrying on through the loops. The Words switch (Controls) is remembered per profile
  * (settings.showWords); Key and Transpose don't touch the words, and the lit keys never change for them.
+ *
+ * Feel and pedal: one short line under the keyboard says how the pattern should sound (core/patterns
+ * feelLine: "Feel: firm on 1, light on 2 and 3 · Pedal: a little, or none"), next to the live pedal
+ * indicator, which is also the virtual pedal (components/PedalControl: press and hold, or Space / V).
+ * Both are advice: no stage depends on pedal or touch, and neither ever lights a key.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { safeBpm } from '../../audio/tempoMap';
 import { allSongs, chartPlayableKeys, findProgression, findSong, playableKeys } from '../../core/curriculum';
 import { comboOfSongId, keyChipLabel, loopNumerals } from '../../core/jams';
-import { arrange, getStyle, hasStyle, playerNotes, sheetVoicingApplies } from '../../core/patterns';
+import { arrange, feelLine, getStyle, hasStyle, playerNotes, sheetVoicingApplies } from '../../core/patterns';
 import { keyChoiceApplies, keyRangeOf, songInKey, type KeyRange } from '../../core/songKey';
 import { jamSongId } from '../../core/songIds';
 import { chordSymbol, chordToRoman, keyDisplayName, keyToPc, pcToKey } from '../../core/theory';
@@ -38,6 +43,7 @@ import { MAX_TRANSPOSE, normalizeTranspose } from '../../profile/store';
 import { useApp, useProfile } from '../AppContext';
 import { ChordStrip } from '../components/ChordStrip';
 import { EmptyState, ProgressBar, StageBadge } from '../components/common';
+import { PedalControl } from '../components/PedalControl';
 import { PianoKeyboard } from '../components/PianoKeyboard';
 import { useHeldNotes, useScreenKeys, useToday } from '../hooks';
 import { BandMix, type MixRole } from './practice/BandMix';
@@ -352,6 +358,8 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
     && view.elapsedSec >= nudge.minutes * 60 && lastPass !== undefined && lastPass >= 0.85;
 
   const feelName = imported ? 'Your imported part' : hasStyle(styleId) ? getStyle(styleId).name : styleId;
+  // How this pattern should sound, in one line (none for an imported part: it has no feel record).
+  const feelText = imported ? null : feelLine(styleId);
   const keyLabel = `${keyDisplayName(chart.key, chart.mode)} ${chart.mode === 'minor' ? 'minor' : 'major'}${soundsIn ? ` · sounds in ${soundsIn}` : ''}`;
 
   const keyboard = (
@@ -464,6 +472,11 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
             </div>
 
             {keyboard}
+
+            <div className="pr-feelrow">
+              {feelText && <p className="small pr-feel">{feelText}</p>}
+              <PedalControl hint={!busy} className="pr-pedal" />
+            </div>
 
             <div className="pr-actions">
               {playing ? (

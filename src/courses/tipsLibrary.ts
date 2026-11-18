@@ -31,7 +31,41 @@ export const TECHNIQUE_TIPS: TechniqueTip[] = [
     action: { label: 'Open First Steps', target: { to: 'course', courseId: 'first-steps' } },
   },
 
+  {
+    id: 'lean-on-one',
+    level: 1,
+    title: 'Lean on beat 1',
+    text: 'Give beat 1 a little weight and play the other beats lighter. The bar starts to sway.',
+    action: { label: 'Open lesson', target: { to: 'lesson', courseId: 'pedal-touch', lessonId: 'pt-lean-on-one' } },
+  },
+  {
+    id: 'no-pedal-use-space',
+    level: 1,
+    title: 'No pedal? Hold Space',
+    text: 'In Practice, hold Space or V for the sustain pedal, or press and hold the Pedal button on screen.',
+  },
+
   // ─── Level 2 ───────────────────────────────────────────────────────────────
+  {
+    id: 'pedal-up-down',
+    level: 2,
+    title: 'Pedal: up as you play, then down',
+    text: 'Change the pedal with each chord: lift just as the new chord sounds, then press again right after.',
+    action: { label: 'Open lesson', target: { to: 'lesson', courseId: 'pedal-touch', lessonId: 'pt-change-with-chord' } },
+  },
+  {
+    id: 'bass-firm-chords-light',
+    level: 2,
+    title: 'Firm bass, light chords',
+    text: 'Let the left hand lead a little and keep the right-hand chords lighter. The sound clears up at once.',
+    action: { label: 'Open lesson', target: { to: 'lesson', courseId: 'pedal-touch', lessonId: 'pt-bass-under' } },
+  },
+  {
+    id: 'dry-grooves',
+    level: 2,
+    title: 'Some grooves want no pedal',
+    text: 'Reggae, shuffle, swing and bossa nova need the gaps between the chords. Keep your foot off the pedal.',
+  },
   {
     id: 'nearest-notes',
     level: 2,

@@ -69,6 +69,8 @@ import type {
   HandsMode,
   Midi,
   NoteEvent,
+  PedalAdvice,
+  StyleFeel,
   StyleGroup,
   StyleInfo,
   Step,
@@ -575,7 +577,68 @@ const DEFS: StyleDef[] = [
   },
 ];
 
+// ─── Feel: how each style should sound ──────────────────────────────────────
+
+/**
+ * The feel record of every style: which beats lean, whether notes are held or short, what the pedal
+ * does, and (where it matters) that the bass sits under the chords. Advice only — measured by
+ * practice/touch and shown as one line on the practice screen (feelLine); it never gates a stage and
+ * never changes what is lit. `accents` are bar positions on the straight grid (0 = beat 1).
+ * Pedal: 'change' for the ballad family (whole / half notes, ballad pulse, broken chords, arpeggio and
+ * the sheet ballad patterns), 'none' where the gaps make the groove (reggae, shuffle and boogie, swing,
+ * bossa), 'light' elsewhere.
+ */
+const FEELS: Record<string, StyleFeel> = {
+  whole: { accents: [], length: 'held', pedal: 'change', text: 'even, and let each chord ring' },
+  half: { accents: [0], length: 'held', pedal: 'change', text: 'a gentle lean on 1, let the chords ring' },
+  pulse: { accents: [0, 2], length: 'held', pedal: 'change', text: 'a gentle lean on 1 and 3' },
+  broken: { accents: [], length: 'held', pedal: 'change', text: 'even and connected' },
+  pop8: { accents: [0, 1, 2, 3], pedal: 'light', text: 'steady, with a lean on the beats' },
+  'ballad-push': { accents: [0, 3.5], pedal: 'light', text: 'lean on 1 and on the push (the "and" of 4)' },
+  shuffle: { accents: [0, 1, 2, 3], pedal: 'none', text: 'long-short, leaning on the long note' },
+  arpeggio: { accents: [], length: 'held', pedal: 'change', text: 'even and connected, one flowing line' },
+  waltz: { accents: [0], pedal: 'light', balance: 'bass', text: 'firm on 1, light on 2 and 3' },
+  reggae: { accents: [], length: 'short', pedal: 'none', text: 'short, crisp off-beat chords' },
+  alberti: { accents: [], pedal: 'light', text: 'even and light' },
+  swing: { accents: [2.5], pedal: 'none', text: 'light and bouncy, a nudge on the "and" of 3' },
+  bossa: { accents: [], pedal: 'none', text: 'soft and even, just off the beat' },
+  'boogie-shuffle': { accents: [0, 1, 2, 3], pedal: 'none', balance: 'bass', text: 'the left hand drives: long-short, leaning on the beat' },
+  'boogie-walk': { accents: [0, 1, 2, 3], pedal: 'none', balance: 'bass', text: 'a walking left hand that leans on each beat' },
+  'boogie-riff': { accents: [0, 1, 2, 3], pedal: 'none', text: 'long-short, leaning on the beat under a singing riff' },
+  gospel: { accents: [0], pedal: 'light', text: 'full and warm, firm on 1' },
+  'broken-octave': { accents: [], length: 'held', pedal: 'change', text: 'even and connected over a held bass' },
+  rocking: { accents: [0, 1, 2, 3], pedal: 'change', text: 'the top notes lean, the low note stays light' },
+  cascade: { accents: [0, 1.5, 3], length: 'held', pedal: 'change', text: 'the high note leans, the rest falls away softly' },
+  'ballad-sync': { accents: [0, 1.5], length: 'held', pedal: 'change', text: 'lean on 1 and the "and" of 2, and hold across beat 3' },
+  'kick-bass': { accents: [0, 2], pedal: 'light', text: 'a steady right hand with a lean on 1 and 3' },
+};
+for (const d of DEFS) {
+  const feel = FEELS[d.info.id];
+  if (feel) d.info.feel = feel;
+}
+
+/** What the pedal advice says, after "Pedal: ". */
+export const PEDAL_ADVICE_TEXT: Record<PedalAdvice, string> = {
+  change: 'change with each chord',
+  light: 'a little, or none',
+  none: 'leave it alone',
+};
+
 const DEF_BY_ID = new Map<string, StyleDef>(DEFS.map((d) => [d.info.id, d]));
+
+/** The style's feel record, or undefined for an unknown style id (e.g. 'reference', an imported part). */
+export function styleFeel(id: string): StyleFeel | undefined {
+  return DEF_BY_ID.get(id)?.info.feel;
+}
+
+/**
+ * The one short line the practice screen shows, e.g.
+ * "Feel: firm on 1, light on 2 and 3 · Pedal: a little, or none". Null when the style has no feel record.
+ */
+export function feelLine(id: string): string | null {
+  const feel = styleFeel(id);
+  return feel ? `Feel: ${feel.text} · Pedal: ${PEDAL_ADVICE_TEXT[feel.pedal]}` : null;
+}
 
 /**
  * Required styles (ids are part of the contract, the UI and curriculum reference them):

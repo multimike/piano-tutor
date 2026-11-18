@@ -71,11 +71,18 @@
  *   belongs to (playalong events may resolve slightly out of order around a pass boundary).
  * - start() on an engine that is not idle is ignored. Events produced by start() or setTempoFactor()
  *   (which return void) are queued and returned by the next input()/tick() call.
+ * - How it sounds (practice/touch SoundTracker): every matched player note (velocity, hand, bar position,
+ *   written length), every key release and every pedal change (sustain()) is collected in both modes,
+ *   plus each chord change the learner played (wait: every completed chord-change step; play-along: every
+ *   fully hit one), from its first to its last note. stop() adds the result to the stats as the optional
+ *   `pedal`, `touch` and `length` fields; getState().stats leaves them out while playing. They never
+ *   change accuracy, results or events.
  */
-import type { Arrangement, HandsMode, Midi, NoteInput, PracticeMode, SessionStats, TransitionStat } from '../core/types';
-import { accompanimentNotes, playerNotes } from '../core/patterns';
+import type { Arrangement, Hand, HandsMode, Midi, NoteInput, PracticeMode, SessionStats, StyleFeel, TransitionStat } from '../core/types';
+import { accompanimentNotes, playerNotes, styleFeel } from '../core/patterns';
 import { chordSymbol } from '../core/theory';
 import { safeBpm } from '../audio/tempoMap';
+import { SoundTracker } from './touch';
 
 export const DEFAULT_WINDOW_MS = 180;
 
@@ -87,6 +94,8 @@ export interface EngineConfig {
   tempoFactor: number;
   loop: boolean;
   windowMs?: number;
+  /** The feel the touch is measured against (accent plan). Default: the arrangement's style's own feel. */
+  feel?: StyleFeel;
 }
 
 export type StepResult = 'pending' | 'hit' | 'partial' | 'missed';
@@ -134,6 +143,8 @@ interface WaitStep {
   played: Midi[];
   /** Any note-on happened during this step. */
   touched: boolean;
+  /** When the first note of this step was struck (the start of the chord, for the pedal window). */
+  firstOnMs?: number;
 }
 
 interface PlayInstance {
@@ -213,6 +224,10 @@ export class PracticeEngine {
   private readonly lastPlayer: number | null;
   /** Length of one pass in beats. */
   private readonly loopBeats: number;
+  /** Hand and written length (beats) of each player note, per step. */
+  private readonly playerInfo: Map<Midi, { hand: Hand; beats: number }>[];
+  /** Pedal, touch and note lengths (see practice/touch). */
+  private readonly sound: SoundTracker;
 
   private status: 'idle' | 'running' | 'finished' = 'idle';
   private startMs: number | undefined;
@@ -259,6 +274,12 @@ export class PracticeEngine {
     const { arrangement, hands } = config;
     this.player = arrangement.steps.map((s) => uniqueSorted(playerNotes(s, hands).map((n) => n.midi)));
     this.accomp = arrangement.steps.map((s) => new Set(accompanimentNotes(s, hands).map((n) => n.midi)));
+    this.playerInfo = arrangement.steps.map((s) => {
+      const info = new Map<Midi, { hand: Hand; beats: number }>();
+      for (const n of playerNotes(s, hands)) if (!info.has(n.midi)) info.set(n.midi, { hand: n.hand, beats: n.beats });
+      return info;
+    });
+    this.sound = new SoundTracker(config.feel ?? styleFeel(arrangement.styleId));
     this.changes = playerChordChanges(arrangement, hands);
     const playable = playerStepIndices(arrangement, hands);
     this.prevPlayer = arrangement.steps.map(() => null);
@@ -292,6 +313,7 @@ export class PracticeEngine {
     this.lastNow = nowMs;
     this.anchorMs = nowMs;
     this.anchorBeat = 0;
+    this.sound.begin();
     const out: EngineEvent[] = [];
     if (this.steps.length === 0) {
       this.finish(nowMs, out);
@@ -312,6 +334,7 @@ export class PracticeEngine {
     if (this.status === 'running') this.lastNow = Math.max(this.lastNow, e.timeMs);
     if (!isOn) {
       this.held.delete(e.midi);
+      if (this.status !== 'idle') this.sound.noteOff(e.midi, e.timeMs); // also a last chord let go after the finish
       if (this.status === 'running' && this.cfg.mode === 'wait') this.waitNoteOff(e.midi);
       if (this.status === 'running' && this.cfg.mode === 'playalong') this.advance(e.timeMs, out);
       return out;
@@ -322,9 +345,18 @@ export class PracticeEngine {
     // The session may have just finished (playalong, past the last step).
     if (this.status !== 'running') return out;
     this.velocities.push(e.velocity);
-    if (this.cfg.mode === 'wait') this.waitNoteOn(e.midi, e.timeMs, out);
-    else this.playNoteOn(e.midi, e.timeMs, out);
+    if (this.cfg.mode === 'wait') this.waitNoteOn(e, out);
+    else this.playNoteOn(e, out);
     return out;
+  }
+
+  /**
+   * The sustain pedal went down or came up (real CC64 or the virtual pedal, see MidiManager.onSustain).
+   * Call it for every change, and once before start() if the pedal is already down. Measured only.
+   */
+  sustain(down: boolean, timeMs: number): void {
+    if (this.status === 'finished') return;
+    this.sound.pedal(down, timeMs);
   }
 
   /** Advance time (playalong: marks missed steps; both: updates msSinceStepActive). */
@@ -361,7 +393,7 @@ export class PracticeEngine {
     this.ws = null;
     this.open = [];
     this.next = null;
-    return this.stats();
+    return this.stats(true);
   }
 
   getState(): EngineState {
@@ -483,7 +515,8 @@ export class PracticeEngine {
     return q;
   }
 
-  private stats(): SessionStats {
+  /** `full` adds how it sounded (pedal, touch, note lengths); the live state leaves it out. */
+  private stats(full = false): SessionStats {
     const transitions: TransitionStat[] = [...this.transitions].map(([key, gaps]) => ({ key, gapsMs: [...gaps] }));
     let durationMs = 0;
     if (this.startMs !== undefined) {
@@ -502,7 +535,29 @@ export class PracticeEngine {
       accuracy: this.stepsTotal > 0 ? this.stepsHit / this.stepsTotal : 0,
       velocityStdDev: stdDev(this.velocities),
       durationMs,
+      ...(full ? this.sound.stats() : {}),
     };
+  }
+
+  /** Hand the matched player note to the sound tracker. */
+  private trackNote(e: NoteInput, stepIndex: number, loop: number): void {
+    const info = this.playerInfo[stepIndex].get(e.midi);
+    const step = this.steps[stepIndex];
+    if (!info || !step) return;
+    const bpb = this.cfg.arrangement.chart.beatsPerBar > 0 ? this.cfg.arrangement.chart.beatsPerBar : 4;
+    const beatMs = 60000 / this.bpm();
+    const pos = ((step.startBeat % bpb) + bpb) % bpb;
+    this.sound.noteOn({
+      midi: e.midi,
+      velocity: e.velocity,
+      source: e.source,
+      hand: info.hand,
+      strike: loop * this.steps.length + stepIndex,
+      pos,
+      timeMs: e.timeMs,
+      writtenMs: info.beats * beatMs,
+      beatMs,
+    });
   }
 
   private finish(at: number, out: EngineEvent[]): void {
@@ -606,13 +661,17 @@ export class PracticeEngine {
     return missing.length === 0 && ws.fresh.size === 0 ? [...needed] : missing;
   }
 
-  private waitNoteOn(m: Midi, t: number, out: EngineEvent[]): void {
+  private waitNoteOn(e: NoteInput, out: EngineEvent[]): void {
     const ws = this.ws;
     if (!ws) return;
+    const m = e.midi;
+    const t = e.timeMs;
     const idx = this.stepIndex;
     ws.touched = true;
     ws.played.push(m);
     if (this.player[idx].includes(m)) {
+      if (ws.firstOnMs === undefined) ws.firstOnMs = t;
+      this.trackNote(e, idx, this.loops);
       ws.fresh.add(m);
       ws.carried.delete(m);
       ws.satisfied.add(m);
@@ -651,6 +710,7 @@ export class PracticeEngine {
       const key = this.transitionKey(this.prevIndex, idx);
       if (key) {
         this.recordTransition(key, hesitation);
+        this.sound.change(key, ws.firstOnMs ?? t, t);
         out.push({ type: 'chordChange', stepIndex: idx, ms: hesitation, transition: key, loop });
       }
     } else {
@@ -768,11 +828,14 @@ export class PracticeEngine {
     if (key) {
       const gap = Math.max(...onsets) - inst.dueMs;
       this.recordTransition(key, gap);
+      this.sound.change(key, Math.min(...onsets), Math.max(...onsets));
       out.push({ type: 'chordChange', stepIndex: inst.stepIndex, ms: gap, transition: key, loop: inst.loop });
     }
   }
 
-  private playNoteOn(m: Midi, t: number, out: EngineEvent[]): void {
+  private playNoteOn(e: NoteInput, out: EngineEvent[]): void {
+    const m = e.midi;
+    const t = e.timeMs;
     const w = this.windowMs;
     let best: PlayInstance | undefined;
     let bestErr = Infinity;
@@ -787,6 +850,7 @@ export class PracticeEngine {
     if (best) {
       best.hits.set(m, t);
       best.played.push(m);
+      this.trackNote(e, best.stepIndex, best.loop);
       if (best.hits.size === best.needed.size) {
         this.resolveHit(best, out);
         if (this.next === null && this.open.length === 0) this.finish(t, out);

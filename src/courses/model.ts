@@ -8,11 +8,12 @@
  *
  * May import curriculum (LEARNING_PATH). Nothing curriculum imports may import this module.
  */
-import type { GuideLevel, Profile, SessionSummary } from '../core/types';
+import type { GuideLevel, Profile, SessionStats, SessionSummary } from '../core/types';
 import { parseChordSymbol, chordsEqual } from '../core/theory';
-import { getStyle, hasStyle } from '../core/patterns';
+import { getStyle, hasStyle, styleFeel } from '../core/patterns';
 import { LEARNING_PATH } from '../core/curriculum';
-import { isMeaningfulSession } from '../practice/coach';
+import { accentWords, isMeaningfulSession } from '../practice/coach';
+import { TOUCH_BASS_MIN, TOUCH_LEAN_MIN, TOUCH_MIN_STRIKES } from '../practice/touch';
 import { GUIDE_LEVELS } from '../lights/guide';
 import { generatorSignature } from './generators';
 import { daysBetween, dueKeys, MAX_RECAP_SESSION } from './recap';
@@ -413,11 +414,67 @@ function guideName(level: GuideLevel): string {
 
 const pct = (x: number): number => Math.round(x * 100);
 
+/** A pedal goal needs at least this many chord changes before it is judged. */
+export const PEDAL_GOAL_MIN_CHANGES = 3;
+/** A touch goal of 'even' passes when the spread (std-dev) of the strikes is at most this. */
+export const TOUCH_GOAL_EVEN_SD = 10;
+
+/** No-pedal hint shared by the pedal goals. */
+const VIRTUAL_PEDAL_HINT = 'no pedal? Hold Space or V';
+
+/** The pedal part of a goal: a hint when it is not met, else undefined. The pedal can be real or virtual. */
+function pedalGoalHint(goal: PracticeGoal, stats: SessionStats): string | undefined {
+  const p = stats.pedal;
+  if (goal.pedal === undefined) return undefined;
+  if (goal.pedal === 'dry') {
+    return p && p.clean + p.blurred > 0 ? 'Leave the pedal alone for this one — the short chords need the gaps between them.' : undefined;
+  }
+  if (!p) return `This one is about the pedal: hold it down and change it with each chord (${VIRTUAL_PEDAL_HINT}).`;
+  if (p.changes < PEDAL_GOAL_MIN_CHANGES) return 'Keep going a little longer — play the loop through.';
+  if (p.clean / p.changes < goal.pedal.clean - 1e-9) {
+    return `Nearly — ${p.clean} of ${p.changes} pedal changes were clean. Lift just as you play each new chord, then press again.`;
+  }
+  return undefined;
+}
+
+/**
+ * The touch part of a goal. `waived` = it could not be judged: no touch stats (computer or on-screen keys,
+ * a keyboard with one fixed velocity) or too few strikes in a group to compare.
+ */
+function touchGoal(goal: PracticeGoal, s: SessionSummary): { waived: boolean; hint?: string } {
+  if (goal.touch === undefined) return { waived: false };
+  const t = s.stats.touch;
+  if (!t) return { waived: true };
+  const enough = (g: { n: number } | undefined): g is { n: number; mean: number; sd: number } => g !== undefined && g.n >= TOUCH_MIN_STRIKES;
+  if (goal.touch === 'lean') {
+    const feel = styleFeel(s.styleId);
+    if (!feel || !enough(t.accent) || !enough(t.other)) return { waived: true };
+    if (t.accent.mean - t.other.mean >= TOUCH_LEAN_MIN) return { waived: false };
+    const bpb = hasStyle(s.styleId) ? getStyle(s.styleId).beatsPerBar : 4;
+    const { lead, rest } = accentWords(feel.accents, bpb);
+    return { waived: false, hint: `Nearly — ${rest} were as loud as ${lead}. Try them lighter.` };
+  }
+  if (goal.touch === 'bass') {
+    if (!enough(t.left) || !enough(t.right)) return { waived: true };
+    return t.left.mean - t.right.mean >= TOUCH_BASS_MIN
+      ? { waived: false }
+      : { waived: false, hint: 'Nearly — the right hand was as loud as the bass. Let the left hand lead a little.' };
+  }
+  const all = t.other;
+  if (!enough(all)) return { waived: true };
+  return all.sd <= TOUCH_GOAL_EVEN_SD
+    ? { waived: false }
+    : { waived: false, hint: 'Nearly — some notes came out louder than others. Aim for the same gentle weight on each.' };
+}
+
 /**
  * Whether a practice run passes the step's goal. Always needed: a meaningful session with ≥ 16 steps,
  * accuracy ≥ goal and guide level ≥ goal.minGuideLevel. With MIDI also the mode and tempo.
+ * A pedal goal is always judged (the virtual pedal works without a piano). A touch goal is judged only
+ * when the session has touch stats; otherwise it is waived, exactly like mode and tempo without MIDI.
  * `waived` = no MIDI and the goal asked for a mode or a tempo, or the step is a 'both' hands step
- * (pass the step's `hands` as `stepHands`; practiceHands reduces it to the right hand without MIDI).
+ * (pass the step's `hands` as `stepHands`; practiceHands reduces it to the right hand without MIDI),
+ * or a touch goal that could not be judged (`touchWaived`, also true with a fixed-velocity MIDI keyboard).
  * `hint` = friendly text for the first unmet condition.
  */
 export function practicePassed(
@@ -425,8 +482,9 @@ export function practicePassed(
   s: SessionSummary,
   ctx: InputCtx,
   stepHands?: PracticeStep['hands'],
-): { passed: boolean; waived: boolean; hint?: string } {
-  const waived = !ctx.midi && (goal.mode !== undefined || goal.minTempo !== undefined || stepHands === 'both');
+): { passed: boolean; waived: boolean; touchWaived: boolean; hint?: string } {
+  const touch = touchGoal(goal, s);
+  const waived = (!ctx.midi && (goal.mode !== undefined || goal.minTempo !== undefined || stepHands === 'both')) || touch.waived;
   const stats = s.stats;
   const accuracy = Number.isFinite(stats.accuracy) ? stats.accuracy : 0;
   let hint: string | undefined;
@@ -440,8 +498,11 @@ export function practicePassed(
     hint = `This one passes in ${MODE_LABEL[goal.mode]} mode.`;
   } else if (ctx.midi && s.tempoFactor < (goal.minTempo ?? 0) - 1e-9) {
     hint = `Try it at ${pct(goal.minTempo ?? 0)}% speed or faster.`;
+  } else {
+    hint = pedalGoalHint(goal, stats) ?? touch.hint;
   }
-  return hint === undefined ? { passed: true, waived } : { passed: false, waived, hint };
+  const touchWaived = touch.waived;
+  return hint === undefined ? { passed: true, waived, touchWaived } : { passed: false, waived, touchWaived, hint };
 }
 
 /** Hands to practise: as written, except a 'both' step falls back to the right hand without MIDI. */
@@ -457,10 +518,20 @@ export function goalLine(goal: PracticeGoal, ctx: InputCtx): string {
     if (goal.minTempo !== undefined) parts.push(`at least ${pct(goal.minTempo)}% speed`);
   }
   if (goal.minGuideLevel !== undefined && goal.minGuideLevel > 0) parts.push(`guide '${guideName(goal.minGuideLevel)}' or less`);
+  if (goal.pedal === 'dry') parts.push('no pedal');
+  else if (goal.pedal) parts.push(`${pct(goal.pedal.clean)}% of pedal changes clean`);
+  if (goal.touch && ctx.midi) parts.push(TOUCH_GOAL_TEXT[goal.touch]);
   let line = parts.join(' · ');
   if (!ctx.midi && (goal.mode !== undefined || goal.minTempo !== undefined)) line += ' (on-screen keys: Wait for me is fine)';
+  if (!ctx.midi && goal.touch) line += ' (touch is checked when a piano is connected)';
   return line;
 }
+
+const TOUCH_GOAL_TEXT: Record<NonNullable<PracticeGoal['touch']>, string> = {
+  lean: 'the leaning beats clearly firmer',
+  bass: 'the bass firmer than the chords',
+  even: 'an even touch',
+};
 
 // ─── Recap ──────────────────────────────────────────────────────────────────
 

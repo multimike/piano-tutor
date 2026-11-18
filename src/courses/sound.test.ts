@@ -72,3 +72,41 @@ describe('soundNotes', () => {
     expect(Math.min(...groovy.notes.filter((x) => x.midi !== 60).map((x) => x.startBeat))).toBe(2);
   });
 });
+
+describe('soundNotes: touch and pedal examples', () => {
+  const resolve = (): undefined => undefined;
+
+  it('velocity plays notes and chords softer or louder (the bass a touch firmer than the right hand)', () => {
+    const soft = soundNotes({ kind: 'notes', notes: ['C4', 'E4'], together: true, velocity: 40 }, resolve).notes;
+    expect(soft.map((n) => n.velocity)).toEqual([40, 40]);
+    const usual = soundNotes({ kind: 'chords', chords: ['C'] }, resolve).notes;
+    const loud = soundNotes({ kind: 'chords', chords: ['C'], velocity: 110 }, resolve).notes;
+    expect(loud.map((n) => n.midi)).toEqual(usual.map((n) => n.midi));
+    expect(loud.filter((n) => n.hand === 'R').every((n) => n.velocity === 110)).toBe(true);
+    expect(loud.find((n) => n.hand === 'L')?.velocity).toBe(114);
+    expect(usual.find((n) => n.hand === 'R')?.velocity).toBeLessThan(110);
+    // Clamped to the MIDI range.
+    expect(soundNotes({ kind: 'chords', chords: ['C'], velocity: 500 }, resolve).notes.every((n) => n.velocity === 127)).toBe(true);
+    expect(soundNotes({ kind: 'notes', notes: ['C4'], velocity: -3 }, resolve).notes[0].velocity).toBe(1);
+  });
+
+  it('a sequence can go from soft to loud', () => {
+    const { notes } = soundNotes({
+      kind: 'sequence',
+      parts: [{ kind: 'chords', chords: ['C'], velocity: 38 }, { kind: 'chords', chords: ['C'], velocity: 112 }],
+    }, resolve);
+    const first = notes.filter((n) => n.startBeat === 0 && n.hand === 'R');
+    const second = notes.filter((n) => n.startBeat > 0 && n.hand === 'R');
+    expect(first.every((n) => n.velocity === 38)).toBe(true);
+    expect(second.every((n) => n.velocity === 112)).toBe(true);
+  });
+
+  it('blur lets every chord ring to the end of the part (a pedal held straight through)', () => {
+    const clean = soundNotes({ kind: 'chords', chords: ['C', 'G'], beats: 3 }, resolve).notes;
+    const blurred = soundNotes({ kind: 'chords', chords: ['C', 'G'], beats: 3, blur: true }, resolve).notes;
+    expect(clean.every((n) => n.beats === 3)).toBe(true);
+    expect(blurred.filter((n) => n.startBeat === 0).every((n) => n.beats === 6)).toBe(true);
+    expect(blurred.filter((n) => n.startBeat === 3).every((n) => n.beats === 3)).toBe(true);
+    expect(blurred.map((n) => [n.midi, n.startBeat])).toEqual(clean.map((n) => [n.midi, n.startBeat]));
+  });
+});

@@ -23,7 +23,10 @@ export interface StepViewProps<K extends StepKind> {
 
 export const STEP_VIEWS: { [K in StepKind]: (p: StepViewProps<K>) => JSX.Element } = {
   read: ({ step }) => <StepRead step={step} />,
-  play: ({ step, onDone }) => <StepPlay spec={step.play} mode="lesson" onDone={score => onDone(score)} />,
+  // `waived` = a touch rule that could not be checked (no velocity): recorded like the other no-piano waivers.
+  play: ({ step, onDone }) => (
+    <StepPlay spec={step.play} mode="lesson" onDone={(score, _correct, _skipped, waived) => onDone(score, waived ? { screen: true } : undefined)} />
+  ),
   quiz: ({ lessonRef, step, onDone }) => (
     <StepQuiz source={step.quiz} seedText={`${lessonRef.lesson.id}${step.id}`} mode="lesson" onDone={score => onDone(score)} />
   ),

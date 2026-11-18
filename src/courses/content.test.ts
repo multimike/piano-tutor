@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest';
 import type { Chord, ChordChart, Song } from '../core/types';
 import { chordPitchClasses, chordSymbol, parseChordSymbol, parseNoteName, parsePitchClass, pc, romanToChord, KEYS } from '../core/theory';
-import { arrange, getStyle, hasStyle } from '../core/patterns';
+import { arrange, getStyle, hasStyle, playerNotes, styleFeel } from '../core/patterns';
+import { isAccentPos } from '../practice/touch';
 import { applyColour, getTechnique } from '../core/colour';
 import { findSong, LEARNING_PATH } from '../core/curriculum';
 import { hasPlayerNotes } from '../practice/engine';
@@ -30,6 +31,7 @@ import type {
   Lesson,
   PlaySpec,
   PlayTarget,
+  PracticeGoal,
   QuizSpec,
   RecapCard,
   RefSound,
@@ -51,6 +53,7 @@ const COURSE_PREFIX: Record<string, string> = {
   'colour-chords': 'cc-',
   'boogie-woogie': 'bw-',
   'christmas-carols': 'xm-',
+  'pedal-touch': 'pt-',
   template: 'tpl-',
 };
 
@@ -271,18 +274,43 @@ function knownIfProblems(k: KnownIf | undefined, path: string): string[] {
 /**
  * Play the task with its own answer keys ("Show me" / the hint ladder / show 'lit') on the on-screen
  * keyboard, item by item. Throws unless that completes the task with no misses.
+ *
+ * Tasks with a pedal or length rule are played the way the rule asks, still WITHOUT a piano: the pedal is
+ * the virtual one (checker.pedal), a 'held' item is held its time, a 'short' item is tapped key by key,
+ * a 'ring' task lifts the keys and then the pedal, a 'change' task lifts the pedal with each new chord and
+ * presses it again right after. A touch rule needs nothing: on-screen keys have no velocity, so it is
+ * waived. Such a task must also finish without a retry.
  */
 function solveWithAnswerKeys(play: PlaySpec, narrow: boolean): void {
   const [lo, hi] = playRange(play, narrow);
   const checker = new PlayChecker(play);
   let time = 1000;
+  const on = (midi: number): void => void checker.input({ type: 'on', midi, timeMs: (time += 200), source: 'screen' });
+  const off = (midi: number): void => void checker.input({ type: 'off', midi, timeMs: (time += 200), source: 'screen' });
+  if (play.pedal) checker.pedal(true, (time += 200)); // pedal down first
   for (let round = 0; round < 40; round++) {
     const keys = checker.answerKeys(lo, hi);
     if (keys.length === 0) throw new Error(`no answer keys to light (item ${checker.state().done + 1}${narrow ? ', phone range' : ''})`);
-    for (const midi of keys) checker.input({ type: 'on', midi, timeMs: (time += 200), source: 'screen' });
-    for (const midi of keys) checker.input({ type: 'off', midi, timeMs: (time += 200), source: 'screen' });
+    if (play.length?.kind === 'short') {
+      // Tap each key: down and straight up again, well inside the limit.
+      for (const midi of keys) {
+        checker.input({ type: 'on', midi, timeMs: (time += 200), source: 'screen' });
+        checker.input({ type: 'off', midi, timeMs: (time += Math.min(100, play.length.ms / 2)), source: 'screen' });
+      }
+    } else {
+      const change = play.pedal?.kind === 'change' && round > 0;
+      keys.forEach((midi, i) => {
+        if (change && i === 0) checker.pedal(false, time + 200); // up as the new chord starts …
+        on(midi);
+      });
+      if (change) checker.pedal(true, (time += 100)); // … and down again right after
+      if (play.length?.kind === 'held') checker.tick((time += play.length.ms + 50));
+      keys.forEach(off);
+      if (play.pedal?.kind === 'ring') checker.pedal(false, (time += 200));
+    }
     const st = checker.state();
     if (st.misses > 0) throw new Error(`the answer keys count as a miss${narrow ? ' (phone range)' : ''}: ${st.message ?? ''}`);
+    if (st.retries > 0) throw new Error(`playing it as asked still needs a retry${narrow ? ' (phone range)' : ''}: ${st.message ?? ''}`);
     if (st.status === 'done') return;
   }
   throw new Error('never finished');
@@ -677,9 +705,39 @@ const playRules: Rule = (course) => {
     if (t.kind === 'interval' && !(Number.isInteger(t.semitones) && t.semitones !== 0 && Math.abs(t.semitones) <= 24)) {
       out.push(`${p}: interval semitones must be a non-zero whole number up to 24`);
     }
+    out.push(...soundRuleProblems(play, p));
   }
   return out;
 };
+
+/** How-it-sounds rules of a play task (touch / pedal / length), see docs/COURSES.md. */
+function soundRuleProblems(play: PlaySpec, p: string): string[] {
+  const out: string[] = [];
+  const t = play.target;
+  const items = t.kind === 'sequence' ? t.items.length : 1;
+  if (play.touch) {
+    // Without a touch-sensitive piano the rule is waived, so the example has to teach it.
+    if (!play.sound) out.push(`${p}: a touch rule needs a "Hear it" sound that shows the touch`);
+    if (play.touch.kind === 'louder' && items < 2) out.push(`${p}: touch 'louder' needs a sequence (soft first, then loud)`);
+    if (play.touch.kind === 'lean') {
+      const every = play.touch.every;
+      if (!(Number.isInteger(every) && every >= 2 && every <= 4)) out.push(`${p}: touch 'lean' needs every 2–4`);
+      else if (items <= every - 1 || items < 2) out.push(`${p}: touch 'lean' needs a sequence with firm and light items`);
+    }
+    if (t.kind === 'any' || t.kind === 'zone') out.push(`${p}: a touch rule needs a real target, not '${t.kind}'`);
+  }
+  if (play.pedal && play.length) out.push(`${p}: a play task takes a pedal rule or a length rule, not both`);
+  if (play.pedal?.kind === 'ring' && t.kind === 'sequence') out.push(`${p}: pedal 'ring' needs a single target, not a sequence`);
+  if (play.pedal?.kind === 'change' && !(t.kind === 'sequence' && t.items.length >= 2 && t.items.every((i) => 'chord' in i || 'notes' in i))) {
+    out.push(`${p}: pedal 'change' needs a sequence of at least 2 chords`);
+  }
+  if (play.length) {
+    const { kind, ms } = play.length;
+    const [lo, hi] = kind === 'held' ? [500, 5000] : [150, 1000];
+    if (!(Number.isFinite(ms) && ms >= lo && ms <= hi)) out.push(`${p}: length '${kind}' needs ms ${lo}–${hi}`);
+  }
+  return out;
+}
 
 const wordingRules: Rule = (course) => {
   const out: string[] = [];
@@ -722,6 +780,7 @@ const goalRules: Rule = (course) => {
           out.push(`${p}: minGuideLevel must be 0–4`);
         }
         if (g.loops !== undefined && !(Number.isInteger(g.loops) && g.loops >= 1 && g.loops <= 8)) out.push(`${p}: loops must be 1–8`);
+        out.push(...soundGoalProblems(s, p));
         if (!['both', 'left', 'right'].includes(s.hands)) out.push(`${p}: hands must be both/left/right`);
         // Time budget: one practice step must fit in the lesson's minutes at the starting tempo.
         const chart = hasStyle(s.styleId) ? safeChart(s.chart, s.styleId) : null;
@@ -757,6 +816,39 @@ const goalRules: Rule = (course) => {
   }
   return out;
 };
+
+/**
+ * Pedal and touch goals of a practice step. A touch goal must be something the step's own arrangement
+ * can show: 'lean' needs both accented and other strikes for the hands that play, 'bass' needs both
+ * hands, 'even' needs a style whose feel has no accents.
+ */
+function soundGoalProblems(s: Extract<Step, { kind: 'practice' }>, p: string): string[] {
+  const out: string[] = [];
+  const g = s.goal;
+  if (g.pedal !== undefined && g.pedal !== 'dry' && !(g.pedal.clean >= 0.5 && g.pedal.clean <= 1)) {
+    out.push(`${p}: pedal goal must be 'dry' or { clean: 0.5–1 }`);
+  }
+  if (g.touch === undefined || !hasStyle(s.styleId)) return out;
+  const feel = styleFeel(s.styleId);
+  const chart = safeChart(s.chart, s.styleId);
+  if (!feel) return [...out, `${p}: touch goal on a style without a feel record`];
+  if (!chart) return out;
+  const arr = arrange(chart, s.styleId, { simplify: s.simplify, lhSimple: s.lhSimple });
+  const bpb = arr.chart.beatsPerBar;
+  const strikes = arr.steps.flatMap((st) => {
+    const notes = playerNotes(st, s.hands);
+    const pos = ((st.startBeat % bpb) + bpb) % bpb;
+    return [...new Set(notes.map((n) => n.hand))].map((hand) => ({ hand, accent: isAccentPos(pos, feel.accents) }));
+  });
+  if (g.touch === 'lean' && !(strikes.some((x) => x.accent) && strikes.some((x) => !x.accent))) {
+    out.push(`${p}: touch 'lean' needs accented and other beats for hands '${s.hands}' in style ${s.styleId}`);
+  }
+  if (g.touch === 'bass' && !(s.hands === 'both' && strikes.some((x) => x.hand === 'L') && strikes.some((x) => x.hand === 'R'))) {
+    out.push(`${p}: touch 'bass' needs a both-hands step with notes in each hand`);
+  }
+  if (g.touch === 'even' && feel.accents.length > 0) out.push(`${p}: touch 'even' needs a style whose feel has no accents (${s.styleId} leans)`);
+  return out;
+}
 
 const seasonalRules: Rule = (course) => {
   const out: string[] = [];
@@ -881,6 +973,52 @@ describe('the validator itself', () => {
   it('solves play tasks with their own answer keys', () => {
     expect(() => solveWithAnswerKeys({ prompt: 'x', target: { kind: 'chord', chord: 'C', inversion: 1 } }, true)).not.toThrow();
     expect(() => solveWithAnswerKeys({ prompt: 'x', target: { kind: 'pitch', pitch: 'C', distinct: 3 } }, true)).not.toThrow();
+  });
+
+  it('reports sound rules that cannot work: touch without an example, pedal with length, odd targets and times', () => {
+    const C2: PlayTarget = { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'C' }] };
+    const sound: SoundSpec = { kind: 'chords', chords: ['C'] };
+    expect(soundRuleProblems({ prompt: 'x', target: C2, touch: { kind: 'louder' }, sound }, 'p')).toEqual([]);
+    expect(soundRuleProblems({ prompt: 'x', target: C2, touch: { kind: 'louder' } }, 'p').join()).toMatch(/needs a "Hear it" sound/);
+    expect(soundRuleProblems({ prompt: 'x', target: { kind: 'chord', chord: 'C' }, touch: { kind: 'louder' }, sound }, 'p').join()).toMatch(/'louder' needs a sequence/);
+    expect(soundRuleProblems({ prompt: 'x', target: C2, touch: { kind: 'lean', every: 3 }, sound }, 'p').join()).toMatch(/firm and light items/);
+    expect(soundRuleProblems({ prompt: 'x', target: C2, touch: { kind: 'lean', every: 7 }, sound }, 'p').join()).toMatch(/every 2–4/);
+    expect(soundRuleProblems({ prompt: 'x', target: { kind: 'any' }, touch: { kind: 'even' }, sound }, 'p').join()).toMatch(/needs a real target/);
+    expect(soundRuleProblems({ prompt: 'x', target: C2, pedal: { kind: 'ring' } }, 'p').join()).toMatch(/'ring' needs a single target/);
+    expect(soundRuleProblems({ prompt: 'x', target: { kind: 'chord', chord: 'C' }, pedal: { kind: 'change' } }, 'p').join()).toMatch(/at least 2 chords/);
+    expect(soundRuleProblems({ prompt: 'x', target: { kind: 'chord', chord: 'C' }, pedal: { kind: 'ring' }, length: { kind: 'held', ms: 2000 } }, 'p').join()).toMatch(/not both/);
+    expect(soundRuleProblems({ prompt: 'x', target: C2, length: { kind: 'held', ms: 100 } }, 'p').join()).toMatch(/ms 500–5000/);
+    expect(soundRuleProblems({ prompt: 'x', target: C2, length: { kind: 'short', ms: 5000 } }, 'p').join()).toMatch(/ms 150–1000/);
+  });
+
+  it('solves pedal and length tasks the way their rule asks, without a piano', () => {
+    const C: PlayTarget = { kind: 'chord', chord: 'C' };
+    const CG: PlayTarget = { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'G' }, { chord: 'Am' }] };
+    for (const narrow of [false, true]) {
+      expect(() => solveWithAnswerKeys({ prompt: 'x', target: C, pedal: { kind: 'ring' } }, narrow)).not.toThrow();
+      expect(() => solveWithAnswerKeys({ prompt: 'x', target: CG, pedal: { kind: 'change' } }, narrow)).not.toThrow();
+      expect(() => solveWithAnswerKeys({ prompt: 'x', target: C, length: { kind: 'held', ms: 2500 } }, narrow)).not.toThrow();
+      expect(() => solveWithAnswerKeys({ prompt: 'x', target: CG, length: { kind: 'short', ms: 300 } }, narrow)).not.toThrow();
+      expect(() => solveWithAnswerKeys({ prompt: 'x', target: CG, touch: { kind: 'louder' }, sound: { kind: 'chords', chords: ['C'] } }, narrow)).not.toThrow();
+    }
+  });
+
+  it('reports pedal and touch goals the step cannot show', () => {
+    const step = (styleId: string, hands: 'both' | 'left' | 'right', goal: PracticeGoal): Extract<Step, { kind: 'practice' }> => ({
+      id: 'pr1', kind: 'practice', title: 'T', text: 'x', styleId, hands, goal,
+      chart: styleId === 'waltz'
+        ? { from: 'numerals', numerals: ['I', 'IV', 'I', 'V'], key: 'C', beatsPerBar: 3 }
+        : { from: 'numerals', numerals: ['I', 'V', 'vi', 'IV'], key: 'C' },
+    });
+    expect(soundGoalProblems(step('waltz', 'both', { accuracy: 0.8, touch: 'lean' }), 'p')).toEqual([]);
+    expect(soundGoalProblems(step('waltz', 'both', { accuracy: 0.8, touch: 'bass' }), 'p')).toEqual([]);
+    expect(soundGoalProblems(step('broken', 'right', { accuracy: 0.8, touch: 'even', pedal: { clean: 0.6 } }), 'p')).toEqual([]);
+    expect(soundGoalProblems(step('reggae', 'right', { accuracy: 0.8, pedal: 'dry' }), 'p')).toEqual([]);
+    // The right hand of a waltz only plays beats 2 and 3: nothing leans.
+    expect(soundGoalProblems(step('waltz', 'right', { accuracy: 0.8, touch: 'lean' }), 'p').join()).toMatch(/needs accented and other beats/);
+    expect(soundGoalProblems(step('waltz', 'right', { accuracy: 0.8, touch: 'bass' }), 'p').join()).toMatch(/both-hands step/);
+    expect(soundGoalProblems(step('waltz', 'both', { accuracy: 0.8, touch: 'even' }), 'p').join()).toMatch(/no accents/);
+    expect(soundGoalProblems(step('broken', 'right', { accuracy: 0.8, pedal: { clean: 0.2 } }), 'p').join()).toMatch(/clean: 0\.5–1/);
   });
 
   it('allows chord names like G7 and C9 at Level 1', () => {

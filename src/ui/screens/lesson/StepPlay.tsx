@@ -9,13 +9,22 @@
  * - lesson: hint ladder (show 'hint'): miss 1 → hints[0], miss 2 → hints[1], miss 3 → the answer lights.
  * - recap / check: no hints. Two misses → the item is wrong. "Show me" reveals it (and makes it wrong).
  *   Recap also offers "Skip — can't play now", reported as `skipped` (the caller writes nothing).
+ *
+ * How it sounds (PlaySpec.touch / pedal / length — the Pedal & Touch course): the checker also gets each
+ * note's velocity, the pedal (real or virtual) and the time. A task with a pedal rule shows the Pedal
+ * control (press and hold, or Space / V), so it works without a pedal. A touch rule is waived when there
+ * is no velocity to judge (computer / on-screen keys, a fixed-velocity keyboard): the step says so, the
+ * "Hear it" example teaches it, and `onDone` reports `waived`. None of this ever lights a key: while a
+ * sound rule is being judged the checker's answerKeys() is empty.
  */
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { PlayChecker, playRange, playScore, type PlayFeedback } from '../../../courses/playCheck';
 import type { PlaySpec, PlayTarget } from '../../../courses/types';
 import { pcName } from '../../../core/theory';
 import type { GuideFrame, KeyName, Midi } from '../../../core/types';
 import { EMPTY_FRAME } from '../../../lights/guide';
+import { useApp } from '../../AppContext';
+import { PedalControl } from '../../components/PedalControl';
 import { PianoKeyboard } from '../../components/PianoKeyboard';
 import { useHeldNotes, useNoteInput, useScreenKeys } from '../../hooks';
 import { HearButton } from './HearButton';
@@ -27,8 +36,22 @@ export type ItemMode = 'lesson' | 'recap' | 'check';
 export interface StepPlayProps {
   spec: PlaySpec;
   mode: ItemMode;
-  /** Called once: when the item is completed, judged wrong, or (recap) skipped. */
-  onDone(score: number, correct: boolean, skipped?: boolean): void;
+  /**
+   * Called once: when the item is completed, judged wrong, or (recap) skipped. `waived` = it had a touch
+   * rule that could not be checked (no velocity), so any touch passed.
+   */
+  onDone(score: number, correct: boolean, skipped?: boolean, waived?: boolean): void;
+}
+
+/** Shown under a touch task when no piano is connected: the example teaches it, any touch passes. */
+export const TOUCH_NO_PIANO_TEXT =
+  'These keys can’t feel how hard you press, so any touch counts for now. Listen to the example and copy it — with a piano connected, the app can check your touch.';
+/** Shown when a connected keyboard sent one strength for every note. */
+export const TOUCH_FIXED_TEXT =
+  'Your keyboard sent the same strength for every note, so the touch wasn’t checked. If it has a "touch response" setting, switch it on.';
+
+function perfNow(): number {
+  return typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
 }
 
 /** A friendly hint when the content gives none, by target kind. */
@@ -65,6 +88,8 @@ const usesDots = (t: PlayTarget): boolean =>
 type Finished = 'done' | 'wrong' | 'skipped' | null;
 
 export function StepPlay({ spec, mode, onDone }: StepPlayProps): JSX.Element {
+  const { services, midiStatus } = useApp();
+  const midi = services.midi;
   const [checker] = useState(() => new PlayChecker(spec));
   const [fb, setFb] = useState<PlayFeedback>(() => checker.state());
   const [revealed, setRevealed] = useState(false);
@@ -82,13 +107,12 @@ export function StepPlay({ spec, mode, onDone }: StepPlayProps): JSX.Element {
     if (kind === 'skipped') { onDone(0, false, true); return; }
     const score = playScore(state.misses, wasRevealed, show);
     const correct = kind === 'done' && state.misses <= 1 && !wasRevealed;
-    onDone(score, correct);
+    onDone(score, correct, false, kind === 'done' && state.touch === 'waived');
   };
 
-  useNoteInput(e => {
-    if (finished) return;
-    const next = checker.input({ type: e.type, midi: e.midi, timeMs: e.timeMs, source: e.source });
-    if (!next) return;
+  /** What the checker said after a note, a pedal change or a tick. */
+  const handle = (next: PlayFeedback | null) => {
+    if (finished || !next) return;
     setFb(next);
     if (next.status === 'done') { finish('done', next, revealed); return; }
     if (mode !== 'lesson') {
@@ -96,7 +120,28 @@ export function StepPlay({ spec, mode, onDone }: StepPlayProps): JSX.Element {
       return;
     }
     if (show === 'hint' && next.misses >= 3 && !revealed) setRevealed(true);
+  };
+  const handleRef = useRef(handle);
+  handleRef.current = handle;
+
+  useNoteInput(e => {
+    if (finished) return;
+    handle(checker.input({ type: e.type, midi: e.midi, timeMs: e.timeMs, source: e.source, velocity: e.velocity }));
   });
+
+  // The pedal (real or virtual) and the clock, for tasks that ask for a pedal or a note length.
+  const usesPedal = spec.pedal !== undefined;
+  const usesClock = usesPedal || spec.length !== undefined;
+  useEffect(() => {
+    if (!usesPedal) return;
+    handleRef.current(checker.pedal(midi.isSustainDown(), perfNow())); // it may already be down
+    return midi.onSustain(down => handleRef.current(checker.pedal(down, perfNow())));
+  }, [checker, midi, usesPedal]);
+  useEffect(() => {
+    if (!usesClock || finished) return;
+    const id = setInterval(() => handleRef.current(checker.tick(perfNow())), 100);
+    return () => clearInterval(id);
+  }, [checker, usesClock, finished]);
 
   const showMe = () => {
     // The button goes away once the answer shows: keep keyboard focus on the item, not <body>.
@@ -171,6 +216,15 @@ export function StepPlay({ spec, mode, onDone }: StepPlayProps): JSX.Element {
           ariaLabel="Piano keyboard — play here or on your piano"
         />
       </div>
+
+      {usesPedal && <PedalControl className="ls-pedal" />}
+      {spec.touch && !midiStatus.pending && midiStatus.inputs.length === 0 && (
+        <p className="small muted ls-touch-note">{TOUCH_NO_PIANO_TEXT}</p>
+      )}
+      {spec.touch && finished === 'done' && fb.touch === 'waived' && midiStatus.inputs.length > 0 && (
+        // A piano is connected, yet there was no touch to judge: it sent one strength, or other keys were used.
+        <p className="small muted ls-touch-note" role="status">{fb.fixedVelocity ? TOUCH_FIXED_TEXT : TOUCH_NO_PIANO_TEXT}</p>
+      )}
 
       <p className={`ls-feedback${finished === 'done' ? ' is-good' : finished === 'wrong' ? ' is-warn' : ''}`} role="status" aria-live="polite">
         {finished === 'done' && <span aria-hidden="true">✓ </span>}

@@ -68,6 +68,67 @@ describe('PracticeSummary', () => {
   });
 });
 
+describe('PracticeSummary: the "Pedal and touch" block', () => {
+  function renderSummary(styleId: string, over: Partial<SessionStats>) {
+    const song = findSong(SONG_ID)!;
+    const services = createTestServices();
+    const profile = services.profiles.create('Sam', '🎹');
+    services.profiles.setLastProfileId(profile.id);
+    const before = newSongProgress(SONG_ID, 1);
+    const summary: SessionSummary = {
+      id: 's1', songId: SONG_ID, styleId, mode: 'wait', handsMode: 'both', tempoFactor: 0.7,
+      guideLevel: 1, startedAt: '2026-11-14T10:00:00.000Z', stats: stats(over),
+    };
+    const result: SessionResult = { summary, progressBefore: before, progressAfter: { ...before, sessions: 1 }, profileAfter: profile };
+    return renderWithApp(<PracticeSummary song={song} result={result} onAgain={() => undefined} />, { services, withProfile: false });
+  }
+  const block = () => document.querySelector('.pr-sound');
+  const lines = () => [...document.querySelectorAll('.pr-sound-list li')].map(li => li.textContent);
+  const g = (mean: number, sd = 4, n = 8) => ({ mean, sd, n });
+
+  it('is left out when there is nothing to say (an older session, computer keys, no pedal)', async () => {
+    renderSummary('waltz', {});
+    await settle();
+    expect(block()).toBeNull();
+    expect(screen.queryByText('Pedal and touch')).toBeNull();
+    // No blanket praise for an even touch any more.
+    expect(document.querySelector('.pr-encourage')?.textContent).not.toMatch(/even touch/i);
+  });
+
+  it('good: clean pedal changes and a bar led by beat 1', async () => {
+    renderSummary('waltz', {
+      pedal: { changes: 8, clean: 8, blurred: 0, dry: 0, blurredTransitions: [] },
+      touch: { accent: g(94), other: g(62), left: g(94), right: g(62) },
+    });
+    await settle();
+    expect(screen.getByRole('heading', { level: 3, name: 'Pedal and touch' })).toBeTruthy();
+    expect(lines()).toEqual(['Pedal: all 8 changes clean (nice).', 'Touch: beat 1 led the bar (nice).']);
+  });
+
+  it('blurred: says how many were clean and which change to work on', async () => {
+    renderSummary('broken', { pedal: { changes: 8, clean: 6, blurred: 2, dry: 0, blurredTransitions: [{ key: 'G→Am', count: 2 }] } });
+    await settle();
+    expect(lines()).toEqual(['Pedal: 6 of 8 changes clean. G→Am blurred — lift just as you play the new chord.']);
+  });
+
+  it('too even: beats 2 and 3 were as loud as beat 1', async () => {
+    renderSummary('waltz', { touch: { accent: g(72), other: g(71), left: g(72), right: g(71) } });
+    await settle();
+    expect(lines()).toEqual(['Touch: beats 2 and 3 were as loud as beat 1 — try them lighter.']);
+  });
+
+  it('never more than two lines', async () => {
+    renderSummary('pulse', {
+      pedal: { changes: 6, clean: 2, blurred: 4, dry: 0, blurredTransitions: [{ key: 'C→G', count: 4 }] },
+      touch: { accent: g(70), other: g(70) },
+      length: { notes: 40, held: 4, short: 0 },
+    });
+    await settle();
+    expect(lines()).toHaveLength(2);
+    expect(lines()[0]).toMatch(/^Pedal: 2 of 6 changes clean\. C→G blurred/);
+  });
+});
+
 function ScreenProbe(): JSX.Element {
   const { screen: s } = useApp();
   return <output data-testid="screen">{JSON.stringify(s)}</output>;

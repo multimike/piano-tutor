@@ -116,3 +116,7 @@
 @media (prefers-reduced-motion: reduce) {
   .ls * { transition: none !important; animation: none !important; }
 }
+
+/* Pedal & Touch: the pedal control and the touch notes under a play or practice step */
+.ls-pedal { margin-top: 2px; }
+.ls-touch-note { margin: 0; overflow-wrap: anywhere; }

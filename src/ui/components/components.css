@@ -571,3 +571,54 @@ button.cs-face:hover { border-color: var(--accent); }
 @media (max-width: 640px) {
   .cm-today .cm-today-btn { width: 100%; }
 }
+
+/* ═══ PedalControl (.pedal) — the live pedal indicator and virtual pedal ═════ */
+
+.pedal { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pedal-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 44px;
+  padding: 6px 14px 6px 10px;
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  cursor: pointer;
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+}
+.pedal-btn:focus-visible { outline: 2px solid var(--accent-strong); outline-offset: 2px; }
+.pedal-btn.is-down { border-color: var(--teal); background: var(--teal-soft); }
+/* The shape: a little pedal lever over its base. It sits up when the pedal is up and drops when it is down. */
+.pedal-shape {
+  position: relative;
+  width: 30px;
+  height: 22px;
+  border-bottom: 3px solid var(--ink-2);
+  flex: none;
+}
+.pedal-shape i {
+  position: absolute;
+  left: 2px;
+  right: 2px;
+  bottom: 9px;
+  height: 7px;
+  border-radius: 4px;
+  background: var(--ink-2);
+  transform-origin: left center;
+  transform: rotate(-14deg);
+  transition: transform 60ms linear, bottom 60ms linear;
+}
+.pedal-btn.is-down .pedal-shape i { bottom: 1px; transform: rotate(0deg); background: var(--teal); }
+.pedal-text { display: flex; flex-direction: column; align-items: flex-start; line-height: 1.15; }
+.pedal-name { font-weight: 700; }
+.pedal-state { font-size: 0.82rem; font-variant-numeric: tabular-nums; min-width: 4.2em; text-align: left; }
+.pedal-hint { flex: 1 1 14rem; }
+@media (prefers-reduced-motion: reduce) {
+  .pedal-shape i { transition: none; }
+}

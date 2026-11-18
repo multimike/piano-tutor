@@ -269,3 +269,9 @@
   .pr-switch, .pr-switch-thumb { transition: none; }
   .pr-words, .pr-words * { transition: none; animation: none; }
 }
+
+/* Feel line + live pedal indicator, under the keyboard */
+.pr-feelrow { display: flex; align-items: center; justify-content: space-between; gap: 10px 16px; flex-wrap: wrap; }
+.pr-feel { margin: 0; flex: 1 1 16rem; color: var(--ink-2); overflow-wrap: anywhere; }
+.pr-pedal { flex: 0 1 auto; }
+.pr-sound-list { margin: 6px 0 0; padding-left: 1.1em; display: grid; gap: 4px; }

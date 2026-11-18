@@ -1,7 +1,7 @@
 // @vitest-environment jsdom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { MidiPortInfo, NoteInput } from '../core/types';
-import { COMPUTER_KEYMAP, COMPUTER_KEYBOARD_VELOCITY, MidiManager, type MidiNavigatorLike } from './midiIO';
+import { COMPUTER_KEYMAP, COMPUTER_KEYBOARD_VELOCITY, MidiManager, OCTAVE_DOWN_KEY, OCTAVE_UP_KEY, PEDAL_KEY, type MidiNavigatorLike } from './midiIO';
 
 // ─── Fakes ─────────────────────────────────────────────────────────────────────
 
@@ -636,5 +636,156 @@ describe('MidiManager dispose', () => {
     expect(access.onstatechange).toBeNull();
     piano.emit([0x90, 60, 100]);
     expect(notes).toEqual([]);
+  });
+});
+
+describe('MidiManager virtual sustain pedal', () => {
+  let mgr: MidiManager;
+  let pedal: boolean[];
+  let detach: () => void;
+
+  const down = (code: string, init: KeyboardEventInit = {}): KeyboardEvent => {
+    const key = code === 'Space' ? ' ' : code.replace(/^Key/, '').toLowerCase();
+    const e = new KeyboardEvent('keydown', { code, key, bubbles: true, cancelable: true, ...init });
+    (document.activeElement ?? document.body).dispatchEvent(e);
+    return e;
+  };
+  const up = (code: string): void => {
+    (document.activeElement ?? document.body).dispatchEvent(new KeyboardEvent('keyup', { code, bubbles: true }));
+  };
+  const focus = (html: string): HTMLElement => {
+    document.body.innerHTML = html;
+    const el = document.body.firstElementChild as HTMLElement;
+    el.focus();
+    expect(document.activeElement).toBe(el);
+    return el;
+  };
+
+  beforeEach(() => {
+    document.body.innerHTML = '';
+    mgr = new MidiManager(null);
+    pedal = [];
+    mgr.onSustain((d) => pedal.push(d));
+    detach = mgr.attachVirtualPedal(window);
+  });
+  afterEach(() => {
+    detach();
+    mgr.dispose();
+  });
+
+  it('the pedal key is V, a letter the note keys and octave keys do not use', () => {
+    expect(PEDAL_KEY).toBe('v');
+    expect(Object.keys(COMPUTER_KEYMAP)).not.toContain(PEDAL_KEY);
+    expect([OCTAVE_DOWN_KEY, OCTAVE_UP_KEY]).not.toContain(PEDAL_KEY);
+  });
+
+  it('Space holds the pedal while nothing is focused, and goes through the sustain path', () => {
+    const e = down('Space');
+    expect(e.defaultPrevented).toBe(true); // no page scroll
+    expect(mgr.isSustainDown()).toBe(true);
+    down('Space', { repeat: true });
+    up('Space');
+    expect(mgr.isSustainDown()).toBe(false);
+    expect(pedal).toEqual([true, false]);
+    expect(mgr.realPedalSeen()).toBe(false);
+  });
+
+  it('Space is never taken from a focused control', () => {
+    const controls = [
+      '<button>Stop</button>', '<input type="text">', '<input type="checkbox">', '<select><option>a</option></select>',
+      '<textarea></textarea>', '<a href="#x">link</a>', '<div role="button" tabindex="0">key</div>', '<div tabindex="0">key</div>',
+      '<div contenteditable="true">x</div>',
+    ];
+    for (const html of controls) {
+      focus(html);
+      const e = down('Space');
+      up('Space');
+      expect(e.defaultPrevented, html).toBe(false);
+    }
+    expect(pedal).toEqual([]);
+  });
+
+  it('Space still works on something focused from code that is not a control (tabindex -1)', () => {
+    focus('<h2 tabindex="-1">Heading</h2>');
+    down('Space');
+    expect(mgr.isSustainDown()).toBe(true);
+    up('Space');
+    expect(pedal).toEqual([true, false]);
+  });
+
+  it('V holds the pedal, also with a button focused — but not while typing or with a modifier', () => {
+    focus('<button>Stop</button>');
+    const e = down('KeyV');
+    expect(e.defaultPrevented).toBe(true);
+    expect(mgr.isSustainDown()).toBe(true);
+    up('KeyV');
+    focus('<input type="text">');
+    down('KeyV');
+    up('KeyV');
+    document.body.innerHTML = '';
+    down('KeyV', { metaKey: true });
+    down('Space', { ctrlKey: true });
+    expect(pedal).toEqual([true, false]);
+  });
+
+  it('Space and V together: the pedal stays down until both are up', () => {
+    down('Space');
+    down('KeyV');
+    up('Space');
+    expect(mgr.isSustainDown()).toBe(true);
+    up('KeyV');
+    expect(pedal).toEqual([true, false]);
+  });
+
+  it('comes up when the window loses focus, on detach and on dispose (no stuck pedal)', () => {
+    down('Space');
+    window.dispatchEvent(new Event('blur'));
+    expect(pedal).toEqual([true, false]);
+    down('KeyV');
+    detach();
+    expect(pedal).toEqual([true, false, true, false]);
+    down('Space'); // detached: nothing
+    expect(pedal).toHaveLength(4);
+    const again = mgr.attachVirtualPedal(window);
+    down('Space');
+    mgr.dispose();
+    expect(pedal).toEqual([true, false, true, false, true, false]);
+    again();
+  });
+
+  it('is only active while attached: without it Space is left alone', () => {
+    detach();
+    const e = down('Space');
+    expect(e.defaultPrevented).toBe(false);
+    expect(mgr.isSustainDown()).toBe(false);
+  });
+
+  it('the on-screen control and the keys hold the pedal independently', () => {
+    mgr.setVirtualSustain(true);
+    down('Space');
+    up('Space');
+    expect(mgr.isSustainDown()).toBe(true);
+    mgr.setVirtualSustain(false);
+    mgr.setVirtualSustain(false); // letting go twice is harmless
+    expect(pedal).toEqual([true, false]);
+  });
+
+  it('joins a real pedal: down while either holds it; only CC64 marks a real pedal as seen', async () => {
+    const { mgr: m, piano } = await setup();
+    const states: boolean[] = [];
+    let seen = 0;
+    m.onSustain((d) => states.push(d));
+    m.onRealPedal(() => seen++);
+    m.setVirtualSustain(true, 'screen');
+    expect(m.realPedalSeen()).toBe(false);
+    piano.emit([0xb0, 64, 127]);
+    m.setVirtualSustain(false, 'screen');
+    expect(m.isSustainDown()).toBe(true);
+    piano.emit([0xb0, 64, 0]);
+    piano.emit([0xb0, 64, 127]);
+    expect(states).toEqual([true, false, true]);
+    expect(m.realPedalSeen()).toBe(true);
+    expect(seen).toBe(1);
+    m.dispose();
   });
 });

@@ -380,10 +380,10 @@ describe('practice steps', () => {
 
   it('practicePassed: passes, and each hint in order', () => {
     const g: PracticeGoal = { accuracy: 0.8, mode: 'playalong', minTempo: 0.7, minGuideLevel: 1 };
-    expect(practicePassed(g, summary(), midi)).toEqual({ passed: true, waived: false });
+    expect(practicePassed(g, summary(), midi)).toEqual({ passed: true, waived: false, touchWaived: false });
     expect(practicePassed(g, summary({}, { stepsTotal: 15 }), midi).hint).toBe('Keep going a little longer — play the loop through.');
     expect(practicePassed(g, summary({}, { durationMs: 10_000 }), midi).hint).toBe('Keep going a little longer — play the loop through.');
-    expect(practicePassed(g, summary({}, { accuracy: 0.76 }), midi)).toEqual({ passed: false, waived: false, hint: 'Nearly — 76% of chords. Try a little slower.' });
+    expect(practicePassed(g, summary({}, { accuracy: 0.76 }), midi)).toEqual({ passed: false, waived: false, touchWaived: false, hint: 'Nearly — 76% of chords. Try a little slower.' });
     expect(practicePassed(g, summary({ guideLevel: 0 }), midi).hint).toBe("Turn the guide down to 'Chord changes' or less.");
     expect(practicePassed(g, summary({ mode: 'wait' }), midi).hint).toBe('This one passes in Play along mode.');
     expect(practicePassed(g, summary({ tempoFactor: 0.65 }), midi).hint).toBe('Try it at 70% speed or faster.');
@@ -392,13 +392,13 @@ describe('practice steps', () => {
 
   it('practicePassed: without MIDI, mode and tempo are waived (accuracy and length still count)', () => {
     const g: PracticeGoal = { accuracy: 0.8, mode: 'playalong', minTempo: 0.7 };
-    expect(practicePassed(g, summary({ mode: 'wait', tempoFactor: 0.5 }), screen)).toEqual({ passed: true, waived: true });
+    expect(practicePassed(g, summary({ mode: 'wait', tempoFactor: 0.5 }), screen)).toEqual({ passed: true, waived: true, touchWaived: false });
     expect(practicePassed(g, summary({ mode: 'wait' }, { accuracy: 0.5 }), screen)).toMatchObject({ passed: false, waived: true });
     expect(practicePassed(g, summary({}, { stepsTotal: 12 }), screen).passed).toBe(false);
-    expect(practicePassed({ accuracy: 0.8 }, summary(), screen)).toEqual({ passed: true, waived: false });
-    expect(practicePassed({ accuracy: 0.8 }, summary(), screen, 'both')).toEqual({ passed: true, waived: true });
-    expect(practicePassed({ accuracy: 0.8 }, summary(), screen, 'right')).toEqual({ passed: true, waived: false });
-    expect(practicePassed({ accuracy: 0.8 }, summary(), midi, 'both')).toEqual({ passed: true, waived: false });
+    expect(practicePassed({ accuracy: 0.8 }, summary(), screen)).toEqual({ passed: true, waived: false, touchWaived: false });
+    expect(practicePassed({ accuracy: 0.8 }, summary(), screen, 'both')).toEqual({ passed: true, waived: true, touchWaived: false });
+    expect(practicePassed({ accuracy: 0.8 }, summary(), screen, 'right')).toEqual({ passed: true, waived: false, touchWaived: false });
+    expect(practicePassed({ accuracy: 0.8 }, summary(), midi, 'both')).toEqual({ passed: true, waived: false, touchWaived: false });
   });
 
   it('practiceHands: both falls back to the right hand without MIDI', () => {
@@ -458,5 +458,87 @@ describe('recap helpers', () => {
   it('missingCardKeys lists cards of done lessons without a recap entry', () => {
     expect(missingCardKeys(p, FIXTURE_CATALOG)).toEqual(['fs-fx-c-chord:c1', 'fs-fx-c-chord:c2']);
     expect(missingCardKeys(fixtureProfile(), FIXTURE_CATALOG)).toEqual([]);
+  });
+});
+
+describe('practice steps: pedal and touch goals', () => {
+  const midi = { midi: true };
+  const screen = { midi: false };
+  const g = (mean: number, sd = 4, n = 8) => ({ mean, sd, n });
+  const pedal = (clean: number, blurred: number, dry: number) => ({ changes: clean + blurred + dry, clean, blurred, dry, blurredTransitions: [] });
+
+  it('pedal clean: judged with or without a piano (the virtual pedal counts)', () => {
+    const goal: PracticeGoal = { accuracy: 0.7, pedal: { clean: 0.6 } };
+    for (const ctx of [midi, screen]) {
+      expect(practicePassed(goal, summary({}, { pedal: pedal(5, 2, 0) }), ctx)).toEqual({ passed: true, waived: false, touchWaived: false });
+      expect(practicePassed(goal, summary({}, { pedal: pedal(4, 3, 0) }), ctx)).toEqual({
+        passed: false, waived: false, touchWaived: false,
+        hint: 'Nearly — 4 of 7 pedal changes were clean. Lift just as you play each new chord, then press again.',
+      });
+      expect(practicePassed(goal, summary(), ctx).hint).toMatch(/This one is about the pedal.*Space or V/);
+    }
+    expect(practicePassed(goal, summary({}, { pedal: pedal(2, 0, 0) }), midi).hint).toMatch(/Keep going a little longer/);
+    // Exactly at the goal passes (3 of 5 = 60%).
+    expect(practicePassed(goal, summary({}, { pedal: pedal(3, 2, 0) }), midi).passed).toBe(true);
+  });
+
+  it('pedal dry: passes untouched, a pedalled change gets a gentle hint', () => {
+    const goal: PracticeGoal = { accuracy: 0.7, pedal: 'dry' };
+    expect(practicePassed(goal, summary(), screen).passed).toBe(true);
+    expect(practicePassed(goal, summary({}, { pedal: pedal(0, 0, 6) }), midi).passed).toBe(true);
+    expect(practicePassed(goal, summary({}, { pedal: pedal(1, 1, 4) }), midi).hint).toMatch(/Leave the pedal alone/);
+  });
+
+  it('accuracy still comes first', () => {
+    const goal: PracticeGoal = { accuracy: 0.8, pedal: { clean: 0.6 } };
+    expect(practicePassed(goal, summary({}, { accuracy: 0.5, pedal: pedal(0, 7, 0) }), midi).hint).toMatch(/50% of chords/);
+  });
+
+  it('touch lean: the accented beats lead by enough, in the words of the style', () => {
+    const goal: PracticeGoal = { accuracy: 0.8, touch: 'lean' };
+    const waltz = (touch: SessionStats['touch']) => summary({ styleId: 'waltz', handsMode: 'both' }, { touch });
+    expect(practicePassed(goal, waltz({ accent: g(90), other: g(70) }), midi)).toEqual({ passed: true, waived: false, touchWaived: false });
+    expect(practicePassed(goal, waltz({ accent: g(72), other: g(70) }), midi)).toEqual({
+      passed: false, waived: false, touchWaived: false, hint: 'Nearly — beats 2 and 3 were as loud as beat 1. Try them lighter.',
+    });
+    expect(practicePassed(goal, summary({ styleId: 'pulse' }, { touch: { accent: g(70), other: g(70) } }), midi).hint)
+      .toBe('Nearly — beats 2 and 4 were as loud as beats 1 and 3. Try them lighter.');
+  });
+
+  it('touch is waived when there is nothing to judge — exactly like mode and tempo without MIDI', () => {
+    const goal: PracticeGoal = { accuracy: 0.8, touch: 'lean' };
+    // No piano: on-screen keys have no velocity.
+    expect(practicePassed(goal, summary({ styleId: 'waltz' }), screen)).toEqual({ passed: true, waived: true, touchWaived: true });
+    // A piano that sends one fixed velocity: the session has no touch stats either.
+    expect(practicePassed(goal, summary({ styleId: 'waltz' }), midi)).toEqual({ passed: true, waived: true, touchWaived: true });
+    // Too few strikes in a group to compare.
+    expect(practicePassed(goal, summary({ styleId: 'waltz' }, { touch: { accent: g(90, 4, 2), other: g(60) } }), midi).touchWaived).toBe(true);
+    // No touch goal: nothing waived.
+    expect(practicePassed({ accuracy: 0.8 }, summary({ styleId: 'waltz' }), midi).touchWaived).toBe(false);
+  });
+
+  it('touch bass and even', () => {
+    const bass: PracticeGoal = { accuracy: 0.8, touch: 'bass' };
+    expect(practicePassed(bass, summary({}, { touch: { left: g(84), right: g(70) } }), midi).passed).toBe(true);
+    expect(practicePassed(bass, summary({}, { touch: { left: g(71), right: g(70) } }), midi).hint).toMatch(/the right hand was as loud as the bass/);
+    expect(practicePassed(bass, summary({}, { touch: { right: g(70) } }), midi)).toEqual({ passed: true, waived: true, touchWaived: true });
+    const even: PracticeGoal = { accuracy: 0.8, touch: 'even' };
+    expect(practicePassed(even, summary({}, { touch: { other: g(70, 9, 30) } }), midi).passed).toBe(true);
+    expect(practicePassed(even, summary({}, { touch: { other: g(70, 15, 30) } }), midi).hint).toMatch(/same gentle weight/);
+  });
+
+  it('pedal is checked before touch, and both can be asked for', () => {
+    const goal: PracticeGoal = { accuracy: 0.8, pedal: { clean: 0.7 }, touch: 'lean' };
+    const s = (p: ReturnType<typeof pedal>, lean: number) => summary({ styleId: 'pulse' }, { pedal: p, touch: { accent: g(70 + lean), other: g(70) } });
+    expect(practicePassed(goal, s(pedal(2, 5, 0), 0), midi).hint).toMatch(/2 of 7 pedal changes/);
+    expect(practicePassed(goal, s(pedal(7, 0, 0), 0), midi).hint).toMatch(/as loud as beats 1 and 3/);
+    expect(practicePassed(goal, s(pedal(7, 0, 0), 12), midi).passed).toBe(true);
+  });
+
+  it('goalLine names the pedal goal always and the touch goal only when it can be checked', () => {
+    expect(goalLine({ accuracy: 0.7, pedal: { clean: 0.6 } }, screen)).toBe('Pass: 70% of chords · 60% of pedal changes clean');
+    expect(goalLine({ accuracy: 0.7, pedal: 'dry' }, midi)).toBe('Pass: 70% of chords · no pedal');
+    expect(goalLine({ accuracy: 0.8, touch: 'lean' }, midi)).toBe('Pass: 80% of chords · the leaning beats clearly firmer');
+    expect(goalLine({ accuracy: 0.8, touch: 'bass' }, screen)).toBe('Pass: 80% of chords (touch is checked when a piano is connected)');
   });
 });

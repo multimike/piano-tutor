@@ -126,7 +126,7 @@ function LevelCard({ level }: { level: PlayerLevel }): JSX.Element {
 // ─── Course card ─────────────────────────────────────────────────────────────
 
 export const COURSE_ICON: Record<CourseIcon, string> = {
-  keys: '🎹', theory: '🧩', colour: '🎨', boogie: '🕺', rhythm: '🥁', ear: '👂', carol: '🎄',
+  keys: '🎹', theory: '🧩', colour: '🎨', boogie: '🕺', rhythm: '🥁', ear: '👂', carol: '🎄', pedal: '🦶',
 };
 
 const FIT_CHIP: Record<CourseSummary['fit'], { text: string; cls: string }> = {

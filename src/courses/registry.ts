@@ -9,6 +9,7 @@ import { BOOGIE_WOOGIE } from './content/boogie-woogie';
 import { CHRISTMAS_CAROLS } from './content/christmas-carols';
 import { COLOUR_CHORDS } from './content/colour-chords';
 import { FIRST_STEPS } from './content/first-steps';
+import { PEDAL_TOUCH } from './content/pedal-touch';
 import { PLAY_BY_EAR } from './content/play-by-ear';
 import { RHYTHM_PATTERNS } from './content/rhythm-patterns';
 import { THEORY_BASICS } from './content/theory-basics';
@@ -17,6 +18,7 @@ import type { Catalog, Course } from './types';
 export const COURSES: readonly Course[] = [
   FIRST_STEPS,
   RHYTHM_PATTERNS,
+  PEDAL_TOUCH,
   THEORY_BASICS,
   PLAY_BY_EAR,
   COLOUR_CHORDS,

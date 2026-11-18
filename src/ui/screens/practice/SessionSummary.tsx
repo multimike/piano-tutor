@@ -2,6 +2,8 @@
  * End-of-session summary: encouragement, stats, transition report, progress you can hear.
  * Jam songs add "Where next?" (change one thing at a time) and "Back to Jam".
  * With a plan for today (Today's session), one button under the hero goes on to its next item.
+ * "Pedal and touch": a compact block of one or two lines (coach.soundFeedback) when the pedal was used
+ * or the touch / note length could be judged against the style's feel. Advice only.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { getPathStep, nextPathStep, allSongs } from '../../../core/curriculum';
@@ -9,7 +11,7 @@ import { comboOfSongId } from '../../../core/jams';
 import type { PathStep, Recording, Song } from '../../../core/types';
 import { GUIDE_LEVELS } from '../../../lights/guide';
 import {
-  assessStruggle, encouragement, isMeaningfulSession, median, overnightEffect, STAGE_INFO, suggestSwitch, transitionReport,
+  assessStruggle, encouragement, isMeaningfulSession, median, overnightEffect, soundFeedback, STAGE_INFO, suggestSwitch, transitionReport,
 } from '../../../practice/coach';
 import { useApp, useProfile } from '../../AppContext';
 import { StageBadge, StatTile } from '../../components/common';
@@ -38,7 +40,9 @@ export function PracticeSummary({ song, result, onAgain, transpose = 0 }: Summar
   const stageUp = progressAfter.stage !== progressBefore.stage;
   const headingRef = useRef<HTMLHeadingElement>(null);
 
-  const message = useMemo(() => encouragement(stats, progressAfter), [stats, progressAfter]);
+  const message = useMemo(() => encouragement(stats, progressAfter, summary.styleId), [stats, progressAfter, summary.styleId]);
+  // How it sounded: one or two lines on pedal, touch and note length — only when there is something to say.
+  const sound = useMemo(() => soundFeedback(stats, summary.styleId), [stats, summary.styleId]);
   const report = useMemo(() => transitionReport(stats), [stats]);
   const overnight = useMemo(() => overnightEffect(progressAfter, new Date(summary.startedAt)), [progressAfter, summary.startedAt]);
   const timing = median(stats.timingErrorsMs.map(Math.abs));
@@ -163,6 +167,15 @@ export function PracticeSummary({ song, result, onAgain, transpose = 0 }: Summar
           <StatTile value={`${Math.max(1, Math.round(stats.durationMs / 60000))} min`} label="at the piano" />
         </div>
       </section>
+
+      {sound.length > 0 && (
+        <section className="card pr-sound" aria-labelledby="pr-sound-h">
+          <h3 id="pr-sound-h">Pedal and touch</h3>
+          <ul className="pr-sound-list">
+            {sound.map(line => <li key={line} className="small">{line}</li>)}
+          </ul>
+        </section>
+      )}
 
       {(pathPassed || pathTooShort || offerActive || offerRepertoire) && (
         <section className="card pr-next" aria-label="What's next">

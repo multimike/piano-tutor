@@ -126,6 +126,32 @@ export interface StyleInfo {
   drums: DrumPattern;
   /** True if suitable while a singer sings (sparse). */
   singerFriendly: boolean;
+  /** How the pattern should SOUND: which beats lean, held or short notes, pedal advice. Optional. */
+  feel?: StyleFeel;
+}
+
+/** What the sustain pedal should do in a style. */
+export type PedalAdvice = 'change' | 'light' | 'none';
+
+/**
+ * How a style should sound — beyond the right keys at the right time (see core/patterns STYLE feel
+ * records and practice/touch for how it is measured). Everything here is advice: no stage, lit key or
+ * accuracy score depends on it.
+ */
+export interface StyleFeel {
+  /**
+   * Bar positions that lean (a little firmer), in beats from the bar's start on the STRAIGHT grid:
+   * 0 = beat 1, 2 = beat 3, 3.5 = the "and" of 4. Empty = no beat leans (an even touch is the goal).
+   */
+  accents: number[];
+  /** 'held' = notes ring their full written length; 'short' = short and crisp. Absent = as written, not judged. */
+  length?: 'held' | 'short';
+  /** 'change' = change the pedal with each chord; 'light' = a little is fine; 'none' = leave it alone. */
+  pedal: PedalAdvice;
+  /** 'bass' = the left hand sits a little firmer under lighter right-hand chords. Absent = not judged. */
+  balance?: 'bass';
+  /** The touch in a few plain words, shown after "Feel: " — e.g. "firm on 1, light on 2 and 3". */
+  text: string;
 }
 
 // ─── Songs, progressions and curriculum ──────────────────────────────────────
@@ -350,6 +376,59 @@ export interface SessionStats {
   /** Std-dev of velocities of the player's notes (evenness of touch). */
   velocityStdDev: number;
   durationMs: number;
+  /**
+   * How it sounded (practice/touch). All three are OPTIONAL: sessions saved before they existed have
+   * none, and each is left out when there was nothing to judge.
+   * Pedal: only when the sustain pedal (real or virtual) was used in the session.
+   */
+  pedal?: PedalStats;
+  /** Touch: only with a touch-sensitive MIDI keyboard (never for computer / on-screen keys or a fixed velocity). */
+  touch?: TouchStats;
+  /** Note lengths of the player's notes (any input). */
+  length?: LengthStats;
+}
+
+/** How the pedal was used at one chord change (practice/touch classifyPedalChange). */
+export type PedalChange = 'clean' | 'blurred' | 'dry';
+
+/** Pedal use per chord change the learner played. clean + blurred + dry = changes. */
+export interface PedalStats {
+  changes: number;
+  clean: number;
+  blurred: number;
+  dry: number;
+  /** Transitions whose change blurred, most often first, e.g. [{ key: 'G→Am', count: 2 }]. */
+  blurredTransitions: { key: string; count: number }[];
+}
+
+/** Mean, spread (population std-dev) and number of strikes of one group of the player's notes (MIDI velocity 1–127). */
+export interface TouchGroup {
+  mean: number;
+  sd: number;
+  n: number;
+}
+
+/**
+ * Touch per group. A "strike" is one hand's notes of one step (a chord counts once). `accent` = strikes
+ * on the style's accented beats, `other` = all the rest (every strike when the style has no accents);
+ * `left` / `right` = per hand. A group with no strikes is left out.
+ */
+export interface TouchStats {
+  accent?: TouchGroup;
+  other?: TouchGroup;
+  left?: TouchGroup;
+  right?: TouchGroup;
+}
+
+/**
+ * Note lengths: of `notes` measured player notes, `held` rang (nearly) their written length — or were
+ * caught by the pedal — and `short` were let go quickly (well under a beat, no pedal). In a style whose
+ * feel is 'short' only the notes written shorter than a beat are measured.
+ */
+export interface LengthStats {
+  notes: number;
+  held: number;
+  short: number;
 }
 
 export interface SessionSummary {
@@ -439,6 +518,8 @@ export interface ProfileSettings {
   sessionMinutes: number;
   /** Practice's karaoke line (the words of a song that has them). Absent = on. */
   showWords?: boolean;
+  /** A real sustain pedal has been seen (the first CC64 from a MIDI input). Absent = not yet. */
+  pedalSeen?: true;
 }
 
 export interface PracticeDay {

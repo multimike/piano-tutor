@@ -18,7 +18,10 @@ Content files import only `../types`, and only as types. Small local helper func
 - **Everything works without a piano.** Every task must be possible on the on-screen keys or the
   computer keyboard (A S D F G H J K, with Z and X to change octave). Practice goals that ask for a mode or
   tempo are waived without MIDI, and a both-hands step falls back to the right hand, so the right hand must
-  always have notes.
+  always have notes. The pedal has a virtual twin (hold Space or V, or the on-screen Pedal control), so
+  pedal tasks are checked without a pedal too. Touch needs a touch-sensitive piano: without velocity a
+  touch rule or goal is waived (any touch passes), so a play task with a touch rule must carry a "Hear it"
+  sound that teaches the touch.
 - **Christmas content is public-domain carols only, as chord charts.** Course text never quotes a tune or
   lyrics. A carol's tune (core/carolTunes) is hummed when it is practised from the Library, and its
   public-domain words (core/lyrics/carolLyrics) run along on screen as Practice's karaoke line.
@@ -46,7 +49,7 @@ Id format:
 
 No id may contain `--` (course song ids are `course-<lessonId>--<stepId>`).
 
-Prefixes: First Steps `fs-`, Rhythm `rp-`, Theory `th-`, Play by Ear `ear-`, Colour `cc-`,
+Prefixes: First Steps `fs-`, Rhythm `rp-`, Pedal & Touch `pt-`, Theory `th-`, Play by Ear `ear-`, Colour `cc-`,
 Boogie-Woogie `bw-`, Christmas Carols `xm-`. A new course picks its own and adds it to `COURSE_PREFIX` in
 `src/courses/content.test.ts`.
 
@@ -78,9 +81,9 @@ Optional fields:
 | Kind | What it is | Notes |
 |---|---|---|
 | `read` | 1–3 paragraphs (≤ 400 characters each) | Optional `diagram`, `sound` ("Hear it"), `refs` (extra sound buttons), `chords` (chord chips; this is also how a lesson *teaches* a chord). No lights. |
-| `play` | One task on the keys | See targets below. |
+| `play` | One task on the keys | See targets below. Optional `touch`, `pedal` or `length`: how it should sound (see "How it sounds"). |
 | `quiz` | `fixed` (one question) or `drill` (generated questions) | Drill: `1 ≤ pass ≤ count ≤ 10`. No lights. |
-| `practice` | A compact play-along with the band | `chart`, `styleId`, `hands`, `goal`; optional `simplify`, `lhSimple`. |
+| `practice` | A compact play-along with the band | `chart`, `styleId`, `hands`, `goal` (may include a `pedal` or `touch` goal); optional `simplify`, `lhSimple`. |
 | `memory` | Opens the memory game | `goal.roundsWon` 1–5, `startLevel` 1–5, `byEar` turns the Listen-phase lights off. |
 | `colour` | Opens the Colour lab | `technique` id, `goal.tries` 1–5. The technique must be detectable on the chart. |
 
@@ -139,10 +142,49 @@ style's mastery. On these chords the engine plays the sheets' own right-hand sha
 checks the unit's copy against the real arrangements. See `docs/JAM.md` for Jam, where the same
 patterns go on any progression in any key.
 
+### How it sounds: touch, pedal and length (Pedal & Touch)
+
+A play task may add ONE of `pedal` / `length`, and (with or without it) `touch`. The right keys always
+come first. A try with the right keys that misses the sound rule is a **retry**, never a miss: a friendly
+line, and the item or the task starts again. Sound rules never light a key; while one is being judged
+(holding, ringing, waiting for the pedal) nothing is lit at all.
+
+| Rule | Passes when | Without a piano |
+|---|---|---|
+| `touch: { kind: 'louder' }` | Sequence: the last item's mean velocity is ≥ 15 above the first's (soft, then loud). | Waived. |
+| `touch: { kind: 'even' }` | The loudest and softest item (or note, for a single item) are ≤ 12 apart. | Waived. |
+| `touch: { kind: 'lean', every: n }` | Sequence: items 1, 1 + n, … (n = 2–4) average ≥ 10 above the others. `every: 3` = firm-light-light; `every: 2` with a bass note then a chord = bass under, chords over. | Waived. |
+| `pedal: { kind: 'ring' }` | Pedal down, the target (not a sequence), every key up while the pedal stays down, then the pedal up. | Virtual pedal. |
+| `pedal: { kind: 'change' }` | A sequence of ≥ 2 chords: the first sounds under the pedal; each later one gets a **clean** pedal change. | Virtual pedal. |
+| `length: { kind: 'held', ms }` | The key that completes the item stays down ≥ `ms` (500–5000). | Any keys. |
+| `length: { kind: 'short', ms }` | Every key of the item is let go within `ms` (150–1000) of being pressed. | Any keys. |
+
+- **Waived touch** = the notes came from the computer keyboard or the on-screen keys, or four or more
+  notes all had the same velocity (a keyboard that sends one fixed strength). The step says so, any touch
+  passes, and the lesson is recorded like the other no-piano waivers. So every task with a `touch` rule
+  needs a `sound` that shows the touch ("Hear it"); sound parts take a `velocity` (1–127) for that, and a
+  `chords` part takes `blur: true` to let the chords ring into each other (a pedal held straight through).
+- **Clean / blurred / dry** is the rule of `practice/touch.ts` (`classifyPedalChange`), the same one
+  Practice reports: around the new chord (from 120 ms before its first note to 250 ms after its last) the
+  pedal is up at some moment, and it goes down again within 600 ms of the chord's last note → clean. Down
+  through that whole window → blurred. Anything else (never pressed, or not pressed again) → dry.
+
 ### Practice goals
 
 `accuracy` 0.5–0.95; optional `mode` (`'wait'` = "Wait for me", `'playalong'` = "Play along"),
 `minTempo` 0.5–1, `minGuideLevel` 0–4 and `loops`. Mode and tempo are waived without a piano connected.
+
+Two optional goals are about how it sounds:
+
+- `pedal: { clean: 0.5–1 }` — at least that share of the pedal changes clean (at least 3 changes), or
+  `pedal: 'dry'` — no pedalled change at all. Always judged: the virtual pedal counts.
+- `touch: 'lean'` (the style's accented beats average ≥ 6 above the others; the step's hands must play both
+  kinds of beat), `'bass'` (the left hand averages ≥ 4 above the right; a both-hands step) or `'even'`
+  (spread ≤ 10; a style whose feel has no accents). Waived whenever the session has no touch to judge —
+  no piano, a fixed-velocity keyboard, or too few strikes — exactly like mode and tempo without MIDI.
+
+A practice step with a pedal or touch goal shows the style's feel line; one that uses the pedal shows the
+Pedal control.
 
 ## Recap cards, Quick checks and unit Checks
 
@@ -168,6 +210,10 @@ Actions must point at existing courses, lessons and songs.
   above, including parsing every note, chord and numeral, building every chart and arrangement, playing
   every sound, generating every drill, and checking play ranges, diagrams and wording. Each failure lists
   the exact path, e.g. `first-steps › fs-c-chord › p2: hints need show 'hint'`.
+  It also plays every play task on the on-screen keys the way its rule asks (pedal down first, a held
+  chord held, a short one tapped, the pedal changed with each chord) and fails if that takes a single miss
+  or retry — so every task, sound rules included, stays doable without a MIDI piano. Pedal and touch
+  goals must be something the step's own arrangement can show.
 - `src/courses/ids.test.ts` compares the catalog with `src/courses/ids.snapshot.json`. Every saved id must
   still exist or be retired, every new id must be recorded, and the lesson count per course must match.
   After adding content on purpose, record it once with
