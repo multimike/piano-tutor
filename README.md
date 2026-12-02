@@ -23,6 +23,11 @@ npm run typecheck
 npm run build     # production build in dist/
 ```
 
+## Live site
+
+https://pianotutor.ikanos.se — published by GitHub Pages from `main` on every push (`.github/workflows/deploy.yml`: tests, build, deploy).
+Progress is kept in each visitor's own browser; move a profile between addresses with Profiles → Export / Import.
+
 ## What's inside
 
 - **Today's session**: Home opens with one short plan for the day and one button — warm up (a quick recap or a memory game), one new thing (your next lesson or path step), your song, and something comfortable to end on. It fits the session length you chose in Settings (5 minutes is just "something new" and "your song"), ticks items off as you play them, and stays the same all day. It is only a suggestion: everything else is still on Home under "More to play", and nothing is ever cut off.
