@@ -41,10 +41,10 @@ describe('lesson components', () => {
     expect(key(61).querySelector('.pk-anno')).toBeNull();
     expect(key(63).querySelector('.pk-label')!.textContent).toBe('D♯\nE♭');
     expect(key(63).querySelector('.pk-anno')!.textContent).toBe('1');
-    // Three white keys: the frame is capped so a key is never a wide block (80px each + 12px frame).
+    // Widened to a whole octave (C4–C5, eight white keys); the frame is still capped so a key is never a wide block (80px each + 12px frame).
     const pk = r.container.querySelector<HTMLElement>('.pk')!;
     expect(pk.classList.contains('pk-piano')).toBe(true);
-    expect(pk.style.maxWidth).toBe('252px');
+    expect(pk.style.maxWidth).toBe('652px');
   });
 
   it('useSteadyLights renders now-only frames and clears when empty and on unmount', async () => {

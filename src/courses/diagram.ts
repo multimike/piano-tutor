@@ -19,21 +19,30 @@ export interface DiagramView {
   keyName: KeyName;
 }
 
-/** Resolve a KeyboardDiagram to MIDI numbers for the on-screen keyboard. */
+/**
+ * Resolve a KeyboardDiagram to MIDI numbers for the on-screen keyboard. The picture always runs from a C
+ * to a C (the C at or below `from` up to the C at or above `to`), so the groups of two and three black
+ * keys are always there to find your way: A3–E4 is shown as C3–C5.
+ */
 export function diagramView(d: KeyboardDiagram): DiagramView {
   let lo = parseNoteName(d.from);
   let hi = parseNoteName(d.to);
   if (lo > hi) [lo, hi] = [hi, lo];
+  const keysLo = lo;
+  const keysHi = hi;
+  lo = Math.max(0, lo - pc(lo));
+  hi = Math.min(127, hi + ((12 - pc(hi)) % 12));
   const marked = new Set<Midi>();
   const annotations: Record<number, string> = {};
   for (const k of d.keys ?? []) {
     const midi = parseNoteName(k.note);
-    if (midi < lo || midi > hi) continue;
+    if (midi < keysLo || midi > keysHi) continue;
     marked.add(midi);
     if (k.label !== undefined && k.label !== '') annotations[midi] = k.label;
   }
   const pitches = new Set((d.pitches ?? []).map(parsePitchClass));
-  for (let m = lo; m <= hi; m++) {
+  // Pitch and black-key marks cover the range the content asked for, not the widened edges.
+  for (let m = keysLo; m <= keysHi; m++) {
     if (pitches.has(pc(m)) || (d.blackKeys && BLACK_PCS.has(pc(m)))) marked.add(m);
   }
   return {

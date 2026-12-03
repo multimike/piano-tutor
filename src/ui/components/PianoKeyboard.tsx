@@ -364,7 +364,8 @@ export function PianoKeyboard({
           let label: string | undefined;
           if (labels === 'c') label = k.isC ? k.name : undefined;
           else if (labels === 'all') label = k.black ? undefined : k.shortName;
-          else if (labels === 'lit') label = light ? (k.black ? k.shortName : k.name) : undefined;
+          // 'lit': letter names (C, not C4) — octave numbers mean nothing to a beginner.
+          else if (labels === 'lit') label = light ? k.shortName : undefined;
           const both = k.black && blackLabels === 'both' ? blackKeyNames(k.midi) : undefined;
           if (both && labels === 'lit' && light) label = both.join('\n');
           let anno = light && annotations ? annotations[k.midi] : undefined;

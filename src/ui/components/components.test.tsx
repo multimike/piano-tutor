@@ -41,7 +41,7 @@ describe('PianoKeyboard', () => {
     const { container, rerender } = render(<PianoKeyboard lowest={60} highest={71} held={[]} labels="all" />);
     expect([...container.querySelectorAll('.pk-label')].map(l => l.textContent)).toEqual(['C4', 'D', 'E', 'F', 'G', 'A', 'B']);
     rerender(<PianoKeyboard lowest={60} highest={71} held={[]} labels="lit" keyName="E" frame={frame({ now: [66], next: [64] })} />);
-    expect([...container.querySelectorAll('.pk-label')].map(l => l.textContent)).toEqual(['E4', 'F#']);
+    expect([...container.querySelectorAll('.pk-label')].map(l => l.textContent)).toEqual(['E', 'F#']);
   });
 
   it('applies light and held classes with priority', () => {

@@ -20,4 +20,12 @@ describe('diagramView', () => {
     expect(v.marked).toEqual([61]);
     expect(v.annotations).toEqual({ 61: 'C♯' });
   });
+
+  it('always shows whole octaves, C to C, so the black-key groups are there to find your way', () => {
+    const v = diagramView({ from: 'A3', to: 'E4', keys: [{ note: 'A3', label: '1' }, { note: 'C4', label: '3' }, { note: 'E4', label: '5' }] });
+    expect([v.lo, v.hi]).toEqual([48, 72]); // C3–C5
+    expect(v.marked).toEqual([57, 60, 64]);
+    // Pitch marks cover the range asked for, not the widened edges.
+    expect(diagramView({ from: 'D4', to: 'A4', pitches: ['C'] }).marked).toEqual([]);
+  });
 });
