@@ -61,3 +61,7 @@ See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the design principles and m
 [docs/INTEGRATION_NOTES.md](docs/INTEGRATION_NOTES.md) for module gotchas.
 
 The `prototype/` folder holds the first Python chord-loop generator. Its MIDI files are used as test fixtures.
+
+## Licence
+
+The code is MIT-licensed: see [LICENSE](LICENSE). The piano samples keep their own licence (CC BY 3.0, `public/samples/piano/LICENSE.txt`), and the Christmas tunes and words are public domain.
