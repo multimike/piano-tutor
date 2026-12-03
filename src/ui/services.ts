@@ -29,7 +29,6 @@ export type Screen =
   | { name: 'memory'; songId: string; lesson?: LessonLink }
   | { name: 'colour'; songId: string; lesson?: LessonLink }
   | { name: 'library' }
-  | { name: 'path' }
   | { name: 'settings' }
   | { name: 'courses' }
   | { name: 'course'; courseId: string }

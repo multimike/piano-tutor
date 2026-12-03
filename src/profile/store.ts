@@ -864,14 +864,12 @@ export function normalizeProfile(x: unknown): Profile | undefined {
     color: typeof x.color === 'string' && x.color !== '' ? x.color : PROFILE_COLORS[0],
     createdAt: typeof x.createdAt === 'string' && x.createdAt !== '' ? x.createdAt : new Date().toISOString(),
     settings,
-    // Exercise songs (learning path 'path-<step>', course lessons 'course-<lesson>--<step>') never hold an
-    // active-song slot (older versions could add path songs).
+    // Exercise songs (course lessons 'course-<lesson>--<step>') never hold an active-song slot.
     activeSongIds: uniqueStrings(x.activeSongIds).filter((s) => !isExerciseSongId(s)).slice(0, MAX_ACTIVE_SONGS),
     repertoire,
     songProgress,
     patternMastery: numberRecord(x.patternMastery, 0, 1),
     chordsKnown: uniqueStrings(x.chordsKnown),
-    pathCompleted: uniqueStrings(x.pathCompleted),
     colourTechniquesTried: uniqueStrings(x.colourTechniquesTried),
     practiceLog: normalizePracticeLog(x.practiceLog),
     sessions,
@@ -913,7 +911,6 @@ function validateImported(p: unknown): void {
   optional('songProgress', isRecordOf(isRecord), 'an object of song progress entries');
   optional('patternMastery', isRecordOf(isFiniteNumber), 'an object of numbers');
   optional('chordsKnown', isStringArray, 'a list of chord symbols');
-  optional('pathCompleted', isStringArray, 'a list of step ids');
   optional('colourTechniquesTried', isStringArray, 'a list of technique ids');
   optional('practiceLog', isArrayOf((d) => isRecord(d) && typeof d.date === 'string'), 'a list of practice days');
   optional(
@@ -1228,12 +1225,6 @@ export class ProfileStore {
       // Jam combos are songs too, so their progress is capped (MAX_JAM_PROGRESS).
       return capJamProgress({ ...p, sessions, practiceLog, songProgress, patternMastery, chordsKnown });
     });
-  }
-
-  completePathStep(id: string, stepId: string): Profile {
-    const p = this.require(id);
-    if (p.pathCompleted.includes(stepId)) return p;
-    return this.update(id, (q) => ({ ...q, pathCompleted: [...q.pathCompleted, stepId] }));
   }
 
   markColourTried(id: string, techniqueId: string): Profile {

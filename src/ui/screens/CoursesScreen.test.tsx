@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LEARNING_PATH } from '../../core/curriculum';
 import type { Profile } from '../../core/types';
 import { localDate } from '../../practice/coach';
 import { useApp } from '../AppContext';
@@ -34,7 +33,7 @@ const card = (courseId: string) => {
   return el;
 };
 
-const improver = (p: Profile): Profile => ({ ...p, pathCompleted: LEARNING_PATH.slice(0, 6).map(s => s.id) });
+const improver = (p: Profile): Profile => ({ ...p, chordsKnown: ['C', 'G', 'Am', 'F', 'Dm', 'Em'] });
 
 afterEach(() => {
   vi.useRealTimers();
@@ -51,7 +50,7 @@ describe('CoursesScreen', () => {
       expect(within(card(c.id)).getByRole('progressbar', { name: `0 of ${total} lessons` })).toBeTruthy();
       expect(within(card(c.id)).getByRole('heading', { level: 3, name: c.title })).toBeTruthy();
     }
-    // No "steps" wording (that belongs to the learning path on Home).
+    // No "steps" wording on the course cards.
     expect(screen.queryByText(/of \d+ steps/)).toBeNull();
   });
 
@@ -153,7 +152,7 @@ describe('courseNav', () => {
     expect(tipScreen({ to: 'memory', songId: 's' })).toEqual({ name: 'memory', songId: 's' });
     expect(tipScreen({ to: 'colour', songId: 's' })).toEqual({ name: 'colour', songId: 's' });
     expect(tipScreen({ to: 'library' })).toEqual({ name: 'library' });
-    expect(tipScreen({ to: 'path' })).toEqual({ name: 'path' });
+    expect(tipScreen({ to: 'jam' })).toEqual({ name: 'jam' });
   });
 
   it('knows which screens make sound, and names levels and seasons in plain English', () => {

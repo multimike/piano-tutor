@@ -2,15 +2,16 @@
  * Home — the practice room. The top is ONE card, "Today's session": a short plan for the day (warm up →
  * something new → your song → end on a high; practice/todaySession) as a checklist with the screen's only
  * primary button. The week's dots sit right under it. Everything else is still here, clearly secondary,
- * under "More to play": the 2–3 active songs, the Jam card, today's tip, path progress, what you can
+ * under "More to play": the 2–3 active songs, the Jam card, today's tip, your course, what you can
  * already play (each progression opens Jam) and the repertoire.
  *
  * The plan is stored on the profile the first time Home shows it on a given day (ProfileStore
  * setTodayPlan), so finishing an item ticks it instead of reshuffling the plan.
  */
 import { useEffect, useMemo } from 'react';
-import { LEARNING_PATH, findSong, nextPathStep, playableProgressions, relatedSongs } from '../../core/curriculum';
+import { findSong, playableProgressions, relatedSongs } from '../../core/curriculum';
 import { MAX_ACTIVE_SONGS, type Profile, type Song } from '../../core/types';
+import { estimateLevel, isLessonDone, recommendedCourse, recommendedStart } from '../../courses/model';
 import { CATALOG } from '../../courses/registry';
 import { todaysTip } from '../../courses/tipModel';
 import { TECHNIQUE_TIPS } from '../../courses/tipsLibrary';
@@ -24,7 +25,7 @@ import type { Screen } from '../services';
 import { needsAudio, tipScreen } from './courses/courseNav';
 import { ActiveSongCard } from './home/ActiveSongCard';
 import { JamCard } from './home/JamCard';
-import { activeSongIds, greeting, pathSongId, relativeDay, songRoles, weekDays, weekMessage } from './home/homeModel';
+import { activeSongIds, greeting, relativeDay, songRoles, weekDays, weekMessage } from './home/homeModel';
 import './HomeScreen.css';
 
 export function HomeScreen(): JSX.Element {
@@ -129,7 +130,7 @@ export function HomeScreen(): JSX.Element {
                   <span className="hm-slot-icon" aria-hidden="true">＋</span>
                   <p className="hm-slot-text">
                     {active.length === 0 && i === 0
-                      ? 'Pick a song to learn alongside the path.'
+                      ? 'Pick a song to learn alongside your lessons.'
                       : 'Room for one more — something to stretch you, something comfy, or just for fun.'}
                   </p>
                   <button type="button" className="btn btn-sm" onClick={() => go({ name: 'library' })}>
@@ -144,7 +145,7 @@ export function HomeScreen(): JSX.Element {
         <div className="hm-board">
           <JamCard profile={profile} onGo={go} />
           <TipCard profile={profile} onGo={go} />
-          <PathCard profile={profile} onGo={go} />
+          <CourseCard profile={profile} today={todayStr} onGo={go} />
           <ProgressionsCard profile={profile} onGo={go} />
         </div>
 
@@ -176,13 +177,13 @@ function Greeting({ profile, today }: { profile: Profile; today: Date }): JSX.El
  * The one card at the top: today's plan as a checklist (done items ticked — in words too, not colour
  * only —, the next one highlighted with its reason, minutes per item) and Home's only primary button:
  * "Start" → the first item, later "Continue: <item>". All done: a warm finish line and no button.
- * A brand-new learner's plan is worded as the welcome (first chord loop; First Steps as a quiet link).
+ * A brand-new learner's plan is worded as the welcome (First Steps; the courses as a quiet link for anyone who has played before).
  */
 function TodayCard({ status, onGo }: { status: PlanStatus; onGo: (s: Screen) => void }): JSX.Element {
   const { entries, next, allDone, doneCount, minutes, first } = status;
 
   if (entries.length === 0) {
-    // Nothing to plan (path walked, no song on the go, every course finished): one way forward.
+    // Nothing to plan (no song on the go, every course finished): one way forward.
     return (
       <section className="hero hm-today" aria-labelledby="hm-today-h" data-state="empty">
         <div className="hm-today-head">
@@ -207,7 +208,7 @@ function TodayCard({ status, onGo }: { status: PlanStatus; onGo: (s: Screen) => 
         <h2 id="hm-today-h" className="hm-today-title">
           Today’s session <span className="hm-today-min">· about {minutes} min</span>
         </h2>
-        {welcome && <p className="hm-today-lead">Play your first chord loop — takes a minute</p>}
+        {welcome && <p className="hm-today-lead">Start with First Steps — a few minutes at a time</p>}
       </div>
 
       <ol className="hm-today-list" aria-label="Today's plan">
@@ -242,9 +243,9 @@ function TodayCard({ status, onGo }: { status: PlanStatus; onGo: (s: Screen) => 
             {doneCount === 0 ? 'Start' : `Continue: ${next.title}`} <span aria-hidden="true">→</span>
           </button>
         )}
-        {welcome && CATALOG.getCourse('first-steps') && (
-          <button type="button" className="btn btn-ghost btn-sm hm-hero-alt" onClick={() => onGo({ name: 'course', courseId: 'first-steps' })}>
-            Or start the First Steps course
+        {welcome && (
+          <button type="button" className="btn btn-ghost btn-sm hm-hero-alt" onClick={() => onGo({ name: 'courses' })}>
+            Played before? See all courses
           </button>
         )}
       </div>
@@ -324,41 +325,53 @@ function WeekCard({ profile, today }: { profile: Profile; today: Date }): JSX.El
   );
 }
 
-// ─── Learning path ───────────────────────────────────────────────────────────
+// ─── Your course ─────────────────────────────────────────────────────────────
 
-function PathCard({ profile, onGo }: { profile: Profile; onGo: (s: Screen) => void }): JSX.Element {
-  const done = new Set(profile.pathCompleted);
-  const completed = LEARNING_PATH.filter(s => done.has(s.id)).length;
-  const total = LEARNING_PATH.length;
-  const next = nextPathStep(profile);
+/**
+ * The course you are in (the most recently active one that is not finished), else the one we recommend:
+ * progress, the next lesson, and a way to every course.
+ */
+function CourseCard({ profile, today, onGo }: { profile: Profile; today: string; onGo: (s: Screen) => void }): JSX.Element | null {
+  const course = useMemo(() => {
+    const lessonsOf = (id: string) => CATALOG.getCourse(id)?.units.flatMap(u => u.lessons) ?? [];
+    const unfinished = (id: string) => lessonsOf(id).some(l => !isLessonDone(profile, l.id));
+    const started = Object.entries(profile.courses)
+      .filter(([id]) => CATALOG.getCourse(id) && unfinished(id))
+      .sort((a, b) => (a[1].lastActive < b[1].lastActive ? 1 : a[1].lastActive > b[1].lastActive ? -1 : 0))[0]?.[0];
+    const id = started ?? recommendedCourse(CATALOG, profile, estimateLevel(profile, CATALOG), today);
+    return CATALOG.getCourse(id);
+  }, [profile, today]);
+  if (!course) return null;
+  const lessons = course.units.flatMap(u => u.lessons);
+  const done = lessons.filter(l => isLessonDone(profile, l.id)).length;
+  const start = recommendedStart(course, profile);
+  const next = start ? lessons.find(l => l.id === start.lessonId) : undefined;
   return (
-    <section className="card hm-card hm-path" aria-labelledby="hm-path-h">
-      <h3 id="hm-path-h" className="hm-card-title">Learning path</h3>
-      <ProgressBar value={total ? completed / total : 0} label={`${completed} of ${total} steps`} />
+    <section className="card hm-card hm-path" aria-labelledby="hm-course-h">
+      <h3 id="hm-course-h" className="hm-card-title">{course.title}</h3>
+      <ProgressBar value={lessons.length ? done / lessons.length : 0} label={`${done} of ${lessons.length} lessons`} />
       {next ? (
         <div className="hm-path-next">
-          <p className="small muted hm-path-label">Next up</p>
+          <p className="small muted hm-path-label">Next lesson</p>
           <p className="hm-path-step">{next.title}</p>
-          <p className="small hm-path-goal">{next.goal}</p>
+          <p className="small hm-path-goal">{next.summary}</p>
         </div>
       ) : (
-        <p className="hm-path-step">All {total} steps done. Lovely work. 🎉</p>
+        <p className="hm-path-step">Every lesson done. Lovely work. 🎉</p>
       )}
       <div className="row">
         {next && (
-          <button type="button" className="btn btn-sm" onClick={() => onGo({ name: 'practice', songId: pathSongId(next) })}>
-            Start this step
+          <button type="button" className="btn btn-sm" onClick={() => onGo({ name: 'lesson', courseId: course.id, lessonId: next.id })}>
+            {done === 0 ? 'Start' : 'Continue'}
           </button>
         )}
-        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onGo({ name: 'path' })}>
-          See the whole path
+        <button type="button" className="btn btn-sm btn-ghost" onClick={() => onGo({ name: 'courses' })}>
+          All courses
         </button>
       </div>
     </section>
   );
 }
-
-// ─── Progressions ────────────────────────────────────────────────────────────
 
 function ProgressionsCard({ profile, onGo }: { profile: Profile; onGo: (s: Screen) => void }): JSX.Element {
   const progs = playableProgressions(profile.chordsKnown);
@@ -369,7 +382,7 @@ function ProgressionsCard({ profile, onGo }: { profile: Profile; onGo: (s: Scree
         {n === 0 ? 'Your first progression is one loop away' : `You can now play ${n} progression${n === 1 ? '' : 's'}`}
       </h3>
       {n === 0 ? (
-        <p className="small muted">Play the first path step and the chords you learn start showing up here.</p>
+        <p className="small muted">Learn your first chords in First Steps and the loops you can play start showing up here.</p>
       ) : (
         <>
           <ul className="hm-chips" aria-label="Progressions you can play">

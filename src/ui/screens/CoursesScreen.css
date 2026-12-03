@@ -77,7 +77,7 @@
 .co-unit-count { flex: none; margin-top: 6px; font-variant-numeric: tabular-nums; }
 .co-unit-check { flex-basis: 100%; display: flex; justify-content: flex-start; padding-left: 48px; }
 
-/* The journey line (same shape as the Path screen) */
+/* The journey line */
 .co-lessons { position: relative; display: flex; flex-direction: column; gap: 10px; }
 .co-lessons::before {
   content: ''; position: absolute; left: 17px; top: 18px; bottom: 18px; width: 2px;

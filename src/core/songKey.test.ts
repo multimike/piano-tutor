@@ -34,11 +34,11 @@ describe('songInKey: identity', () => {
     expect(songInKey(carol, 'C', FULL)).toBe(carol);
     const jam = findSong('jam-pop-axis--G--pulse')!;
     expect(songInKey(jam, 'D', FULL)).toBe(jam);
-    const path = findSong('path-pop-whole-c')!;
-    expect(songInKey(path, 'G', FULL)).toBe(path);
+    const exercise = findSong('course-fs-first-play-along--pr1')!;
+    expect(songInKey(exercise, 'G', FULL)).toBe(exercise);
     expect(keyChoiceApplies('carol-jingle-bells')).toBe(true);
     expect(keyChoiceApplies('jam-pop-axis--G--pulse')).toBe(false);
-    expect(keyChoiceApplies('path-pop-whole-c')).toBe(false);
+    expect(keyChoiceApplies('course-fs-first-play-along--pr1')).toBe(false);
     expect(chosenKey(carol, 'C')).toBeUndefined();
     expect(chosenKey(carol, 'G')).toBe('G');
   });

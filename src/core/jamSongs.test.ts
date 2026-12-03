@@ -26,7 +26,6 @@ function makeProfile(over: Partial<Profile> = {}): Profile {
     songProgress: {},
     patternMastery: {},
     chordsKnown: [],
-    pathCompleted: [],
     colourTechniquesTried: [],
     practiceLog: [],
     sessions: [],

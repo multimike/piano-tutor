@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { LEARNING_PATH } from '../../core/curriculum';
 import type { Profile } from '../../core/types';
 import { localDate } from '../../practice/coach';
 import { useApp } from '../AppContext';
@@ -32,7 +31,7 @@ const lessonItem = (id: string) => {
   if (!el) throw new Error(`no lesson ${id}`);
   return el;
 };
-const improver = (p: Profile): Profile => ({ ...p, pathCompleted: LEARNING_PATH.slice(0, 6).map(s => s.id) });
+const improver = (p: Profile): Profile => ({ ...p, chordsKnown: ['C', 'G', 'Am', 'F', 'Dm', 'Em'] });
 
 describe('CourseScreen', () => {
   it('shows the course, its units and lessons, and recommends the first lesson to a new learner', () => {

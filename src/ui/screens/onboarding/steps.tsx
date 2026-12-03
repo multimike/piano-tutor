@@ -1,6 +1,6 @@
 /** The three onboarding steps: connect, keyboard, play. */
 import { useId, useRef, useState } from 'react';
-import { LEARNING_PATH } from '../../../core/curriculum';
+import type { Screen as AppScreen } from '../../services';
 import { noteName } from '../../../core/theory';
 import type { InputSource, Midi } from '../../../core/types';
 import { CATALOG } from '../../../courses/registry';
@@ -147,6 +147,8 @@ const SIZES = [
 ];
 
 export type LitAnswer = 'yes' | 'no' | '';
+/** The Let's play step's answer to "Have you played the piano before?". */
+type Experience = 'never' | 'little' | 'yes';
 
 export function KeyboardStep({
   headingId, onNext, onBack, lit: litProp, onLitChange, litLater: litLaterProp, onLitLaterChange, commitOnLeave: commitProp,
@@ -275,36 +277,48 @@ export function PlayStep({ headingId, onBack, lit, onSetUpLights }: Omit<StepPro
   const lights = useProfile().settings.lights;
   const litOn = lights.enabled && !!lights.outputId;
   const setUpLights = onSetUpLights ?? onBack;
-  const first = LEARNING_PATH[0];
-  // One sentence is plenty here: the first sentence of the step's goal.
-  const sentence = first ? (first.goal.match(/^.*?[.!?](?=\s|$)/)?.[0] ?? first.goal) : 'Play four chords in a loop while the band plays along.';
+  const [played, setPlayed] = useState<Experience | ''>('');
+  const hasFirstSteps = !!CATALOG.getCourse('first-steps');
+  const beginner = played === 'never' && hasFirstSteps;
 
-  const play = () => {
-    void unlockAudio(); // must start inside the click
-    if (first) navigate({ name: 'practice', songId: `path-${first.id}` });
-    else navigate({ name: 'home' });
-  };
-  const firstSteps = () => {
-    void unlockAudio(); // the course's lessons make sound; unlock inside the click
-    navigate({ name: 'course', courseId: 'first-steps' });
+  const go = (s: AppScreen) => {
+    void unlockAudio(); // lessons and Jam make sound; unlock inside the click
+    navigate(s);
   };
 
   return (
     <div className="ob-step">
       <h1 id={headingId} tabIndex={-1} className="ob-title">Let's play</h1>
-      {first && <span className="chip chip-accent ob-chip">{first.title}</span>}
-      <p className="ob-lead">{sentence} The band fills in the rest.</p>
-      <div className="ob-play">
-        <button type="button" className="btn btn-primary btn-big" onClick={play}>
-          <span aria-hidden="true">▶</span> Play my first chord loop
-        </button>
-        <p className="small muted">Sound on — turn your speakers up a little.</p>
-        {CATALOG.getCourse('first-steps') && (
-          <button type="button" className="btn btn-ghost" onClick={firstSteps}>
-            Start First Steps (no music reading)
-          </button>
-        )}
+      <div className="ob-q">
+        <h2 className="ob-q-title" id={`${headingId}-played`}>Have you played the piano before?</h2>
+        <Segmented
+          ariaLabel="Have you played the piano before?"
+          value={played}
+          onChange={setPlayed}
+          options={[{ value: 'never', label: 'Never' }, { value: 'little', label: 'A little' }, { value: 'yes', label: 'Yes' }]}
+        />
       </div>
+      {played !== '' && (
+        <div className="ob-play" aria-live="polite">
+          {beginner ? (
+            <>
+              <p className="ob-lead">Start with First Steps: short lessons from your very first key to your first chord loop with the band. No music reading.</p>
+              <button type="button" className="btn btn-primary btn-big" onClick={() => go({ name: 'lesson', courseId: 'first-steps', lessonId: 'fs-setup' })}>
+                <span aria-hidden="true">▶</span> Start First Steps
+              </button>
+            </>
+          ) : (
+            <>
+              <p className="ob-lead">Pick a course to start — a quick Check in each one skips what you already know. Or play any chord loop with the band in Jam.</p>
+              <button type="button" className="btn btn-primary btn-big" onClick={() => go({ name: 'courses' })}>
+                <span aria-hidden="true">▶</span> See the courses
+              </button>
+              <button type="button" className="btn btn-ghost" onClick={() => go({ name: 'jam' })}>Open Jam</button>
+            </>
+          )}
+          <p className="small muted">Sound on — turn your speakers up a little.</p>
+        </div>
+      )}
       {lit === 'yes' && (
         <p className="small ob-play-lit">
           {litOn ? (

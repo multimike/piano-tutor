@@ -12,7 +12,6 @@ import { LessonScreen } from './screens/LessonScreen';
 import { LibraryScreen } from './screens/LibraryScreen';
 import { MemoryGameScreen } from './screens/MemoryGameScreen';
 import { OnboardingScreen } from './screens/OnboardingScreen';
-import { PathScreen } from './screens/PathScreen';
 import { PracticeScreen } from './screens/PracticeScreen';
 import { ProfilesScreen } from './screens/ProfilesScreen';
 import { RecapScreen } from './screens/RecapScreen';
@@ -66,7 +65,6 @@ export function App() {
           <ColourLabScreen key={`${screen.songId}-${screen.lesson?.stepId ?? ''}`} songId={screen.songId} lesson={screen.lesson} />
         )}
         {profile && screen.name === 'library' && <LibraryScreen />}
-        {profile && screen.name === 'path' && <PathScreen />}
         {profile && screen.name === 'settings' && <SettingsScreen />}
         {profile && screen.name === 'courses' && <CoursesScreen />}
         {profile && screen.name === 'course' && <CourseScreen key={screen.courseId} courseId={screen.courseId} />}

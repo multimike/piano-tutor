@@ -2,12 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   COURSE_SONG_PREFIX,
   JAM_SONG_PREFIX,
-  PATH_SONG_PREFIX,
   courseSongId,
   isCourseSongId,
   isExerciseSongId,
   isJamSongId,
-  isPathSongId,
   jamSongId,
   parseCourseSongId,
   parseJamSongId,
@@ -53,10 +51,9 @@ describe('course and path helpers (unchanged)', () => {
     expect(parseCourseSongId('path-a--b')).toBeNull();
   });
 
-  it('classify path and course ids as exercises', () => {
-    expect(isPathSongId(`${PATH_SONG_PREFIX}step-1`)).toBe(true);
+  it('classify course ids as exercises', () => {
     expect(isCourseSongId('course-a--b')).toBe(true);
-    expect(isExerciseSongId('path-step-1')).toBe(true);
+    expect(isExerciseSongId('path-step-1')).toBe(false);
     expect(isExerciseSongId('course-a--b')).toBe(true);
     expect(isExerciseSongId('prog-pop-axis')).toBe(false);
   });

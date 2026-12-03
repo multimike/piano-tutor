@@ -118,8 +118,8 @@ export const TECHNIQUE_TIPS: TechniqueTip[] = [
     id: 'other-key',
     level: 3,
     title: 'Same loop, new key',
-    text: 'The Learning path has songs in G and F — try one.',
-    action: { label: 'Open the path', target: { to: 'path' } },
+    text: 'Jam plays any loop in any key — try your favourite in G or F.',
+    action: { label: 'Open Jam', target: { to: 'jam' } },
   },
   {
     id: 'walk-bass',

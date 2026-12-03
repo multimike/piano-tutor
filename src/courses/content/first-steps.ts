@@ -935,7 +935,7 @@ export const FIRST_STEPS: Course = {
           level: 1,
           minutes: 8,
           summary: 'C, G, A minor and F with a band — the loop behind hundreds of songs.',
-          knownIf: { pathSteps: ['pop-whole-c'] },
+          knownIf: { styles: [{ styleId: 'whole', mastery: 0.8 }] },
           steps: [
             {
               id: 'r1',

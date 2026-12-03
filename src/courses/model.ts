@@ -6,12 +6,11 @@
  * Check or a lesson Quick check). The level drives order, fit chips, practice starting settings,
  * the tip pool and offers to skip.
  *
- * May import curriculum (LEARNING_PATH). Nothing curriculum imports may import this module.
+ * Nothing curriculum imports may import this module.
  */
 import type { GuideLevel, Profile, SessionStats, SessionSummary } from '../core/types';
 import { parseChordSymbol, chordsEqual } from '../core/theory';
 import { getStyle, hasStyle, styleFeel } from '../core/patterns';
-import { LEARNING_PATH } from '../core/curriculum';
 import { accentWords, isMeaningfulSession } from '../practice/coach';
 import { TOUCH_BASS_MIN, TOUCH_LEAN_MIN, TOUCH_MIN_STRIKES } from '../practice/touch';
 import { GUIDE_LEVELS } from '../lights/guide';
@@ -27,17 +26,14 @@ export interface PlayerLevel {
   reasons: string[];
 }
 
-const PATH_IDS = new Set(LEARNING_PATH.map((s) => s.id));
-
 const plural = (n: number, one: string, many = `${one}s`): string => `${n} ${n === 1 ? one : many}`;
 
 function allLessonsOf(course: Course): Lesson[] {
   return course.units.flatMap((u) => u.lessons);
 }
 
-/** Estimate the learner's level from the path, chords, styles and course lessons (not from Checks). */
+/** Estimate the learner's level from chords, styles and course lessons (not from Checks). */
 export function estimateLevel(profile: Profile, catalog: Catalog): PlayerLevel {
-  const pathDone = new Set(profile.pathCompleted.filter((id) => PATH_IDS.has(id))).size;
   const chords = profile.chordsKnown.length;
   const mastered = Object.entries(profile.patternMastery).filter(([id, m]) => hasStyle(id) && m >= 0.7).map(([id]) => id);
   const advanced = mastered.filter((id) => getStyle(id).difficulty >= 3).length;
@@ -48,16 +44,15 @@ export function estimateLevel(profile: Profile, catalog: Catalog): PlayerLevel {
   const doneAt = (l: Level): number => played.filter((r) => r.lesson.level >= l).length;
 
   let level: Level = 1;
-  if (pathDone >= 18 || (chords >= 14 && advanced >= 2) || doneAt(3) >= 6) level = 3;
-  else if (pathDone >= 6 || chords >= 6 || mastered.length >= 2 || doneAt(2) >= 4) level = 2;
+  if ((chords >= 14 && advanced >= 2) || doneAt(3) >= 6) level = 3;
+  else if (chords >= 6 || mastered.length >= 2 || doneAt(2) >= 4) level = 2;
 
   const fs = catalog.getCourse('first-steps');
   const fsLessons = fs ? allLessonsOf(fs) : [];
   const allFirstStepsDone = fsLessons.length > 0 && fsLessons.every((l) => isLessonDone(profile, l.id));
-  const beginner = level === 1 && pathDone < 3 && profile.sessions.length < 5 && !allFirstStepsDone;
+  const beginner = level === 1 && profile.sessions.length < 5 && !allFirstStepsDone;
 
   const reasons: string[] = [];
-  if (pathDone > 0) reasons.push(`You've finished ${plural(pathDone, 'learning-path step')}`);
   if (chords > 0) reasons.push(`You know ${plural(chords, 'chord')}`);
   if (mastered.length > 0) reasons.push(`You're comfortable with ${plural(mastered.length, 'accompaniment style')}`);
   if (played.length > 0) reasons.push(`You've finished ${plural(played.length, 'course lesson')}`);
@@ -86,10 +81,9 @@ function chordKnown(symbol: string, known: readonly string[]): boolean {
 /** True when `k` lists at least one condition and every listed condition holds. */
 export function knownIfHolds(k: KnownIf | undefined, profile: Profile): boolean {
   if (!k) return false;
-  const lists = [k.chords, k.pathSteps, k.styles, k.lessons];
+  const lists = [k.chords, k.styles, k.lessons];
   if (lists.every((x) => x === undefined || x.length === 0)) return false;
   if (k.chords && !k.chords.every((c) => chordKnown(c, profile.chordsKnown))) return false;
-  if (k.pathSteps && !k.pathSteps.every((s) => profile.pathCompleted.includes(s))) return false;
   if (k.styles && !k.styles.every((s) => (profile.patternMastery[s.styleId] ?? 0) >= s.mastery)) return false;
   if (k.lessons && !k.lessons.every((id) => isLessonDone(profile, id))) return false;
   return true;

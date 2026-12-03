@@ -32,9 +32,9 @@ export interface LessonScreenProps {
 /** Extra lesson-specific pointers on the completion panel. */
 const COMPLETION_POINTERS: Record<string, { text: string; label?: string; to?: Screen }> = {
   'fs-first-play-along': {
-    text: 'This is the first step of the Learning path too — try it there, or carry on here.',
-    label: 'Open the Learning path',
-    to: { name: 'path' },
+    text: 'Play this loop in any key and any rhythm in Jam, or carry on here.',
+    label: 'Open Jam',
+    to: { name: 'jam', progressionId: 'pop-axis' },
   },
 };
 

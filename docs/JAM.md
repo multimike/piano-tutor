@@ -96,12 +96,10 @@ exactly when the trigger holds.
 
 ## Library-only progressions
 
-The 10 progressions in `PROGRESSIONS` drive the Learning path, the built-in `prog-*` songs and
-`playableProgressions`. That tier is **unchanged**, and so are `LEARNING_PATH`, `BUILTIN_SONGS`,
-`getProgression` and `curriculum.test.ts`. The 26 new progressions live in `MORE_PROGRESSIONS` and are
-reached through Jam and the Library only. Adding them to the path would have changed path step ids,
-built-in song ids and the path tests that pin learners' saved progress. Use `findProgression` or
-`ALL_PROGRESSIONS` for either tier. `getProgression` stays path-only.
+The 10 core progressions in `PROGRESSIONS` are the ones the Chord loops course teaches; they have the
+built-in `prog-*` songs and drive `playableProgressions`. The 26 more in `MORE_PROGRESSIONS` are reached
+through Jam and the Library only, so they never change built-in song ids. Use `findProgression` or
+`ALL_PROGRESSIONS` for either tier; `getProgression` covers the core ten only.
 
 ## Bounded storage: the jam progress cap
 

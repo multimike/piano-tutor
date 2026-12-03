@@ -1,12 +1,11 @@
 import { describe, it, expect } from 'vitest';
 import type { Profile, Song, SongProgress } from '../core/types';
-import { LEARNING_PATH } from '../core/curriculum';
 import { chartFromSymbols } from '../core/theory';
 import { newSongProgress } from '../practice/coach';
 import { fnv1a32 } from '../core/hash';
 import { addDays } from './recap';
 import { dayHash, todaysTip } from './tipModel';
-import { FIXTURE_CATALOG, fixtureProfile } from './testFixtures';
+import { FIXTURE_CATALOG, FIXTURE_FIRST_STEPS, fixtureProfile } from './testFixtures';
 import type { TechniqueTip, Tip } from './types';
 
 const IN_SEASON = '2026-11-20';
@@ -20,8 +19,11 @@ const TIPS: TechniqueTip[] = [
   { id: 'l1-xmas', level: 1, title: 'Carols', text: 'Carol time.', season: { from: '12-01', to: '12-31' } },
 ];
 
-/** Not a beginner (3 path steps), level 1. */
-const settled = (p: Partial<Profile> = {}): Profile => fixtureProfile({ pathCompleted: LEARNING_PATH.slice(0, 3).map((s) => s.id), ...p });
+/** Not a beginner (First Steps all done), level 1. */
+const FS_DONE = Object.fromEntries(
+  FIXTURE_FIRST_STEPS.units.flatMap((u) => u.lessons).map((l) => [l.id, { done: '2026-11-01', score: 1, attempts: 1 }]),
+);
+const settled = (p: Partial<Profile> = {}): Profile => fixtureProfile({ lessons: FS_DONE, ...p });
 
 /** A profile id whose dayHash on `today` satisfies `ok`. */
 function idWhere(today: string, ok: (h: number) => boolean): string {
@@ -128,7 +130,7 @@ describe('todaysTip', () => {
       importedSongs: [CAROL],
       songProgress: {
         'prog-pop-axis': progress('prog-pop-axis', new Date(2027, 1, 20, 12).toISOString()), // local noon, 18 days before
-        [`path-${LEARNING_PATH[0].id}`]: progress(`path-${LEARNING_PATH[0].id}`, '2027-02-25T12:00:00.000Z'),
+        'jam-pop-axis--C--whole': progress('jam-pop-axis--C--whole', '2027-02-25T12:00:00.000Z'),
         'course-fs-fx-loop--pr1': progress('course-fs-fx-loop--pr1', '2026-12-01T12:00:00.000Z'),
         'my-carol': progress('my-carol', '2026-12-20T12:00:00.000Z'),
         'prog-folk': progress('prog-folk', '2026-01-01T12:00:00.000Z', 1), // only one session
@@ -147,9 +149,9 @@ describe('todaysTip', () => {
     const xid = idWhere(xmas, (h) => h % 2 === 0 && h % 3 !== 0);
     const q = { ...p, id: xid, songProgress: { ...p.songProgress, 'prog-pop-axis': progress('prog-pop-axis', '2026-12-25T12:00:00.000Z') } };
     expect(todaysTip(q, xmas, FIXTURE_CATALOG, TIPS).id).toBe('freshen-my-carol');
-    // Path songs are allowed.
-    const onlyPath = settled({ id, songProgress: { [`path-${LEARNING_PATH[0].id}`]: p.songProgress[`path-${LEARNING_PATH[0].id}`] } });
-    expect(todaysTip(onlyPath, today, FIXTURE_CATALOG, TIPS).id).toBe(`freshen-path-${LEARNING_PATH[0].id}`);
+    // Jams are allowed.
+    const onlyJam = settled({ id, songProgress: { 'jam-pop-axis--C--whole': p.songProgress['jam-pop-axis--C--whole'] } });
+    expect(todaysTip(onlyJam, today, FIXTURE_CATALOG, TIPS).id).toBe('freshen-jam-pop-axis--C--whole');
   });
 
   it('5. technique on odd hashes, from the level pool (requires and season respected)', () => {

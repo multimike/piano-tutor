@@ -76,7 +76,6 @@ function profile(p: Partial<Profile> = {}): Profile {
     songProgress: {},
     patternMastery: {},
     chordsKnown: [],
-    pathCompleted: [],
     colourTechniquesTried: [],
     practiceLog: [],
     sessions: [],

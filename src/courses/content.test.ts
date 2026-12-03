@@ -10,7 +10,7 @@ import { chordPitchClasses, chordSymbol, parseChordSymbol, parseNoteName, parseP
 import { arrange, getStyle, hasStyle, playerNotes, styleFeel } from '../core/patterns';
 import { isAccentPos } from '../practice/touch';
 import { applyColour, getTechnique } from '../core/colour';
-import { findSong, LEARNING_PATH } from '../core/curriculum';
+import { findSong } from '../core/curriculum';
 import { hasPlayerNotes } from '../practice/engine';
 import { courseSongId } from '../core/songIds';
 import { CATALOG, COURSES } from './registry';
@@ -48,6 +48,7 @@ import type {
 const COURSE_PREFIX: Record<string, string> = {
   'first-steps': 'fs-',
   'rhythm-patterns': 'rp-',
+  'chord-loops': 'cl-',
   'theory-basics': 'th-',
   'play-by-ear': 'ear-',
   'colour-chords': 'cc-',
@@ -261,8 +262,6 @@ function knownIfProblems(k: KnownIf | undefined, path: string): string[] {
   if (!k) return [];
   const out: string[] = [];
   for (const c of k.chords ?? []) if (fails(() => parseChordSymbol(c))) out.push(`${path}: knownIf chord "${c}" does not parse`);
-  const pathIds = new Set(LEARNING_PATH.map((s) => s.id));
-  for (const p of k.pathSteps ?? []) if (!pathIds.has(p)) out.push(`${path}: knownIf path step "${p}" is not in LEARNING_PATH`);
   for (const s of k.styles ?? []) {
     if (!hasStyle(s.styleId)) out.push(`${path}: knownIf style "${s.styleId}" is unknown`);
     if (!(s.mastery > 0 && s.mastery <= 1)) out.push(`${path}: knownIf mastery must be in (0, 1]`);

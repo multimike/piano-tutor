@@ -262,7 +262,7 @@ describe('AppHeader + Toasts with renderWithApp', () => {
     expect(getByTestId('screen').textContent).toBe('profiles');
   });
 
-  it('has six nav buttons in order (Jam second), and Courses is current on every course screen', () => {
+  it('has five nav buttons in order (Jam second), and Courses is current on every course screen', () => {
     let nav: ((s: Screen) => void) | null = null;
     function NavProbe() {
       nav = useApp().navigate;
@@ -271,7 +271,7 @@ describe('AppHeader + Toasts with renderWithApp', () => {
     const { getByRole } = renderWithApp(<><AppHeader /><NavProbe /></>);
     const main = getByRole('navigation', { name: 'Main' });
     const buttons = within(main).getAllByRole('button');
-    expect(buttons.map(b => b.textContent)).toEqual(['Home', 'Jam', 'Path', 'Courses', 'Library', 'Settings']);
+    expect(buttons.map(b => b.textContent)).toEqual(['Home', 'Jam', 'Courses', 'Library', 'Settings']);
     fireEvent.click(within(main).getByRole('button', { name: 'Courses' }));
     expect(within(main).getByRole('button', { name: 'Courses' }).getAttribute('aria-current')).toBe('page');
     const screens: Screen[] = [

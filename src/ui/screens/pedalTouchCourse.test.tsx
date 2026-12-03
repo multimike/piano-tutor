@@ -50,9 +50,9 @@ function renderLesson(lessonId: string, stepId?: string) {
 }
 
 describe('Pedal & Touch: in the catalog', () => {
-  it('is registered right after Rhythm, with its three units and eleven lessons', () => {
+  it('is registered right after Chord loops, with its three units and eleven lessons', () => {
     const ids = COURSES.map(c => c.id);
-    expect(ids.indexOf(COURSE)).toBe(ids.indexOf('rhythm-patterns') + 1);
+    expect(ids.indexOf(COURSE)).toBe(ids.indexOf('chord-loops') + 1);
     const course = CATALOG.getCourse(COURSE)!;
     expect(course.title).toBe('Pedal & Touch');
     expect(course.units.map(u => u.id)).toEqual(['pt-touch', 'pt-pedal', 'pt-together']);

@@ -8,9 +8,9 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 
 1. **Sound like music from minute one.** The app fills in what the learner can't play yet (drums, bass,
    the other hand). Level 1 of anything should already sound like a song.
-2. **Quick wins with common progressions.** The learning path starts with I–V–vi–IV in C (white keys)
-   in whole notes, then changes ONE thing at a time: new rhythm on known chords, or new chords in a known
-   rhythm — never both.
+2. **Quick wins with common progressions.** The Chord loops course starts with I–V–vi–IV in C (white
+   keys) in whole notes, then changes ONE thing at a time: new rhythm on known chords, or new chords in a
+   known rhythm — never both. Courses are the one place to learn; Jam and the Library are for playing freely.
 3. **Recognisable songs.** A song's default arrangement is its own feel; remixes into other styles are
    opt-in. Imported MIDI parts and recorded snippets are simplified by *moving* detail to the app (level 1
    = the right-hand pattern, the app plays the left hand; level 2 adds the bass; level 3 = the full part),
@@ -107,12 +107,13 @@ Single-page app, no router library: `Screen` union in `ui/services.ts`, state in
 - **Onboarding** (new profile) — connect piano (or use computer keyboard), keyboard size, lit keys yes/no (yes →
   set up and checked on the spot: known model preset or channel search, so lit keys are on before the first loop;
   leaving forward while a preset's C E G is showing counts as "yes"),
-  then straight into the first path step: "Play your first chord loop" within ~1 minute.
+  then "Have you played the piano before?": "Never" starts First Steps' first lesson; "A little" / "Yes"
+  opens Courses (a quick Check skips what you know) or Jam.
 - **Home** — one card at the top, **Today's session**: a short plan for the day (warm up → something new →
   your song → end on a high, scaled to the session length) as a checklist with Home's only primary button
   ("Start", then "Continue: <item>"); days played this week right under it; then, under "More to play",
-  everything else: active songs (max 3, with stage + role), Jam, today's tip, learning path progress
-  ("you can now play N progressions") and the repertoire. See "Today's session" below.
+  everything else: active songs (max 3, with stage + role), Jam, today's tip, your course (progress and
+  the next lesson), what you can already play ("you can now play N progressions") and the repertoire. See "Today's session" below.
 - **Practice** — on-screen keyboard with guide lights; current & next chord; wait / play-along; hands
   (L/R/both); auto tempo; guide level; style (default = song's own; remix is opt-in); one feel line and
   the live pedal indicator / virtual pedal; live feedback (transition gaps, colour naming);
@@ -126,11 +127,10 @@ Single-page app, no router library: `Screen` union in `ui/services.ts`, state in
   chords, half/double time, listen back as played or tidied up, save); add/remove active songs.
   Imports and snippets are practised alike: the level ladder, with the app playing what the level
   leaves out (heard only — never lit or scored).
-- **Jam** — practise any chord progression (36: the 10 path ones + 26 library-only) with any pattern in
+- **Jam** — practise any chord progression (36: the 10 core ones + 26 library-only) with any pattern in
   any key. Pick chords, pattern and key; hear it; "Play it" opens Practice on the jam song id
   `jam-<progressionId>--<key>--<styleId>`. Recent jams and a progress board are derived from
   `songProgress` / `patternMastery` (no new Profile fields). See `docs/JAM.md`.
-- **Path** — the learning path with completed / next steps.
 - **Courses** — see the Courses section below.
 - **Settings** — MIDI input/output, keyboard range, lit-keys setup with channel probe wizard, volumes,
   session length, computer-keyboard help.
@@ -172,9 +172,9 @@ touches the lit keys.
 One plan instead of many doors (principle 7: short sessions that end on a success). `practice/todaySession`
 builds it from the profile, pure and tested: **warm up** (Recap when cards are due, else the memory game on
 the song played last; none for a brand-new learner) → **something new** (one thing: the next lesson of a
-started course, else the next Learning path step — "Your first chord loop" on day one — else the
-recommended course's start) → **your song** (the Stretch active song, else the one played longest ago, else
-the latest path / jam song; never the same song as "new") → **end on a high** (the active or repertoire song
+started course, else the recommended course's start — First Steps' first lesson on day one) → **your
+song** (the Stretch active song, else the one played longest ago, else the latest jam; never the same song as
+"new") → **end on a high** (the active or repertoire song
 with the best accuracy, 0.85 or better; left out until there is one). `settings.sessionMinutes` sets the
 minutes: 5 → new 3 + song 2; 10 → 2 + 3 + 3 + 2; longer sessions give the song the extra time.
 
@@ -193,7 +193,7 @@ suggests: no timers that cut anything off, no streaks, and it never touches the 
 
 ## Courses
 
-Short, plain-English lessons for learning to accompany songs (First Steps, rhythm patterns, pedal and
+Short, plain-English lessons for learning to accompany songs (First Steps, rhythm patterns, chord loops, pedal and
 touch, theory, play by ear, colour, boogie-woogie, Christmas carols). A complete beginner can follow them with no music
 reading and no MIDI piano (on-screen keys or the computer keyboard work everywhere).
 

@@ -6,6 +6,7 @@
  */
 import { makeCatalog } from './catalog';
 import { BOOGIE_WOOGIE } from './content/boogie-woogie';
+import { CHORD_LOOPS } from './content/chord-loops';
 import { CHRISTMAS_CAROLS } from './content/christmas-carols';
 import { COLOUR_CHORDS } from './content/colour-chords';
 import { FIRST_STEPS } from './content/first-steps';
@@ -18,6 +19,7 @@ import type { Catalog, Course } from './types';
 export const COURSES: readonly Course[] = [
   FIRST_STEPS,
   RHYTHM_PATTERNS,
+  CHORD_LOOPS,
   PEDAL_TOUCH,
   THEORY_BASICS,
   PLAY_BY_EAR,

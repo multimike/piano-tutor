@@ -100,7 +100,7 @@ export const FIXTURE_FIRST_STEPS: Course = {
           level: 1,
           minutes: 8,
           summary: 'C, G, A minor and F, one chord per bar.',
-          knownIf: { pathSteps: ['pop-whole-c'] },
+          knownIf: { styles: [{ styleId: 'whole', mastery: 0.8 }] },
           helpfulFirst: ['fs-fx-c-chord'],
           steps: [
             { id: 'r1', kind: 'read', title: 'The loop', text: ['C, G, A minor, F — the loop behind hundreds of songs.'], chords: ['C', 'G', 'Am', 'F'] },
@@ -270,7 +270,6 @@ export function fixtureProfile(p: Partial<Profile> = {}): Profile {
     songProgress: {},
     patternMastery: {},
     chordsKnown: [],
-    pathCompleted: [],
     colourTechniquesTried: [],
     practiceLog: [],
     sessions: [],

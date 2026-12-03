@@ -1,12 +1,12 @@
 /**
- * Built-in progressions, songs and the learning path (easy, quick wins first), plus the jam glue.
+ * Built-in progressions and songs, plus the jam glue.
  * Original names only — do not name/attribute commercial songs except the user's chosen
  * "Someone You Loved" chord chart (chords only, no melody/lyrics/signature part). The same rule
  * covers progressionLibrary.ts: chord charts only, and its `heardIn` names a genre or era, never a song.
  *
  * Progressions come in two tiers:
- *  - PROGRESSIONS (order 1–10): the path progressions. Each has a `prog-<id>` built-in song and is
- *    what getProgression, playableProgressions and LEARNING_PATH use.
+ *  - PROGRESSIONS (order 1–10): the core progressions, taught in the Chord loops course. Each has a
+ *    `prog-<id>` built-in song and is what getProgression and playableProgressions use.
  *  - MORE_PROGRESSIONS (progressionLibrary.ts, order 101+): library-only, reached through Jam.
  *    ALL_PROGRESSIONS / findProgression cover both tiers.
  *
@@ -14,12 +14,12 @@
  * builds it on demand with jamSong(); its chart tempo is jamBpm(style), which must never change
  * (bestTempoFactor is stored relative to it). Ids are forever. This file never imports jams.ts.
  */
-import type { Chord, ChordChart, ChordQuality, JamCombo, KeyName, Mode, PathStep, Profile, Progression, Song } from './types';
+import type { Chord, ChordChart, ChordQuality, JamCombo, KeyName, Mode, Profile, Progression, Song } from './types';
 import { KEYS, chartFromNumerals, chartFromSymbols, chordSymbol, chordToRoman, keyDisplayName, parseChordSymbol, romanToChord } from './theory';
 import { getStyle, hasStyle } from './patterns';
 import { CHRISTMAS_SONGS } from './carols';
 import { SWEDISH_CHRISTMAS_SONGS } from './julsanger';
-import { isCourseSongId, isJamSongId, isPathSongId, jamSongId, parseJamSongId, PATH_SONG_PREFIX } from './songIds';
+import { isCourseSongId, isJamSongId, jamSongId, parseJamSongId } from './songIds';
 import { MORE_PROGRESSIONS } from './progressionLibrary';
 import { CATALOG } from '../courses/registry';
 import { courseSong } from '../courses/songs';
@@ -31,8 +31,7 @@ import { courseSong } from '../courses/songs';
  *  'minor-fall' i–VII–VI–V (minor; V major)  'canon' I–V–vi–iii–IV–I–IV–V  'blues' 12-bar I7 IV7 V7
  *  'plagal-soul' I–IV–iv–I
  *
- * `order` is the teaching order and matches the order in which each progression first appears in
- * LEARNING_PATH (so the library and the path agree). The array itself is sorted by `order`.
+ * `order` is the teaching order (as the Chord loops course meets them). The array itself is sorted by `order`.
  */
 export const PROGRESSIONS: Progression[] = [
   {
@@ -235,7 +234,7 @@ const SOMEONE_YOU_LOVED: Song = {
 function someoneYouLovedNotes(key: KeyName, chords: string[]): string {
   const where = key === 'Db' ? 'in Db major' : `moved from Db major to ${key} major`;
   return `This is only the chord loop (${chords.join(' – ')}, one chord per bar) — the same "Lift" progression ` +
-    `you know from the learning path, ${where}. No melody or piano part is included. To learn the ` +
+    `you know from the Chord loops course, ${where}. No melody or piano part is included. To learn the ` +
     'real piano part, import your own MIDI file of it in the Library.';
 }
 
@@ -273,215 +272,6 @@ export const BUILTIN_SONGS: Song[] = [...PROGRESSIONS.map(progressionSong), SOME
 
 const BUILTIN_BY_ID = new Map(BUILTIN_SONGS.map((s) => [s.id, s]));
 
-/**
- * Learning path: quick wins first. Starts with 'pop-axis' + 'whole' in C (all white keys),
- * then the same progression with 'half', 'pulse', then new progressions in known styles,
- * then new styles on known progressions (change one thing at a time). ~16–24 steps.
- *
- * Rules this path keeps (checked by tests):
- *  - each step changes EITHER the rhythm (style) OR the chords (progression and/or key), never both;
- *  - a new style is always introduced on a progression already learned;
- *  - a new progression is always introduced in a style already learned.
- * Minor progressions are written in the relative minor of the surrounding key (D minor after F major),
- * so the key signature stays the same; only the raised leading tone is new (C# in D minor's A chord),
- * and the step text says so.
- */
-export const LEARNING_PATH: PathStep[] = [
-  {
-    id: 'pop-whole-c',
-    title: 'Your first chord loop',
-    progressionId: 'pop-axis',
-    styleId: 'whole',
-    key: 'C',
-    goal: 'Play C – G – Am – F, one chord per bar, all on white keys. The band does the rest — you are already making music!',
-  },
-  {
-    id: 'pop-half-c',
-    title: 'Twice per bar',
-    progressionId: 'pop-axis',
-    styleId: 'half',
-    key: 'C',
-    goal: 'Same four chords, now played twice in each bar. Your hands already know where to go.',
-  },
-  {
-    id: 'pop-pulse-c',
-    title: 'Find the pulse',
-    progressionId: 'pop-axis',
-    styleId: 'pulse',
-    key: 'C',
-    goal: 'Play the chords on every beat with the bass note in your left hand. This is how real pop accompaniment starts.',
-  },
-  {
-    id: 'sad-pulse-c',
-    title: 'Same chords, new mood',
-    progressionId: 'sad-axis',
-    styleId: 'pulse',
-    key: 'C',
-    goal: 'Start the loop on Am instead of C. Same chords you know, in a new order — hear how it turns wistful.',
-  },
-  {
-    id: 'lift-pulse-c',
-    title: 'The Lift',
-    progressionId: 'lift',
-    styleId: 'pulse',
-    key: 'C',
-    goal: 'Climb C – F – G and land on Am. Four chords you already know, one new journey.',
-  },
-  {
-    id: 'doowop-pulse-c',
-    title: "Back to the '50s",
-    progressionId: 'doo-wop',
-    styleId: 'pulse',
-    key: 'C',
-    goal: 'Play C – Am – F – G. Your fourth progression — you can now play along with a lot of songs!',
-  },
-  {
-    id: 'doowop-broken-c',
-    title: 'Break it up',
-    progressionId: 'doo-wop',
-    styleId: 'broken',
-    key: 'C',
-    goal: 'Keep the chords you know and split them into a gentle broken pattern. Same chords, new rhythm.',
-  },
-  {
-    id: 'doowop-waltz-c',
-    title: 'Sway in three',
-    progressionId: 'doo-wop',
-    styleId: 'waltz',
-    key: 'C',
-    goal: 'Count 1-2-3: bass note on 1, chord on 2 and 3. The doo-wop loop sounds lovely as a slow waltz.',
-  },
-  {
-    id: 'folk-waltz-c',
-    title: 'Campfire waltz',
-    progressionId: 'folk',
-    styleId: 'waltz',
-    key: 'C',
-    goal: 'Only three chords: C – F – C – G, in the waltz rhythm you just learned. Nice and relaxed.',
-  },
-  {
-    id: 'folk-waltz-g',
-    title: 'Hello, G major',
-    progressionId: 'folk',
-    styleId: 'waltz',
-    key: 'G',
-    goal: 'Move the same pattern to G: G – C – G – D. Just one black key (F#) appears, in the D chord.',
-  },
-  {
-    id: 'folk-pop8-g',
-    title: 'Eighth-note drive',
-    progressionId: 'folk',
-    styleId: 'pop8',
-    key: 'G',
-    goal: 'Keep the G chords and play steady eighth notes over the beat. Feel the song start to move!',
-  },
-  {
-    id: 'pop-pop8-g',
-    title: 'Your first loop, upgraded',
-    progressionId: 'pop-axis',
-    styleId: 'pop8',
-    key: 'G',
-    goal: 'G – D – Em – C with the eighth-note drive. The loop from day one, now sounding like a band.',
-  },
-  {
-    id: 'pop-push-g',
-    title: 'Ballad push',
-    progressionId: 'pop-axis',
-    styleId: 'ballad-push',
-    key: 'G',
-    goal: 'Same chords, but some land a little early — just before the beat. That push is what makes ballads feel emotional.',
-  },
-  {
-    id: 'lift-push-g',
-    title: 'Lift in G',
-    progressionId: 'lift',
-    styleId: 'ballad-push',
-    key: 'G',
-    goal: 'G – C – D – Em with the push rhythm you just learned. You know both halves already — now put them together.',
-  },
-  {
-    id: 'lift-push-db',
-    title: 'Black-key ballad',
-    progressionId: 'lift',
-    styleId: 'ballad-push',
-    key: 'Db',
-    goal: 'The same Lift, moved to Db: Db – Gb – Ab – Bbm. Mostly black keys, but the shapes are exactly the same. This is the "Someone You Loved" key!',
-  },
-  {
-    id: 'soul-push-f',
-    title: 'Soul amen',
-    progressionId: 'plagal-soul',
-    styleId: 'ballad-push',
-    key: 'F',
-    goal: 'F – Bb – Bbm – F: one note slips down and the chord turns minor for a moment. Enjoy that warm soul sound.',
-  },
-  {
-    id: 'soul-arpeggio-f',
-    title: 'Flowing arpeggios',
-    progressionId: 'plagal-soul',
-    styleId: 'arpeggio',
-    key: 'F',
-    goal: 'Keep the soul chords and roll them out one note at a time. Smooth and even wins here — no rush.',
-  },
-  {
-    id: 'canon-arpeggio-f',
-    title: 'The Canon',
-    progressionId: 'canon',
-    styleId: 'arpeggio',
-    key: 'F',
-    goal: 'Eight chords that walk gracefully downhill: F – C – Dm – Am – Bb – F – Bb – C. Your longest loop yet!',
-  },
-  {
-    id: 'minorfall-arpeggio-dm',
-    title: 'Into the minor',
-    progressionId: 'minor-fall',
-    styleId: 'arpeggio',
-    key: 'D',
-    goal: 'Dm – C – Bb – A in D minor: the same Bb as F major, plus one new black key — the C# in the A chord, which pulls you back home. A darker colour.',
-  },
-  {
-    id: 'minorfall-reggae-dm',
-    title: 'Off-beat groove',
-    progressionId: 'minor-fall',
-    styleId: 'reggae',
-    key: 'D',
-    goal: 'Same minor chords, now short and bouncy on the off-beats. Let the bass fill the space.',
-  },
-  {
-    id: 'pop-reggae-d',
-    title: 'Sunny D major',
-    progressionId: 'pop-axis',
-    styleId: 'reggae',
-    key: 'D',
-    goal: 'D – A – Bm – G with the off-beat groove. Two black keys: F# is new, and C# is the one you met in D minor — plus an old friend of a progression.',
-  },
-  {
-    id: 'pop-swing-d',
-    title: 'Swing it',
-    progressionId: 'pop-axis',
-    styleId: 'swing',
-    key: 'D',
-    goal: 'Same chords, but let the eighth notes go long-short, long-short. Feel the swing.',
-  },
-  {
-    id: 'jazz-swing-bb',
-    title: 'Jazz ii–V–I',
-    progressionId: 'jazz-251',
-    styleId: 'swing',
-    key: 'Bb',
-    goal: 'Cm7 – F7 – Bbmaj7 with your new swing feel. Seventh chords barely move between each other — you sound like a jazz pianist!',
-  },
-  {
-    id: 'blues-swing-bb',
-    title: '12-bar blues',
-    progressionId: 'blues',
-    styleId: 'swing',
-    key: 'Bb',
-    goal: 'Bb7, Eb7 and F7 across the twelve-bar form. Play the whole form through — you have completed the path!',
-  },
-];
-
-const PATH_STEP_BY_ID = new Map(LEARNING_PATH.map((s) => [s.id, s]));
 
 /** Throws for an unknown id. */
 export function getProgression(id: string): Progression {
@@ -490,15 +280,10 @@ export function getProgression(id: string): Progression {
   return p;
 }
 
-/** The learning-path step with this id, if any. */
-export function getPathStep(id: string): PathStep | undefined {
-  return PATH_STEP_BY_ID.get(id);
-}
-
-/** Path progressions (by order) then the library-only ones (order 101+). */
+/** Core progressions (by order) then the library-only ones (order 101+). */
 export const ALL_PROGRESSIONS: Progression[] = [...PROGRESSIONS, ...MORE_PROGRESSIONS];
 const ANY_PROGRESSION_BY_ID = new Map(ALL_PROGRESSIONS.map((p) => [p.id, p]));
-/** Any progression (path or library) by id; undefined when unknown. getProgression stays path-only. */
+/** Any progression (core or library) by id; undefined when unknown. getProgression covers the core ones only. */
 export function findProgression(id: string): Progression | undefined { return ANY_PROGRESSION_BY_ID.get(id); }
 
 /** Jam chart tempo: 60% into the style's bpm range (rounded). NEVER change: bestTempoFactor is relative to it. */
@@ -548,7 +333,6 @@ export function progressionNotes(p: Progression, key: KeyName): string {
  * Built-in or the profile's imported songs. Built-ins win on an id clash.
  * Also resolves the generated exercise songs, so they can be looked up by the id stored in
  * profile.songProgress / sessions:
- *  - `path-<stepId>` → songForPathStep(step);
  *  - `course-<lessonId>--<stepId>` → the course lesson step's song (courses/songs courseSong; a 'song'
  *    chart spec resolves built-ins first, then this profile's imported songs). Unknown → undefined.
  *  - `jam-<progressionId>--<key>--<styleId>` → jamSong(combo) for any progression in ALL_PROGRESSIONS,
@@ -559,11 +343,6 @@ export function findSong(id: string, profile?: Profile): Song | undefined {
   if (builtin) return builtin;
   const imported = profile?.importedSongs.find((s) => s.id === id);
   if (imported) return imported;
-  if (isPathSongId(id)) {
-    const step = PATH_STEP_BY_ID.get(id.slice(PATH_SONG_PREFIX.length));
-    if (step) return songForPathStep(step);
-    return undefined;
-  }
   if (isCourseSongId(id)) {
     try {
       return courseSong(id, CATALOG, (sid: string): Song | undefined => BUILTIN_BY_ID.get(sid) ?? profile?.importedSongs.find((s) => s.id === sid));
@@ -584,7 +363,7 @@ export function findSong(id: string, profile?: Profile): Song | undefined {
  * then the profile's jams: every `jam-*` id in activeSongIds (in order) and then in the repertoire,
  * resolved through findSong. Duplicates and ids that no longer resolve are skipped. This lets
  * suggestSwitch and relatedSongs see the jams the learner is working on; other generated exercise
- * songs (path / course) are never listed.
+ * songs (course steps) are never listed.
  */
 export function allSongs(profile?: Profile): Song[] {
   const out = [...BUILTIN_SONGS];
@@ -604,31 +383,6 @@ export function allSongs(profile?: Profile): Song[] {
     }
   }
   return out;
-}
-
-/**
- * Song used for a path step (progression chart in the step key, style = step.styleId). id `path-<stepId>`.
- * The chart uses the style's bar length (3 for 'waltz'), a comfortable tempo inside the style's
- * bpm range, and repeats the loop to at least 16 bars.
- */
-export function songForPathStep(step: PathStep): Song {
-  const p = getProgression(step.progressionId);
-  return {
-    id: `path-${step.id}`,
-    title: step.title,
-    source: 'progression',
-    chart: progressionChart(p, step.key, step.styleId),
-    defaultStyleId: step.styleId,
-    progressionId: p.id,
-    tags: ['path', p.id, step.styleId],
-    notes: step.goal,
-  };
-}
-
-/** First path step (in path order) the profile has not completed, or null when the path is done. */
-export function nextPathStep(profile: Profile): PathStep | null {
-  const done = new Set(profile.pathCompleted);
-  return LEARNING_PATH.find((s) => !done.has(s.id)) ?? null;
 }
 
 // ─── Known chords ────────────────────────────────────────────────────────────

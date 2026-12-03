@@ -52,7 +52,7 @@ const PROGRESSION_ROWS: { progression: Progression; song: Song }[] = [...PROGRES
     const song = BUILTIN_SONGS.find(s => s.id === `prog-${p.id}`);
     return song ? [{ progression: p, song }] : [];
   });
-/** The path progressions' built-in songs (`prog-<id>`), by progression id. */
+/** The core progressions' built-in songs (`prog-<id>`), by progression id. */
 const PROG_SONG = new Map(PROGRESSION_ROWS.map(r => [r.progression.id, r.song]));
 const PATH_IDS = new Set(PROGRESSIONS.map(p => p.id));
 /** Every progression (path and library), grouped for display; ALL_PROGRESSIONS order inside each group. */

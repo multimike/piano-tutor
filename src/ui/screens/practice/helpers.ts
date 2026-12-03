@@ -164,17 +164,12 @@ export function gapText(ms: number, mode: PracticeMode): string {
   return r > 0 ? `${formatMs(r)} late` : `${formatMs(-r)} early`;
 }
 
-/** Learning-path exercises are `path-<stepId>` songs: they live on the path, not among active songs. */
-export function isPathSong(songId: string): boolean {
-  return songId.startsWith('path-');
-}
-
 /** Course lesson steps are `course-<lessonId>--<stepId>` songs: they live in their lesson, not among active songs. */
 export function isCourseSong(songId: string): boolean {
   return isCourseSongId(songId);
 }
 
-/** Path or course exercise songs: never an active song, never offered for the repertoire. */
+/** Course exercise songs: never an active song, never offered for the repertoire. */
 export function isExerciseSong(songId: string): boolean {
   return isExerciseSongId(songId);
 }

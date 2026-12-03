@@ -252,16 +252,6 @@ export interface TrackMix {
   singer?: number;
 }
 
-export interface PathStep {
-  id: string;
-  title: string;
-  progressionId: string;
-  styleId: string;
-  key: KeyName;
-  /** What the learner achieves, e.g. "Play your first 4-chord loop". */
-  goal: string;
-}
-
 // ─── Colour (chord decoration) ───────────────────────────────────────────────
 
 export type ColourCategory = 'voicing' | 'added-notes' | 'movement' | 'tension' | 'rhythm';
@@ -621,8 +611,6 @@ export interface Profile {
   patternMastery: Record<string, number>;
   /** Chord symbols the learner has played successfully, e.g. ['C','G','Am','F']. */
   chordsKnown: string[];
-  /** Completed learning-path step ids. */
-  pathCompleted: string[];
   colourTechniquesTried: string[];
   practiceLog: PracticeDay[];
   /** Most recent session summaries (capped, newest last). */

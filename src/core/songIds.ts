@@ -1,6 +1,5 @@
 /**
  * Song-id prefixes for exercise songs that are generated on the fly (never stored, never in the Library):
- * - `path-<stepId>`: learning-path exercises;
  * - `course-<lessonId>--<stepId>`: course lesson steps.
  * Exercise songs never take an active-song slot and are never offered for repertoire.
  *
@@ -10,11 +9,9 @@
  *   id or key spelling used in one.
  * This module imports nothing, so anything (store, curriculum, courses) can use it without cycles.
  */
-export const PATH_SONG_PREFIX = 'path-';
 export const COURSE_SONG_PREFIX = 'course-';
-export const isPathSongId = (id: string): boolean => id.startsWith(PATH_SONG_PREFIX);
 export const isCourseSongId = (id: string): boolean => id.startsWith(COURSE_SONG_PREFIX);
-export const isExerciseSongId = (id: string): boolean => isPathSongId(id) || isCourseSongId(id);
+export const isExerciseSongId = (id: string): boolean => isCourseSongId(id);
 
 const SEP = '--';
 

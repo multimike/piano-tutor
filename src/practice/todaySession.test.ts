@@ -1,10 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { LEARNING_PATH } from '../core/curriculum';
 import type { CourseProgress, Profile, SessionSummary, SongProgress, TodayItem, TodayPlan } from '../core/types';
 import { FIXTURE_CATALOG, fixtureProfile } from '../courses/testFixtures';
 import { newSongProgress } from './coach';
 import {
-  buildPlan, FIRST_LOOP_WHY, isItemDone, itemExists, KIND_LABEL, lessonSignature, planFlow, planMinutes, planStatus,
+  buildPlan, FIRST_LESSON_WHY, isItemDone, itemExists, KIND_LABEL, lessonSignature, planFlow, planMinutes, planStatus,
   practiceNudge, sameTarget, todaysPlan,
 } from './todaySession';
 
@@ -15,7 +14,6 @@ const at = (date: string, hour = 10): string => {
   const [y, m, d] = date.split('-').map(Number);
   return new Date(y, m - 1, d, hour, 0, 0).toISOString();
 };
-const PATH = (i: number): string => `path-${LEARNING_PATH[i].id}`;
 const JAM = 'jam-pop-axis--G--pulse';
 
 function session(songId: string, startedAt: string): SessionSummary {
@@ -45,7 +43,6 @@ const THREE_SONGS: Partial<Profile> = {
     'someone-you-loved-chords': prog('someone-you-loved-chords', 0.3, at('2026-07-06')),
   },
   sessions: [session('prog-pop-axis', at('2026-07-05')), session('someone-you-loved-chords', at('2026-07-06')), session('prog-sad-axis', at('2026-07-07'))],
-  pathCompleted: [LEARNING_PATH[0].id],
 };
 
 describe('planMinutes', () => {
@@ -64,13 +61,13 @@ describe('planMinutes', () => {
 });
 
 describe('buildPlan: who gets what', () => {
-  it('a brand-new learner: only "Your first chord loop" — no warm-up, no song, no comfort', () => {
+  it('a brand-new learner: only First Steps\' first lesson — no warm-up, no song, no comfort', () => {
     const plan = buildPlan(fixtureProfile(), FIXTURE_CATALOG, TODAY);
     expect(plan.date).toBe(TODAY);
     expect(plan.done).toEqual([]);
     expect(plan.first).toBe(true);
     expect(plan.items).toEqual([
-      { id: 'new', kind: 'new', title: 'Your first chord loop', why: FIRST_LOOP_WHY, minutes: 3, target: { name: 'practice', songId: PATH(0) } },
+      { id: 'new', kind: 'new', title: 'Hello, keyboard', why: FIRST_LESSON_WHY, minutes: 3, target: { name: 'lesson', courseId: 'first-steps', lessonId: 'fs-fx-hello' }, from: '' },
     ]);
   });
 
@@ -79,7 +76,7 @@ describe('buildPlan: who gets what', () => {
       lessons: { 'fs-fx-hello': { done: '2026-07-01', score: 1, attempts: 1 } },
       courses: { 'first-steps': course('2026-07-01') },
       recap: { 'fs-fx-hello:q1': { box: 1, due: TODAY, lapses: 0, reviews: 0 } },
-      sessions: [session(PATH(0), at('2026-07-07'))],
+      sessions: [session('prog-pop-axis', at('2026-07-07'))],
     });
     const plan = buildPlan(p, FIXTURE_CATALOG, TODAY);
     expect(item(plan, 'warmup')).toMatchObject({ title: 'Quick recap', minutes: 2, target: { name: 'recap' } });
@@ -88,11 +85,12 @@ describe('buildPlan: who gets what', () => {
 
   it('without due cards the warm-up is the memory game on the song practised most recently', () => {
     const p = fixtureProfile({
-      sessions: [session('prog-pop-axis', at('2026-07-06')), session(PATH(0), at('2026-07-07')), session('course-fs-fx-loop--pr1', at('2026-07-07', 12))],
+      sessions: [session('prog-pop-axis', at('2026-07-06')), session(JAM, at('2026-07-07')), session('course-fs-fx-loop--pr1', at('2026-07-07', 12))],
     });
     const plan = buildPlan(p, FIXTURE_CATALOG, TODAY);
     // The lesson exercise played last is passed over: it has no memory game of its own.
-    expect(item(plan, 'warmup')).toMatchObject({ title: 'Memory game: Your first chord loop', target: { name: 'memory', songId: PATH(0) } });
+    expect(item(plan, 'warmup')).toMatchObject({ target: { name: 'memory', songId: JAM } });
+    expect(item(plan, 'warmup').title).toMatch(/^Memory game: The Pop Axis in G/);
   });
 
   it('a mid-course learner gets the lesson in progress as the one new thing', () => {
@@ -120,22 +118,8 @@ describe('buildPlan: who gets what', () => {
     expect(item(buildPlan(p, FIXTURE_CATALOG, IN_SEASON), 'new').target).toEqual({ name: 'lesson', courseId: 'christmas-carols', lessonId: 'xm-fx-four' });
   });
 
-  it('a path-only learner gets the next path step, and yesterday\'s step as the song', () => {
-    const p = fixtureProfile({
-      pathCompleted: [LEARNING_PATH[0].id],
-      sessions: [session(PATH(0), at('2026-07-06')), session(PATH(1), at('2026-07-07'))],
-      songProgress: { [PATH(0)]: prog(PATH(0), 0.9, at('2026-07-06')), [PATH(1)]: prog(PATH(1), 0.5, at('2026-07-07')) },
-    });
-    const plan = buildPlan(p, FIXTURE_CATALOG, TODAY);
-    expect(kinds(plan)).toEqual(['warmup', 'new', 'song']);
-    expect(item(plan, 'new')).toMatchObject({ title: LEARNING_PATH[1].title, why: 'The next step on your learning path.', target: { name: 'practice', songId: PATH(1) } });
-    // The most recent path song is the new step itself, so the song is the one before it.
-    expect(item(plan, 'song').target).toEqual({ name: 'practice', songId: PATH(0) });
-    expect(item(plan, 'warmup').target).toEqual({ name: 'memory', songId: PATH(1) });
-  });
-
-  it('with the path walked and no course started, the recommended course\'s start is the new thing', () => {
-    const p = fixtureProfile({ pathCompleted: LEARNING_PATH.map((s) => s.id), sessions: [session('prog-pop-axis', at('2026-07-01'))] });
+  it('with no course started, the recommended course\'s start is the new thing', () => {
+    const p = fixtureProfile({ sessions: [session('prog-pop-axis', at('2026-07-01'))] });
     const fresh = item(buildPlan(p, FIXTURE_CATALOG, TODAY), 'new');
     expect(fresh.target.name).toBe('lesson');
     expect(fresh.target).toMatchObject({ courseId: 'first-steps' });
@@ -144,7 +128,7 @@ describe('buildPlan: who gets what', () => {
 
   it('nothing new left: the plan is just what there is (here: nothing at all)', () => {
     const lessons = Object.fromEntries(FIXTURE_CATALOG.allLessons().map((r) => [r.lesson.id, { done: '2026-06-01', score: 1, attempts: 1 }]));
-    const p = fixtureProfile({ pathCompleted: LEARNING_PATH.map((s) => s.id), lessons });
+    const p = fixtureProfile({ lessons });
     expect(buildPlan(p, FIXTURE_CATALOG, TODAY).items).toEqual([]);
     expect(planStatus(p, FIXTURE_CATALOG, TODAY)).toMatchObject({ entries: [], next: null, allDone: false, minutes: 0 });
   });
@@ -178,7 +162,6 @@ describe('buildPlan: songs', () => {
       activeSongIds: ['prog-pop-axis'],
       songProgress: { 'prog-pop-axis': prog('prog-pop-axis', 0.95, at('2026-07-07')) },
       sessions: [session('prog-pop-axis', at('2026-07-07'))],
-      pathCompleted: [LEARNING_PATH[0].id],
     });
     const plan = buildPlan(p, FIXTURE_CATALOG, TODAY);
     expect(kinds(plan)).toEqual(['warmup', 'new', 'song']);
@@ -193,16 +176,14 @@ describe('buildPlan: songs', () => {
       repertoire: [{ songId: 'prog-pop-axis', completedAt: at('2026-06-01') }],
       songProgress: { 'prog-sad-axis': prog('prog-sad-axis', 0.5, at('2026-07-07')), 'prog-pop-axis': prog('prog-pop-axis', 0.97, at('2026-06-01'), { stage: 'done' }) },
       sessions: [session('prog-sad-axis', at('2026-07-07'))],
-      pathCompleted: [LEARNING_PATH[0].id],
     });
     expect(item(buildPlan(base, FIXTURE_CATALOG, TODAY), 'high').target).toEqual({ name: 'practice', songId: 'prog-pop-axis' });
     const shaky = { ...base, songProgress: { ...base.songProgress, 'prog-pop-axis': prog('prog-pop-axis', 0.84, at('2026-06-01'), { stage: 'done' }) } };
     expect(kinds(buildPlan(shaky, FIXTURE_CATALOG, TODAY))).toEqual(['warmup', 'new', 'song']);
   });
 
-  it('no active songs: the most recent path / jam song that is not done; a plain library song is not picked', () => {
+  it('no active songs: the most recent jam that is not done; a plain library song is not picked', () => {
     const p = fixtureProfile({
-      pathCompleted: [LEARNING_PATH[0].id],
       sessions: [session(JAM, at('2026-07-05')), session('prog-folk', at('2026-07-07'))],
       songProgress: { [JAM]: prog(JAM, 0.7, at('2026-07-05')) },
     });
@@ -211,12 +192,6 @@ describe('buildPlan: songs', () => {
     expect(kinds(buildPlan(done, FIXTURE_CATALOG, TODAY))).toEqual(['warmup', 'new']);
   });
 
-  it('when the only recent path song IS the new item, the song item is dropped', () => {
-    const p = fixtureProfile({ sessions: [session(PATH(0), at('2026-07-07'))], songProgress: { [PATH(0)]: prog(PATH(0), 0.5, at('2026-07-07')) } });
-    const plan = buildPlan(p, FIXTURE_CATALOG, TODAY);
-    expect(item(plan, 'new').target).toEqual({ name: 'practice', songId: PATH(0) });
-    expect(kinds(plan)).toEqual(['warmup', 'new']);
-  });
 });
 
 describe('buildPlan: minutes follow settings.sessionMinutes', () => {
@@ -241,12 +216,12 @@ describe('todaysPlan: fixed for the day, new the next day', () => {
   it('returns the stored plan while its date is today, whatever happened since', () => {
     const before = fixtureProfile(THREE_SONGS);
     const stored = buildPlan(before, FIXTURE_CATALOG, TODAY);
-    // Played the stretch song and the path step today, and added a session: a fresh plan would differ.
+    // Played the stretch song and finished the new lesson today: a fresh plan would differ.
     const after: Profile = {
       ...before,
       today: stored,
-      pathCompleted: [LEARNING_PATH[0].id, LEARNING_PATH[1].id],
-      sessions: [...before.sessions, session(PATH(1), at(TODAY)), session('prog-pop-axis', at(TODAY, 11))],
+      lessons: { 'fs-fx-hello': { done: TODAY, score: 1, attempts: 1 } },
+      sessions: [...before.sessions, session('prog-pop-axis', at(TODAY, 11))],
       songProgress: { ...before.songProgress, 'someone-you-loved-chords': prog('someone-you-loved-chords', 0.99, at(TODAY)) },
     };
     expect(buildPlan({ ...after, today: undefined }, FIXTURE_CATALOG, TODAY).items).not.toEqual(stored.items);
@@ -268,7 +243,7 @@ describe('done detection', () => {
   const plan = buildPlan(base, FIXTURE_CATALOG, TODAY);
   const stored = (extra: Partial<Profile> = {}, done: string[] = []): Profile => ({ ...base, today: { ...plan, done }, ...extra });
 
-  it('practice items (new, song, high): a session on that song today — not yesterday, not another song', () => {
+  it('practice items (song, high): a session on that song today — not yesterday, not another song; the new lesson: finished today', () => {
     const song = item(plan, 'song');
     expect(isItemDone(song, plan, stored(), FIXTURE_CATALOG, TODAY)).toBe(false); // last played 6 July
     const other = stored({ sessions: [...base.sessions, session('prog-sad-axis', at(TODAY))] });
@@ -276,7 +251,7 @@ describe('done detection', () => {
     const played = stored({ sessions: [...base.sessions, session('someone-you-loved-chords', at(TODAY))] });
     expect(isItemDone(song, plan, played, FIXTURE_CATALOG, TODAY)).toBe(true);
     expect(isItemDone(item(plan, 'high'), plan, played, FIXTURE_CATALOG, TODAY)).toBe(false);
-    expect(isItemDone(item(plan, 'new'), plan, stored({ sessions: [...base.sessions, session(PATH(1), at(TODAY))] }), FIXTURE_CATALOG, TODAY)).toBe(true);
+    expect(isItemDone(item(plan, 'new'), plan, stored({ lessons: { 'fs-fx-hello': { done: TODAY, score: 1, attempts: 1 } } }), FIXTURE_CATALOG, TODAY)).toBe(true);
   });
 
   it('the memory game leaves no record: only its mark counts', () => {
@@ -344,7 +319,8 @@ describe('done detection', () => {
     expect(going.doneCount).toBe(2);
 
     const all = stored({
-      sessions: [...base.sessions, session('someone-you-loved-chords', at(TODAY)), session(PATH(1), at(TODAY, 11)), session('prog-pop-axis', at(TODAY, 12))],
+      sessions: [...base.sessions, session('someone-you-loved-chords', at(TODAY)), session('prog-pop-axis', at(TODAY, 12))],
+      lessons: { 'fs-fx-hello': { done: TODAY, score: 1, attempts: 1 } },
     }, ['warmup']);
     expect(planStatus(all, FIXTURE_CATALOG, TODAY)).toMatchObject({ allDone: true, next: null, doneCount: 4 });
   });
@@ -385,7 +361,7 @@ describe('flowing through the plan', () => {
 
   it('points at the next item that is not done and is not this screen\'s own', () => {
     const p: Profile = { ...base, today: { ...plan, done: ['warmup'] } };
-    const onNew = planFlow(p, FIXTURE_CATALOG, TODAY, { name: 'practice', songId: PATH(1) });
+    const onNew = planFlow(p, FIXTURE_CATALOG, TODAY, { name: 'lesson', lessonId: 'fs-fx-hello' });
     expect(onNew?.current?.kind).toBe('new');
     expect(onNew?.next?.kind).toBe('song');
     expect(onNew?.finished).toBe(false);
@@ -397,7 +373,8 @@ describe('flowing through the plan', () => {
     const p: Profile = {
       ...base,
       today: { ...plan, done: ['warmup'] },
-      sessions: [...base.sessions, session(PATH(1), at(TODAY)), session('someone-you-loved-chords', at(TODAY, 11)), session('prog-pop-axis', at(TODAY, 12))],
+      sessions: [...base.sessions, session('someone-you-loved-chords', at(TODAY, 11)), session('prog-pop-axis', at(TODAY, 12))],
+      lessons: { 'fs-fx-hello': { done: TODAY, score: 1, attempts: 1 } },
     };
     expect(planFlow(p, FIXTURE_CATALOG, TODAY, { name: 'practice', songId: 'prog-pop-axis' })).toMatchObject({ next: null, finished: true });
     expect(planFlow(p, FIXTURE_CATALOG, TODAY, { name: 'practice', songId: 'prog-folk' })).toBeNull();

@@ -196,7 +196,6 @@ export type RecapCard =
 /** "Probably known" when ALL listed conditions hold (absent → never). */
 export interface KnownIf {
   chords?: ChordSymbol[];                          // all in profile.chordsKnown
-  pathSteps?: string[];                            // all in profile.pathCompleted
   styles?: { styleId: string; mastery: number }[]; // patternMastery ≥ mastery
   lessons?: string[];                              // all done (profile.lessons)
 }
@@ -220,7 +219,7 @@ export interface Unit {
   id: string;            // globally unique, course prefix, no '--'
   title: string; summary: string; lessons: Lesson[]; check?: UnitCheck;
 }
-export type CourseIcon = 'keys' | 'theory' | 'colour' | 'boogie' | 'rhythm' | 'ear' | 'carol' | 'pedal';
+export type CourseIcon = 'keys' | 'theory' | 'colour' | 'boogie' | 'rhythm' | 'ear' | 'carol' | 'pedal' | 'loops';
 export interface Course {
   id: string; title: string; tagline: string; description: string; icon: CourseIcon;
   units: Unit[]; season?: SeasonWindow; forBeginners?: boolean;
@@ -243,7 +242,7 @@ export interface Catalog {
 export type TipAction =
   | { to: 'recap' } | { to: 'course'; courseId: string } | { to: 'lesson'; courseId: string; lessonId: string }
   | { to: 'practice'; songId: string; styleId?: string } | { to: 'memory'; songId: string }
-  | { to: 'colour'; songId: string } | { to: 'library' } | { to: 'path' };
+  | { to: 'colour'; songId: string } | { to: 'library' } | { to: 'jam' };
 export interface TechniqueTip {
   id: string; level: Level; title: string; text: string;          // title ≤ 40, text ≤ 160 chars
   action?: { label: string; target: TipAction }; season?: SeasonWindow; requires?: KnownIf;

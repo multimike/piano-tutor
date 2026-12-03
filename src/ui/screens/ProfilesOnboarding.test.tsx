@@ -1,7 +1,6 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { LEARNING_PATH } from '../../core/curriculum';
 import { MidiManager } from '../../midi/midiIO';
 import { useApp } from '../AppContext';
 import { createTestServices, pressKey, renderWithApp, settle } from '../testUtils';
@@ -72,7 +71,7 @@ describe('ProfilesScreen + OnboardingScreen', () => {
     expect(services.profiles.get(created.id)?.settings).toMatchObject({ keyboardLowest: 36, keyboardHighest: 96 });
     expect(services.profiles.get(created.id)?.settings.lights).toMatchObject({ lowest: 36, highest: 96 });
     fireEvent.click(screen.getByRole('button', { name: 'Yes, it lights up' }));
-    // The answer doesn't pull the learner out of the "first loop in a minute" flow…
+    // The answer doesn't pull the learner out of onboarding…
     expect(screen.queryByRole('button', { name: /Settings/ })).toBeNull();
     // No MIDI here: the lit-keys set-up waits for the keyboard (and can be left for later).
     expect(screen.getByText(/we'll set up the lights as soon as it shows up/)).toBeTruthy();
@@ -87,10 +86,12 @@ describe('ProfilesScreen + OnboardingScreen', () => {
 
     // Step 3: play.
     expect(screen.getByRole('heading', { level: 1, name: "Let's play" })).toBeTruthy();
+    expect(screen.getByRole('heading', { name: 'Have you played the piano before?' })).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Never' }));
     const resume = vi.spyOn(services.audio, 'resume');
-    fireEvent.click(screen.getByRole('button', { name: /Play my first chord loop/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Start First Steps/ }));
     expect(resume).toHaveBeenCalled();
-    expect(currentScreen()).toEqual({ name: 'practice', songId: `path-${LEARNING_PATH[0].id}` });
+    expect(currentScreen()).toEqual({ name: 'lesson', courseId: 'first-steps', lessonId: 'fs-setup' });
   });
 
   it('a lit-keys "yes" picks the piano as the lights output (lights stay off until the check says they work)', async () => {
@@ -212,16 +213,20 @@ describe('ProfilesScreen + OnboardingScreen', () => {
     expect(exportFileName('🎹')).toBe('piano-tutor-profile.json');
   });
 
-  it('the last onboarding step also offers the First Steps course (and keeps the first-loop button)', () => {
+  it('the last onboarding step asks about experience: courses and Jam for anyone who has played before', () => {
     function Probe(): JSX.Element {
       const { screen: s } = useApp();
       return <output data-testid="screen">{JSON.stringify(s)}</output>;
     }
-    const { services } = renderWithApp(<><PlayStep headingId="ob-h" /><Probe /></>);
-    expect(screen.getByRole('button', { name: /Play my first chord loop/ }).className).toContain('btn-primary');
-    const resume = vi.spyOn(services.audio, 'resume');
-    fireEvent.click(screen.getByRole('button', { name: 'Start First Steps (no music reading)' }));
-    expect(resume).toHaveBeenCalled();
-    expect(currentScreen()).toEqual({ name: 'course', courseId: 'first-steps' });
+    renderWithApp(<><PlayStep headingId="ob-h" /><Probe /></>);
+    // Nothing to press until the question is answered.
+    expect(screen.queryByRole('button', { name: /Start First Steps|See the courses/ })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'Never' }));
+    expect(screen.getByRole('button', { name: /Start First Steps/ }).className).toContain('btn-primary');
+    fireEvent.click(screen.getByRole('button', { name: 'A little' }));
+    expect(screen.queryByRole('button', { name: /Start First Steps/ })).toBeNull();
+    expect(screen.getByRole('button', { name: /See the courses/ }).className).toContain('btn-primary');
+    fireEvent.click(screen.getByRole('button', { name: 'Open Jam' }));
+    expect(currentScreen()).toEqual({ name: 'jam' });
   });
 });

@@ -18,7 +18,7 @@ export function tipScreen(t: TipAction): Screen {
     case 'memory': return { name: 'memory', songId: t.songId };
     case 'colour': return { name: 'colour', songId: t.songId };
     case 'library': return { name: 'library' };
-    case 'path': return { name: 'path' };
+    case 'jam': return { name: 'jam' };
     default: {
       const never: never = t;
       throw new Error(`Unknown tip action ${JSON.stringify(never)}`);

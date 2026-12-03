@@ -21,7 +21,7 @@ import { RecapScreen } from './RecapScreen';
 
 vi.mock('../../courses/registry', async () => (await import('./lesson/testCourse')).mockRegistry());
 
-const PATH_SONG = 'path-pop-whole-c';
+const JAM_SONG = 'jam-pop-axis--C--whole';
 const POP = 'prog-pop-axis';
 const today = () => localDate(new Date());
 
@@ -35,7 +35,7 @@ const ITEMS: Record<string, TodayItem> = {
   recap: { id: 'warmup', kind: 'warmup', title: 'Quick recap', why: 'A few quick cards.', minutes: 2, target: { name: 'recap' } },
   memory: { id: 'warmup', kind: 'warmup', title: 'Memory game: The Pop Axis loop', why: 'Listen, then play it back.', minutes: 2, target: { name: 'memory', songId: POP } },
   lesson: { id: 'new', kind: 'new', title: 'Basics', why: 'The next lesson in Test Course.', minutes: 4, target: { name: 'lesson', courseId: 'tc', lessonId: 'tc-basics' }, from: '' },
-  path: { id: 'new', kind: 'new', title: 'Your first chord loop', why: 'The next step on your learning path.', minutes: 4, target: { name: 'practice', songId: PATH_SONG } },
+  jam: { id: 'new', kind: 'new', title: 'Your first chord loop', why: 'One more go at a song you played lately.', minutes: 4, target: { name: 'practice', songId: JAM_SONG } },
   song: { id: 'song', kind: 'song', title: 'The Pop Axis loop', why: 'A little more time with your song.', minutes: 4, target: { name: 'practice', songId: POP } },
 };
 const plan = (...items: TodayItem[]): TodayPlan => ({ date: today(), items, done: [] });
@@ -60,7 +60,7 @@ const noStrip = () => {
 // ─── Practice ────────────────────────────────────────────────────────────────
 
 function stepMidis(stepIndex: number): number[] {
-  const song = findSong(PATH_SONG)!;
+  const song = findSong(JAM_SONG)!;
   const arr = arrange(song.chart, song.defaultStyleId);
   return [...new Set(playerNotes(arr.steps[stepIndex % arr.steps.length], 'both').map(n => n.midi))];
 }
@@ -88,7 +88,7 @@ function playFor(services: Services, minutes: number): void {
 
 describe("Today's session: practice", () => {
   it('opened as a plan item, the time nudge uses the item\'s minutes and points at the next item; the summary goes straight there', async () => {
-    const { services, id } = setup(<PracticeScreen songId={PATH_SONG} />, plan(ITEMS.path, ITEMS.song));
+    const { services, id } = setup(<PracticeScreen songId={JAM_SONG} />, plan(ITEMS.jam, ITEMS.song));
     await settle();
     playFor(services, 4);
     const nudge = screen.getByRole('status', { name: 'End on a high' });
@@ -106,7 +106,7 @@ describe("Today's session: practice", () => {
   });
 
   it('outside the plan nothing changes: the nudge waits for the whole session length, and the summary has no strip', async () => {
-    const { services } = setup(<PracticeScreen songId={PATH_SONG} />);
+    const { services } = setup(<PracticeScreen songId={JAM_SONG} />);
     await settle();
     playFor(services, 4);
     expect(screen.queryByRole('status', { name: 'End on a high' })).toBeNull();
@@ -120,7 +120,7 @@ describe("Today's session: practice", () => {
   });
 
   it('a song that is not in the plan keeps the usual nudge, and its summary offers nothing from the plan', async () => {
-    const { services } = setup(<PracticeScreen songId={PATH_SONG} />, plan(ITEMS.song));
+    const { services } = setup(<PracticeScreen songId={JAM_SONG} />, plan(ITEMS.song));
     await settle();
     playFor(services, 4);
     expect(screen.queryByRole('status', { name: 'End on a high' })).toBeNull();
@@ -130,7 +130,7 @@ describe("Today's session: practice", () => {
   });
 
   it('after the last item: "That\'s today\'s session done." with a way home', async () => {
-    const { services } = setup(<PracticeScreen songId={PATH_SONG} />, plan(ITEMS.path));
+    const { services } = setup(<PracticeScreen songId={JAM_SONG} />, plan(ITEMS.jam));
     await settle();
     playFor(services, 4);
     // The last item: its own minutes, the old closing words.
@@ -191,7 +191,7 @@ describe("Today's session: lesson completion", () => {
 
 describe("Today's session: recap end", () => {
   it('a finished run ticks the warm-up (even with a card still due) and offers the next item', async () => {
-    const { services, id } = setup(<RecapScreen />, plan(ITEMS.recap, ITEMS.path), (s, pid) => {
+    const { services, id } = setup(<RecapScreen />, plan(ITEMS.recap, ITEMS.jam), (s, pid) => {
       s.profiles.scheduleCards(pid, ['tc-basics:c1', 'tc-basics:c2'], addDays(today(), -3), 1);
     });
     await settle();
@@ -210,11 +210,11 @@ describe("Today's session: recap end", () => {
     expect(screen.getByRole('button', { name: 'Back to courses' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Home' })).toBeTruthy();
     fireEvent.click(nextButton('Your first chord loop', 4));
-    expect(probe()).toEqual({ name: 'practice', songId: PATH_SONG });
+    expect(probe()).toEqual({ name: 'practice', songId: JAM_SONG });
   });
 
   it('a practice run ("Practise a few anyway") changes nothing in the plan', async () => {
-    const { services, id } = setup(<RecapScreen />, plan(ITEMS.memory, ITEMS.path), (s, pid) => {
+    const { services, id } = setup(<RecapScreen />, plan(ITEMS.memory, ITEMS.jam), (s, pid) => {
       s.profiles.scheduleCards(pid, ['tc-basics:c1'], today(), 2); // due in 3 days
     });
     await settle();
@@ -253,12 +253,12 @@ describe("Today's session: memory game", () => {
   }
 
   it('a round won ticks the warm-up and offers the next item; the game carries on as before', async () => {
-    const { services, id } = await winARound(plan(ITEMS.memory, ITEMS.path));
+    const { services, id } = await winARound(plan(ITEMS.memory, ITEMS.jam));
     expect(services.profiles.get(id)!.today?.done).toEqual(['warmup']);
     expect(screen.getByRole('button', { name: /next round/i })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Back' })).toBeTruthy();
     fireEvent.click(nextButton('Your first chord loop', 4));
-    expect(probe()).toEqual({ name: 'practice', songId: PATH_SONG });
+    expect(probe()).toEqual({ name: 'practice', songId: JAM_SONG });
   });
 
   it('as the last item it closes the session; without a plan it shows nothing new', async () => {

@@ -6,9 +6,9 @@
  * or the touch / note length could be judged against the style's feel. Advice only.
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { getPathStep, nextPathStep, allSongs } from '../../../core/curriculum';
+import { allSongs } from '../../../core/curriculum';
 import { comboOfSongId } from '../../../core/jams';
-import type { PathStep, Recording, Song } from '../../../core/types';
+import type { Recording, Song } from '../../../core/types';
 import { GUIDE_LEVELS } from '../../../lights/guide';
 import {
   assessStruggle, encouragement, isMeaningfulSession, median, overnightEffect, soundFeedback, STAGE_INFO, suggestSwitch, transitionReport,
@@ -16,7 +16,7 @@ import {
 import { useApp, useProfile } from '../../AppContext';
 import { StageBadge, StatTile } from '../../components/common';
 import { TodayNext } from '../../components/TodayNext';
-import { formatMs, gapText, isExerciseSong, isPathSong, pct, transitionAdvice } from './helpers';
+import { formatMs, gapText, isExerciseSong, pct, transitionAdvice } from './helpers';
 import type { SessionResult } from './usePracticeSession';
 import { WhereNext } from './WhereNext';
 
@@ -28,7 +28,6 @@ export interface SummaryProps {
   transpose?: number;
 }
 
-const PATH_PASS = 0.85;
 
 export function PracticeSummary({ song, result, onAgain, transpose = 0 }: SummaryProps): JSX.Element {
   const { services, navigate, toast, unlockAudio } = useApp();
@@ -64,24 +63,8 @@ export function PracticeSummary({ song, result, onAgain, transpose = 0 }: Summar
     services.lights?.celebrate();
   }, [stageUp, services]);
 
-  // Learning-path step completion.
-  const [nextStep, setNextStep] = useState<PathStep | null>(null);
-  // Only a meaningful session (about one full pass of the loop) can finish a step or offer to keep a song.
+  // Only a meaningful session (about one full pass of the loop) can offer to keep a song.
   const meaningful = isMeaningfulSession(stats);
-  const isPath = isPathSong(songId);
-  const pathStepId = isPath ? songId.slice('path-'.length) : null;
-  const isPathStep = pathStepId !== null && getPathStep(pathStepId) !== undefined;
-  const pathPassed = isPathStep && meaningful && stats.accuracy >= PATH_PASS - 1e-9 && stats.stepsTotal > 0;
-  const pathTooShort = isPathStep && !meaningful && !profile.pathCompleted.includes(pathStepId);
-  useEffect(() => {
-    if (!pathPassed || !pathStepId) return;
-    try {
-      const after = services.profiles.completePathStep(profile.id, pathStepId);
-      setNextStep(nextPathStep(after));
-    } catch {
-      setNextStep(null);
-    }
-  }, [pathPassed, pathStepId, profile.id, services]);
 
   // "Day 1 vs today".
   const [pair, setPair] = useState<{ first: Recording; latest: Recording } | null>(null);
@@ -114,7 +97,7 @@ export function PracticeSummary({ song, result, onAgain, transpose = 0 }: Summar
 
   const isActive = profile.activeSongIds.includes(songId);
   const inRepertoire = profile.repertoire.some(r => r.songId === songId);
-  // Path and course exercises live on the path / in their lesson: they never take an active-song slot or join the repertoire.
+  // Course exercises live in their lesson: they never take an active-song slot or join the repertoire.
   const isExercise = isExerciseSong(songId);
   const offerActive = !isExercise && meaningful && !isActive && !inRepertoire && progressAfter.stage !== 'done';
   const offerRepertoire = !isExercise && progressAfter.stage === 'done' && !inRepertoire;
@@ -177,21 +160,8 @@ export function PracticeSummary({ song, result, onAgain, transpose = 0 }: Summar
         </section>
       )}
 
-      {(pathPassed || pathTooShort || offerActive || offerRepertoire) && (
+      {(offerActive || offerRepertoire) && (
         <section className="card pr-next" aria-label="What's next">
-          {pathPassed && (
-            <div className="row-between">
-              <p className="pr-next-text"><span aria-hidden="true">✓ </span>Path step done — {song.title}.</p>
-              {nextStep && (
-                <button type="button" className="btn btn-primary" onClick={() => navigate({ name: 'practice', songId: `path-${nextStep.id}` })}>
-                  Next step: {nextStep.title}
-                </button>
-              )}
-            </div>
-          )}
-          {pathTooShort && (
-            <p className="pr-next-text">Play the loop all the way through to finish this step.</p>
-          )}
           {offerRepertoire && (
             <div className="row-between">
               <p className="pr-next-text">You can play this one for real now.</p>

@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest';
 import type { Chord, ChordQuality, KeyName, NoteEvent, Progression } from './types';
 import { KEYS, chartFromNumerals, chordSymbol, keyToPc, romanToChord } from './theory';
 import { STYLES, arrange, hasStyle } from './patterns';
-import { ALL_PROGRESSIONS, LEARNING_PATH, PROGRESSIONS, findProgression, jamSong, playableKeys } from './curriculum';
+import { ALL_PROGRESSIONS, PROGRESSIONS, findProgression, jamSong, playableKeys } from './curriculum';
 import { MORE_PROGRESSIONS, PROGRESSION_GROUPS, PROGRESSION_META } from './progressionLibrary';
 
 const ID_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
@@ -46,7 +46,7 @@ const EXPECTED_HOME: Record<string, string> = {
 };
 
 describe('MORE_PROGRESSIONS', () => {
-  it('has 26 entries with unique, well-formed ids that never clash with the path progressions', () => {
+  it('has 26 entries with unique, well-formed ids that never clash with the core progressions', () => {
     expect(MORE_PROGRESSIONS).toHaveLength(26);
     const ids = MORE_PROGRESSIONS.map((p) => p.id);
     expect(new Set(ids).size).toBe(26);
@@ -63,13 +63,13 @@ describe('MORE_PROGRESSIONS', () => {
     expect(MORE_PROGRESSIONS.map((p) => p.order)).toEqual(Array.from({ length: 26 }, (_, i) => 101 + i));
   });
 
-  it('is library-only: never on the learning path, and PROGRESSIONS is still the 10 path ones', () => {
+  it('is library-only: never one of the 10 core PROGRESSIONS', () => {
     expect(PROGRESSIONS).toHaveLength(10);
     const lib = new Set(MORE_PROGRESSIONS.map((p) => p.id));
-    for (const s of LEARNING_PATH) expect(lib.has(s.progressionId), s.id).toBe(false);
+    for (const p of PROGRESSIONS) expect(lib.has(p.id), p.id).toBe(false);
   });
 
-  it('ALL_PROGRESSIONS = path then library; findProgression covers both tiers', () => {
+  it('ALL_PROGRESSIONS = core then library; findProgression covers both tiers', () => {
     expect(ALL_PROGRESSIONS).toHaveLength(36);
     expect(ALL_PROGRESSIONS.map((p) => p.id)).toEqual([...PROGRESSIONS, ...MORE_PROGRESSIONS].map((p) => p.id));
     for (const p of ALL_PROGRESSIONS) expect(findProgression(p.id)).toBe(p);

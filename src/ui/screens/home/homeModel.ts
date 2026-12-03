@@ -1,49 +1,13 @@
 /**
  * Pure helpers behind the Home screen (no React, no browser APIs) so they are easy to test.
  */
-import { LEARNING_PATH, findSong, nextPathStep } from '../../../core/curriculum';
-import type { PathStep, Profile, Song, SongStage } from '../../../core/types';
+import type { Profile, SongStage } from '../../../core/types';
 import { isExerciseSongId } from '../../../core/songIds';
 import { localDate } from '../../../practice/coach';
 
-// ─── Continue target ─────────────────────────────────────────────────────────
-
-export type ContinueTarget =
-  | { kind: 'first'; step: PathStep; songId: string }
-  | { kind: 'song'; song: Song; songId: string; lastPracticed?: string }
-  | { kind: 'path'; step: PathStep; songId: string }
-  | { kind: 'library' };
-
-export const pathSongId = (step: PathStep): string => `path-${step.id}`;
-
-/** Active song ids without exercise songs (`path-` and `course-` ids never take an active slot). */
+/** Active song ids without exercise songs (`course-` ids never take an active slot). */
 export function activeSongIds(profile: Profile): string[] {
   return profile.activeSongIds.filter(id => !isExerciseSongId(id));
-}
-
-/**
- * Where "carry on" leads (Home's top card is Today's session now — practice/todaySession — which plans
- * with nextPathStep and the active songs directly; this stays as the plain "what was I doing" answer):
- *  - brand-new profile (no sessions, nothing completed) → the first path step;
- *  - otherwise the most recently practised song that is still active;
- *  - otherwise the next learning-path step;
- *  - otherwise (path finished, nothing active) → the library.
- */
-export function continueTarget(profile: Profile): ContinueTarget {
-  if (profile.sessions.length === 0 && profile.pathCompleted.length === 0 && LEARNING_PATH.length > 0) {
-    const step = LEARNING_PATH[0];
-    return { kind: 'first', step, songId: pathSongId(step) };
-  }
-  const active = new Set(activeSongIds(profile));
-  for (let i = profile.sessions.length - 1; i >= 0; i--) {
-    const id = profile.sessions[i].songId;
-    if (!active.has(id)) continue;
-    const song = findSong(id, profile);
-    if (song) return { kind: 'song', song, songId: id, lastPracticed: profile.songProgress[id]?.lastPracticed ?? profile.sessions[i].startedAt };
-  }
-  const step = nextPathStep(profile);
-  if (step) return { kind: 'path', step, songId: pathSongId(step) };
-  return { kind: 'library' };
 }
 
 // ─── Active song roles ───────────────────────────────────────────────────────

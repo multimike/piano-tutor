@@ -1,6 +1,5 @@
 import { describe, it, expect } from 'vitest';
 import type { CourseProgress, LessonRecord, Profile, SessionStats, SessionSummary } from '../core/types';
-import { LEARNING_PATH } from '../core/curriculum';
 import {
   checkOutcome,
   estimateLevel,
@@ -66,10 +65,7 @@ describe('estimateLevel', () => {
     expect(estimateLevel(fixtureProfile(), FIXTURE_CATALOG)).toEqual({ level: 1, beginner: true, reasons: [] });
   });
 
-  it('level 2 from path steps, chords, mastered styles or level-2 lessons', () => {
-    const path6 = LEARNING_PATH.slice(0, 6).map((s) => s.id);
-    expect(estimateLevel(fixtureProfile({ pathCompleted: path6 }), FIXTURE_CATALOG).level).toBe(2);
-    expect(estimateLevel(fixtureProfile({ pathCompleted: [...path6.slice(0, 5), 'not-a-step'] }), FIXTURE_CATALOG).level).toBe(1);
+  it('level 2 from chords, mastered styles or level-2 lessons', () => {
     expect(estimateLevel(fixtureProfile({ chordsKnown: ['C', 'G', 'Am', 'F', 'Dm', 'Em'] }), FIXTURE_CATALOG).level).toBe(2);
     expect(estimateLevel(fixtureProfile({ patternMastery: { whole: 0.7, pulse: 0.8, bogus: 1 } }), FIXTURE_CATALOG).level).toBe(2);
     expect(estimateLevel(fixtureProfile({ patternMastery: { whole: 0.7, bogus: 1 } }), FIXTURE_CATALOG).level).toBe(1);
@@ -78,9 +74,7 @@ describe('estimateLevel', () => {
     expect(estimateLevel(fixtureProfile({ lessons: four }), cat).level).toBe(2);
   });
 
-  it('level 3 from 18 path steps, chords + advanced styles, or 6 level-3 lessons', () => {
-    const path18 = LEARNING_PATH.slice(0, 18).map((s) => s.id);
-    expect(estimateLevel(fixtureProfile({ pathCompleted: path18 }), FIXTURE_CATALOG).level).toBe(3);
+  it('level 3 from chords + advanced styles, or 6 level-3 lessons', () => {
     const chords = ['C', 'G', 'Am', 'F', 'Dm', 'Em', 'D', 'A', 'E', 'Bb', 'Eb', 'Gm', 'Cm', 'Fm'];
     expect(estimateLevel(fixtureProfile({ chordsKnown: chords, patternMastery: { arpeggio: 0.8, swing: 0.75 } }), FIXTURE_CATALOG).level).toBe(3);
     expect(estimateLevel(fixtureProfile({ chordsKnown: chords, patternMastery: { whole: 0.8, pulse: 0.75 } }), FIXTURE_CATALOG).level).toBe(2);
@@ -97,11 +91,8 @@ describe('estimateLevel', () => {
     expect(estimateLevel(fixtureProfile({ lessons: screen }), cat).level).toBe(3);
   });
 
-  it('beginner flag: level 1, < 3 path steps, < 5 sessions, First Steps not all done', () => {
-    const path2 = LEARNING_PATH.slice(0, 2).map((s) => s.id);
-    expect(estimateLevel(fixtureProfile({ pathCompleted: path2 }), FIXTURE_CATALOG).beginner).toBe(true);
-    const path3 = LEARNING_PATH.slice(0, 3).map((s) => s.id);
-    expect(estimateLevel(fixtureProfile({ pathCompleted: path3 }), FIXTURE_CATALOG).beginner).toBe(false);
+  it('beginner flag: level 1, < 5 sessions, First Steps not all done', () => {
+    expect(estimateLevel(fixtureProfile({ sessions: [summary({ id: 's0' })] }), FIXTURE_CATALOG).beginner).toBe(true);
     const sessions = Array.from({ length: 5 }, (_, i) => summary({ id: `s${i}` }));
     expect(estimateLevel(fixtureProfile({ sessions }), FIXTURE_CATALOG).beginner).toBe(false);
     const allFs = Object.fromEntries(FS_IDS.map((id) => [id, rec()]));
@@ -110,15 +101,14 @@ describe('estimateLevel', () => {
 
   it('reasons are short, pluralised and at most 3', () => {
     const p = fixtureProfile({
-      pathCompleted: LEARNING_PATH.slice(0, 7).map((s) => s.id),
       chordsKnown: ['C'],
       patternMastery: { whole: 0.9 },
-      lessons: { 'fs-fx-hello': rec() },
+      lessons: { 'fs-fx-hello': rec(), 'fs-fx-ear': rec() },
     });
     expect(estimateLevel(p, FIXTURE_CATALOG).reasons).toEqual([
-      "You've finished 7 learning-path steps",
       'You know 1 chord',
       "You're comfortable with 1 accompaniment style",
+      "You've finished 2 course lessons",
     ]);
   });
 });
@@ -127,7 +117,7 @@ describe('knownIf, recommendedStart, lessonState', () => {
   it('isProbablyKnown needs every listed condition', () => {
     expect(isProbablyKnown(lesson('fs-fx-c-chord'), fixtureProfile())).toBe(false);
     expect(isProbablyKnown(lesson('fs-fx-c-chord'), fixtureProfile({ chordsKnown: ['C'] }))).toBe(true);
-    expect(isProbablyKnown(lesson('fs-fx-loop'), fixtureProfile({ pathCompleted: ['pop-whole-c'] }))).toBe(true);
+    expect(isProbablyKnown(lesson('fs-fx-loop'), fixtureProfile({ patternMastery: { whole: 0.8 } }))).toBe(true);
     expect(isProbablyKnown(lesson('xm-fx-three'), fixtureProfile({ patternMastery: { waltz: 0.79 } }))).toBe(false);
     expect(isProbablyKnown(lesson('xm-fx-three'), fixtureProfile({ patternMastery: { waltz: 0.8 } }))).toBe(true);
     expect(isProbablyKnown(lesson('fs-fx-hello'), fixtureProfile({ chordsKnown: ['C'] }))).toBe(false); // no knownIf
@@ -149,7 +139,8 @@ describe('knownIf, recommendedStart, lessonState', () => {
   });
 
   it('the level never moves the start', () => {
-    const expert = fixtureProfile({ pathCompleted: LEARNING_PATH.map((s) => s.id), sessions: [] });
+    const chords = ['C', 'G', 'Am', 'F', 'Dm', 'Em', 'D', 'A', 'E', 'Bb', 'Eb', 'Gm', 'Cm', 'Fm'];
+    const expert = fixtureProfile({ chordsKnown: chords, patternMastery: { arpeggio: 0.8, swing: 0.8 }, sessions: [] });
     expect(estimateLevel(expert, FIXTURE_CATALOG).level).toBe(3);
     expect(recommendedStart(FIXTURE_FIRST_STEPS, expert)).toEqual({ lessonId: 'fs-fx-hello', reason: 'new' });
   });
@@ -195,10 +186,10 @@ describe('knownIf, recommendedStart, lessonState', () => {
     const next = fixtureProfile({ chordsKnown: ['C'], lessons: { 'fs-fx-hello': rec() } });
     expect(recommendedStart(FIXTURE_FIRST_STEPS, next)).toEqual({ lessonId: 'fs-fx-loop', reason: 'next' });
     expect(lessonState(FIXTURE_FIRST_STEPS, lesson('fs-fx-c-chord'), next, 'fs-fx-loop')).toBe('known');
-    const both = fixtureProfile({ chordsKnown: ['C'], pathCompleted: ['pop-whole-c'], lessons: { 'fs-fx-hello': rec() } });
+    const both = fixtureProfile({ chordsKnown: ['C'], patternMastery: { whole: 0.8 }, lessons: { 'fs-fx-hello': rec() } });
     expect(recommendedStart(FIXTURE_FIRST_STEPS, both)).toEqual({ lessonId: 'fs-fx-ear', reason: 'next' });
     // Only probably-known lessons left: fall back to them.
-    const left = fixtureProfile({ chordsKnown: ['C'], pathCompleted: ['pop-whole-c'], lessons: { 'fs-fx-hello': rec(), 'fs-fx-ear': rec() } });
+    const left = fixtureProfile({ chordsKnown: ['C'], patternMastery: { whole: 0.8 }, lessons: { 'fs-fx-hello': rec(), 'fs-fx-ear': rec() } });
     expect(recommendedStart(FIXTURE_FIRST_STEPS, left)).toEqual({ lessonId: 'fs-fx-c-chord', reason: 'remaining' });
     const placed = fixtureProfile({ chordsKnown: ['C'], courses: { 'first-steps': course({ placement: 'fs-fx-c-chord' }) } });
     expect(recommendedStart(FIXTURE_FIRST_STEPS, placed)).toEqual({ lessonId: 'fs-fx-loop', reason: 'placement' });

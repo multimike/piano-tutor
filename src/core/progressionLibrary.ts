@@ -1,6 +1,6 @@
 /**
- * The progression catalogue for Jam: display groups, the library-only progressions (order 101+, never
- * on the learning path) and catalogue metadata for every progression (path and library).
+ * The progression catalogue for Jam: display groups, the library-only progressions (order 101+, not
+ * among the core ten) and catalogue metadata for every progression (core and library).
  *
  * Rules (checked by progressionLibrary.test.ts):
  *  - chord charts only — never a song title, melody or lyric (see the curriculum.ts header); `heardIn`
@@ -27,7 +27,7 @@ export const PROGRESSION_GROUPS: ProgressionGroup[] = [
 ];
 
 /**
- * Library-only progressions (order 101+). Never on LEARNING_PATH. Sorted by `order`.
+ * Library-only progressions (order 101+), not among the core ten. Sorted by `order`.
  * Reached through Jam (any key, any pattern); they have no `prog-<id>` built-in song.
  */
 export const MORE_PROGRESSIONS: Progression[] = [
@@ -333,7 +333,7 @@ const meta = (
 ): ProgressionMeta => ({ group, level, heardIn, suggested });
 
 /**
- * Metadata for every progression in ALL_PROGRESSIONS (path and library), keyed by id.
+ * Metadata for every progression in ALL_PROGRESSIONS (core and library), keyed by id.
  * `level`: 1–2 Easy, 3 Medium, 4–5 Hard. `heardIn`: genre/era only, never a song title.
  * `suggested`: 1–3 style ids that sound great with it, best first.
  */

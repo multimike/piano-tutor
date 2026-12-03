@@ -1,7 +1,7 @@
 import { describe, it, expect, vi } from 'vitest';
-import type { KeyName, PathStep, Profile, Song } from './types';
+import type { KeyName, Profile, Song } from './types';
 import type { Course } from '../courses/types';
-import { chartFromSymbols, chartSymbols, keyToPc } from './theory';
+import { chartFromSymbols, chartSymbols } from './theory';
 import { STYLES, getStyle } from './patterns';
 import { CHRISTMAS_SONGS } from './carols';
 import { SWEDISH_CHRISTMAS_SONGS } from './julsanger';
@@ -9,19 +9,15 @@ import { courseSongId, isExerciseSongId } from './songIds';
 import { CATALOG } from '../courses/registry';
 import {
   BUILTIN_SONGS,
-  LEARNING_PATH,
   PROGRESSIONS,
   allSongs,
   chartPlayableKeys,
   comfortableBpm,
   findSong,
-  getPathStep,
   getProgression,
-  nextPathStep,
   playableKeys,
   playableProgressions,
   relatedSongs,
-  songForPathStep,
   songNumerals,
 } from './curriculum';
 
@@ -108,7 +104,6 @@ function makeProfile(over: Partial<Profile> = {}): Profile {
     songProgress: {},
     patternMastery: {},
     chordsKnown: [],
-    pathCompleted: [],
     colourTechniquesTried: [],
     practiceLog: [],
     sessions: [],
@@ -190,11 +185,6 @@ describe('PROGRESSIONS', () => {
     expect(() => getProgression('nope')).toThrow();
   });
 
-  it('order matches the order progressions first appear on the learning path', () => {
-    const firstSeen: string[] = [];
-    for (const s of LEARNING_PATH) if (!firstSeen.includes(s.progressionId)) firstSeen.push(s.progressionId);
-    expect(firstSeen).toEqual([...PROGRESSIONS].sort((a, b) => a.order - b.order).map((p) => p.id));
-  });
 });
 
 // ─── Built-in songs ──────────────────────────────────────────────────────────
@@ -220,7 +210,7 @@ describe('BUILTIN_SONGS', () => {
     expect(BUILTIN_SONGS.slice(PROGRESSIONS.length + 1)).toEqual([...CHRISTMAS_SONGS, ...SWEDISH_CHRISTMAS_SONGS]);
   });
 
-  it('never lists generated exercise songs (path / course) as built-ins', () => {
+  it('never lists generated exercise songs (course steps) as built-ins', () => {
     expect(BUILTIN_SONGS.filter((s) => isExerciseSongId(s.id))).toEqual([]);
   });
 
@@ -297,152 +287,9 @@ describe('BUILTIN_SONGS', () => {
   });
 });
 
-// ─── Learning path ───────────────────────────────────────────────────────────
+// ─── Tempo ─────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────────
 
-describe('LEARNING_PATH', () => {
-  it('has 16–24 steps with unique ids and non-empty text', () => {
-    expect(LEARNING_PATH.length).toBeGreaterThanOrEqual(16);
-    expect(LEARNING_PATH.length).toBeLessThanOrEqual(24);
-    expect(new Set(LEARNING_PATH.map((s) => s.id)).size).toBe(LEARNING_PATH.length);
-    for (const s of LEARNING_PATH) {
-      expect(s.title.trim().length).toBeGreaterThan(0);
-      expect(s.goal.trim().length).toBeGreaterThan(20);
-    }
-  });
-
-  it('every styleId exists in STYLES and every progressionId in PROGRESSIONS', () => {
-    const progIds = new Set(PROGRESSIONS.map((p) => p.id));
-    for (const s of LEARNING_PATH) {
-      expect(STYLE_IDS.has(s.styleId), `${s.id} style ${s.styleId}`).toBe(true);
-      expect(progIds.has(s.progressionId), `${s.id} progression ${s.progressionId}`).toBe(true);
-    }
-  });
-
-  it("starts with pop-axis whole → half → pulse in C, then sad-axis pulse", () => {
-    const head = LEARNING_PATH.slice(0, 4).map((s) => [s.progressionId, s.styleId, s.key]);
-    expect(head).toEqual([
-      ['pop-axis', 'whole', 'C'],
-      ['pop-axis', 'half', 'C'],
-      ['pop-axis', 'pulse', 'C'],
-      ['sad-axis', 'pulse', 'C'],
-    ]);
-    expect(LEARNING_PATH[4]).toMatchObject({ progressionId: 'lift', styleId: 'pulse' });
-    expect(LEARNING_PATH[5]).toMatchObject({ progressionId: 'doo-wop', styleId: 'pulse' });
-  });
-
-  it('covers all progressions and the core style ladder', () => {
-    const progs = new Set(LEARNING_PATH.map((s) => s.progressionId));
-    for (const p of PROGRESSIONS) expect(progs.has(p.id)).toBe(true);
-    const styles = new Set(LEARNING_PATH.map((s) => s.styleId));
-    for (const id of ['whole', 'half', 'pulse', 'broken', 'waltz', 'pop8', 'ballad-push', 'arpeggio', 'reggae', 'swing']) {
-      expect(styles.has(id), id).toBe(true);
-    }
-    expect(LEARNING_PATH.find((s) => s.progressionId === 'jazz-251')?.styleId).toBe('swing');
-  });
-
-  it('changes the rhythm OR the chords at each step — never both, and never nothing', () => {
-    for (let i = 1; i < LEARNING_PATH.length; i++) {
-      const a = LEARNING_PATH[i - 1];
-      const b = LEARNING_PATH[i];
-      const styleChanged = a.styleId !== b.styleId;
-      const chordsChanged = a.progressionId !== b.progressionId || a.key !== b.key;
-      expect(styleChanged && chordsChanged, `${a.id} → ${b.id}`).toBe(false);
-      expect(styleChanged || chordsChanged, `${a.id} → ${b.id}`).toBe(true);
-    }
-  });
-
-  it('introduces new styles only on known progressions and new progressions only in known styles', () => {
-    const seenStyles = new Set<string>();
-    const seenProgs = new Set<string>();
-    LEARNING_PATH.forEach((s, i) => {
-      if (i > 0) {
-        if (!seenStyles.has(s.styleId)) expect(seenProgs.has(s.progressionId), s.id).toBe(true);
-        if (!seenProgs.has(s.progressionId)) expect(seenStyles.has(s.styleId), s.id).toBe(true);
-      }
-      seenStyles.add(s.styleId);
-      seenProgs.add(s.progressionId);
-    });
-  });
-
-  it('stays in C / G / F (or their relative minors) for the first half', () => {
-    const easySig = new Set([0, 7, 5]); // C, G, F major signatures
-    const sig = (s: PathStep): number => {
-      const tonic = keyToPc(s.key);
-      return prog(s.progressionId).mode === 'minor' ? (tonic + 3) % 12 : tonic;
-    };
-    const half = Math.ceil(LEARNING_PATH.length / 2);
-    for (const s of LEARNING_PATH.slice(0, half)) {
-      if (s.key === 'Db') continue; // the one deliberate "Someone You Loved" key step
-      expect(easySig.has(sig(s)), s.id).toBe(true);
-    }
-    // Later keys include D and Bb.
-    const keys = new Set(LEARNING_PATH.map((s) => s.key));
-    expect(keys.has('D')).toBe(true);
-    expect(keys.has('Bb')).toBe(true);
-  });
-
-  it("includes exactly one step in Db, on 'lift' (the Someone You Loved key)", () => {
-    const db = LEARNING_PATH.filter((s) => s.key === 'Db');
-    expect(db).toHaveLength(1);
-    expect(db[0].progressionId).toBe('lift');
-    expect(songSymbols(songForPathStep(db[0]), 4)).toEqual(['Db', 'Gb', 'Ab', 'Bbm']);
-  });
-
-  it('getPathStep finds by id', () => {
-    expect(getPathStep(LEARNING_PATH[3].id)).toBe(LEARNING_PATH[3]);
-    expect(getPathStep('missing')).toBeUndefined();
-  });
-});
-
-// ─── songForPathStep ─────────────────────────────────────────────────────────
-
-describe('songForPathStep', () => {
-  it('builds the first step as C G Am F whole notes in 4/4', () => {
-    const s = songForPathStep(LEARNING_PATH[0]);
-    expect(s.id).toBe(`path-${LEARNING_PATH[0].id}`);
-    expect(s.source).toBe('progression');
-    expect(s.defaultStyleId).toBe('whole');
-    expect(s.progressionId).toBe('pop-axis');
-    expect(s.chart.key).toBe('C');
-    expect(s.chart.beatsPerBar).toBe(4);
-    expect(songSymbols(s, 4)).toEqual(['C', 'G', 'Am', 'F']);
-    expect(s.chart.events[0]).toMatchObject({ startBeat: 0, beats: 4 });
-    expect(s.chart.totalBeats).toBe(64); // 4 chords × 4 repeats × 4 beats
-  });
-
-  it('every step song uses the step key, mode, style bar length and an in-range bpm', () => {
-    for (const step of LEARNING_PATH) {
-      const s = songForPathStep(step);
-      const st = getStyle(step.styleId);
-      const p = prog(step.progressionId);
-      expect(s.chart.key).toBe(step.key);
-      expect(s.chart.mode).toBe(p.mode);
-      expect(s.chart.beatsPerBar).toBe(st.beatsPerBar);
-      expect(s.chart.bpm).toBeGreaterThanOrEqual(st.bpmRange[0]);
-      expect(s.chart.bpm).toBeLessThanOrEqual(st.bpmRange[1]);
-      expect(s.chart.events.length % p.numerals.length).toBe(0);
-      expect(s.chart.totalBeats / s.chart.beatsPerBar).toBeGreaterThanOrEqual(16);
-    }
-  });
-
-  it('transposes concretely: folk in G, minor-fall in D minor, jazz in Bb, blues in Bb', () => {
-    const find = (p: string, k: KeyName) => LEARNING_PATH.find((s) => s.progressionId === p && s.key === k)!;
-    expect(songSymbols(songForPathStep(find('folk', 'G')), 4)).toEqual(['G', 'C', 'G', 'D']);
-    const mf = songForPathStep(find('minor-fall', 'D'));
-    expect(mf.chart.mode).toBe('minor');
-    expect(songSymbols(mf, 4)).toEqual(['Dm', 'C', 'Bb', 'A']);
-    expect(songSymbols(songForPathStep(find('jazz-251', 'Bb')), 3)).toEqual(['Cm7', 'F7', 'Bbmaj7']);
-    const blues = songForPathStep(find('blues', 'Bb'));
-    expect(songSymbols(blues, 12)).toEqual(['Bb7', 'Bb7', 'Bb7', 'Bb7', 'Eb7', 'Eb7', 'Bb7', 'Bb7', 'F7', 'Eb7', 'Bb7', 'F7']);
-  });
-
-  it('waltz steps get 3-beat bars', () => {
-    const w = LEARNING_PATH.find((s) => s.styleId === 'waltz')!;
-    const s = songForPathStep(w);
-    expect(s.chart.beatsPerBar).toBe(3);
-    expect(s.chart.events[1].startBeat).toBe(3);
-  });
-
+describe('comfortableBpm', () => {
   it('comfortableBpm sits inside every style range', () => {
     for (const st of STYLES) {
       const b = comfortableBpm(st.id);
@@ -463,13 +310,6 @@ describe('findSong / allSongs', () => {
     expect(findSong('imp-1')).toBeUndefined();
     expect(findSong('imp-1', makeProfile({ importedSongs: [imp] }))).toBe(imp);
     expect(findSong('nope', makeProfile())).toBeUndefined();
-  });
-
-  it('resolves path-<stepId> ids to the step song', () => {
-    const step = LEARNING_PATH[2];
-    const s = findSong(`path-${step.id}`);
-    expect(s?.defaultStyleId).toBe(step.styleId);
-    expect(findSong('path-does-not-exist')).toBeUndefined();
   });
 
   it('resolves course-<lessonId>--<stepId> ids to the lesson step song', () => {
@@ -523,27 +363,6 @@ describe('findSong / allSongs', () => {
     expect(all[all.length - 1]).toBe(imp);
   });
 });
-
-describe('nextPathStep', () => {
-  it('returns the first step for a new profile', () => {
-    expect(nextPathStep(makeProfile())).toBe(LEARNING_PATH[0]);
-  });
-
-  it('returns the first not-completed step in path order', () => {
-    const p = makeProfile({ pathCompleted: [LEARNING_PATH[0].id, LEARNING_PATH[1].id] });
-    expect(nextPathStep(p)).toBe(LEARNING_PATH[2]);
-    // Out-of-order completion: a gap earlier in the path comes first.
-    const gap = makeProfile({ pathCompleted: [LEARNING_PATH[0].id, LEARNING_PATH[2].id] });
-    expect(nextPathStep(gap)).toBe(LEARNING_PATH[1]);
-  });
-
-  it('ignores unknown ids and returns null when everything is done', () => {
-    expect(nextPathStep(makeProfile({ pathCompleted: ['bogus'] }))).toBe(LEARNING_PATH[0]);
-    expect(nextPathStep(makeProfile({ pathCompleted: LEARNING_PATH.map((s) => s.id) }))).toBeNull();
-  });
-});
-
-// ─── Playable progressions ───────────────────────────────────────────────────
 
 describe('chartPlayableKeys (a song\'s ✓ keys)', () => {
   it('lists the keys where every chord of the chart is known, in KEYS order', () => {
@@ -668,14 +487,5 @@ describe('relatedSongs / songNumerals', () => {
 
   it('jazz ii–V–I relates to the blues (I and V) via reduced numerals', () => {
     expect(relatedSongs(findSong('prog-jazz-251')!).map((s) => s.id)).toContain('prog-blues');
-  });
-});
-
-describe('path text matches the notes (regression)', () => {
-  it('D minor steps name the C# the A chord brings in, and D major does not present it as new', () => {
-    const goal = (id: string): string => LEARNING_PATH.find((s) => s.id === id)?.goal ?? '';
-    expect(goal('minorfall-arpeggio-dm')).toMatch(/C#/);
-    expect(goal('minorfall-arpeggio-dm')).not.toMatch(/same black key as F major/);
-    expect(goal('pop-reggae-d')).toMatch(/C# is the one you met in D minor/);
   });
 });

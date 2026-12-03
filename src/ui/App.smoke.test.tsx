@@ -99,9 +99,6 @@ describe('App smoke', () => {
     await settle();
     expect(mainHeading('Jam')).toBeTruthy();
 
-    fireEvent.click(within(nav).getByRole('button', { name: 'Path' }));
-    await settle();
-    expect(mainHeading('Your journey at the piano')).toBeTruthy();
 
     fireEvent.click(within(nav).getByRole('button', { name: 'Settings' }));
     await settle();
@@ -150,9 +147,6 @@ describe('App smoke', () => {
 
     await go({ name: 'onboarding' });
     expect(mainHeading('Connect your piano')).toBeTruthy();
-
-    await go({ name: 'path' });
-    expect(mainHeading('Your journey at the piano')).toBeTruthy();
 
     await go({ name: 'library' });
     expect(mainHeading('Library')).toBeTruthy();

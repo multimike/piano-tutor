@@ -69,8 +69,8 @@ step) and 1–3 recap cards.
 
 Optional fields:
 
-- `knownIf`: the lesson is "probably known" when **all** listed conditions hold (chords known, Learning
-  path steps done, style mastery, other lessons done). Probably-known lessons are skipped by the
+- `knownIf`: the lesson is "probably known" when **all** listed conditions hold (chords known, style
+  mastery, other lessons done). Probably-known lessons are skipped by the
   recommended start and offered a Quick check.
 - `helpfulFirst`: lesson ids that help first. It is a soft pointer shown as a link, never a lock. The ids
   must exist. On the Courses screen, a course whose starting lesson points to lessons not done yet (nor

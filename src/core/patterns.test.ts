@@ -566,8 +566,8 @@ describe('playerNotes / accompanimentNotes', () => {
 
 describe('arrange: regressions (music review)', () => {
   it('default arrangements stay on a 61-key keyboard (lowest LH note ≥ C2 = 36)', async () => {
-    const { LEARNING_PATH, BUILTIN_SONGS, songForPathStep } = await import('./curriculum');
-    const songs = [...LEARNING_PATH.map(songForPathStep), ...BUILTIN_SONGS];
+    const { BUILTIN_SONGS } = await import('./curriculum');
+    const songs = BUILTIN_SONGS;
     for (const song of songs) {
       for (const id of REQUIRED) {
         const a = arrange(song.chart, id);

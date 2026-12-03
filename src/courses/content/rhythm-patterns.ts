@@ -84,7 +84,7 @@ const RP_WHOLE: Lesson = {
   level: 1,
   minutes: 6,
   summary: 'Press each chord once and let it ring for the whole bar.',
-  knownIf: { pathSteps: ['pop-whole-c'] },
+  knownIf: { styles: [{ styleId: 'whole', mastery: 0.8 }] },
   steps: [
     {
       id: 'r1',
@@ -125,7 +125,7 @@ const RP_HALF: Lesson = {
   level: 1,
   minutes: 6,
   summary: 'Play the chord twice per bar: on 1 and on 3.',
-  knownIf: { pathSteps: ['pop-half-c'] },
+  knownIf: { styles: [{ styleId: 'half', mastery: 0.8 }] },
   steps: [
     {
       id: 'r1',
@@ -158,7 +158,7 @@ const RP_PULSE: Lesson = {
   level: 1,
   minutes: 7,
   summary: 'A chord on every count — a steady heartbeat for slow songs.',
-  knownIf: { pathSteps: ['pop-pulse-c'] },
+  knownIf: { styles: [{ styleId: 'pulse', mastery: 0.8 }] },
   steps: [
     {
       id: 'r1',
@@ -193,7 +193,7 @@ const RP_BROKEN: Lesson = {
   level: 1,
   minutes: 7,
   summary: 'Play the chord one note at a time: bottom, middle, top, middle.',
-  knownIf: { pathSteps: ['doowop-broken-c'] },
+  knownIf: { styles: [{ styleId: 'broken', mastery: 0.8 }] },
   steps: [
     {
       id: 'r1',
@@ -227,7 +227,7 @@ const RP_ARPEGGIO: Lesson = {
   level: 2,
   minutes: 9,
   summary: 'One flowing line that passes from the left hand to the right.',
-  knownIf: { pathSteps: ['soul-arpeggio-f'] },
+  knownIf: { styles: [{ styleId: 'arpeggio', mastery: 0.8 }] },
   helpfulFirst: ['rp-broken'],
   steps: [
     {
@@ -298,7 +298,7 @@ const RP_POP8: Lesson = {
   level: 2,
   minutes: 8,
   summary: 'Even 8th-note chords that push a song forward.',
-  knownIf: { pathSteps: ['pop-pop8-g'] },
+  knownIf: { styles: [{ styleId: 'pop8', mastery: 0.8 }] },
   steps: [
     {
       id: 'r1',
@@ -331,7 +331,7 @@ const RP_PUSH: Lesson = {
   level: 2,
   minutes: 8,
   summary: 'Bring the next chord in early, on the "&" of 4.',
-  knownIf: { pathSteps: ['pop-push-g'] },
+  knownIf: { styles: [{ styleId: 'ballad-push', mastery: 0.8 }] },
   steps: [
     {
       id: 'r1',
@@ -367,7 +367,7 @@ const RP_WALTZ: Lesson = {
   level: 2,
   minutes: 7,
   summary: 'Three counts per bar: oom-pah-pah.',
-  knownIf: { pathSteps: ['folk-waltz-g'] },
+  knownIf: { styles: [{ styleId: 'waltz', mastery: 0.8 }] },
   steps: [
     {
       id: 'r1',
@@ -439,7 +439,7 @@ const RP_REGGAE: Lesson = {
   level: 3,
   minutes: 9,
   summary: 'Short, crisp off-beat chords over a relaxed bass.',
-  knownIf: { pathSteps: ['minorfall-reggae-dm'] },
+  knownIf: { styles: [{ styleId: 'reggae', mastery: 0.8 }] },
   steps: [
     {
       id: 'r1',
@@ -473,7 +473,7 @@ const RP_SWING: Lesson = {
   level: 3,
   minutes: 9,
   summary: 'Jazz comping: swung chords off the beat.',
-  knownIf: { pathSteps: ['jazz-swing-bb'] },
+  knownIf: { styles: [{ styleId: 'swing', mastery: 0.8 }] },
   helpfulFirst: ['rp-shuffle'],
   steps: [
     {

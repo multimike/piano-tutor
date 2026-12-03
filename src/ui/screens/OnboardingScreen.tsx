@@ -1,6 +1,7 @@
 /**
  * Onboarding for a new profile — three short steps (connect, keyboard size + lit keys, play),
- * aimed at playing the first chord loop within about a minute. "Skip setup" goes straight home.
+ * ending on "Have you played the piano before?": a beginner starts First Steps, anyone else picks a course
+ * or opens Jam. "Skip setup" goes straight home.
  */
 import { useEffect, useId, useRef, useState } from 'react';
 import { useApp, useProfile } from '../AppContext';

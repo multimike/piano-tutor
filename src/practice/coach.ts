@@ -76,8 +76,8 @@ function accuracyOf(stats: SessionStats): number {
 /**
  * True when a session is long enough to count as real evidence of progress: at least
  * {@link MEANINGFUL_MIN_STEPS} player steps AND at least {@link MEANINGFUL_MIN_DURATION_MS} of playing.
- * One chord and then Stop is not meaningful, however accurate. Stage-ups, path steps, bests and the
- * adaptive tempo/guide should only react to meaningful sessions (the UI can reuse this for path steps).
+ * One chord and then Stop is not meaningful, however accurate. Stage-ups, bests and the
+ * adaptive tempo/guide should only react to meaningful sessions (the UI reuses it for its offers).
  */
 export function isMeaningfulSession(stats: SessionStats): boolean {
   const steps = Number.isFinite(stats.stepsTotal) ? stats.stepsTotal : 0;

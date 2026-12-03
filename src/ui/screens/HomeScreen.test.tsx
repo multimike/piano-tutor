@@ -1,14 +1,13 @@
 // @vitest-environment jsdom
 import { act, fireEvent, screen, within } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
-import { LEARNING_PATH } from '../../core/curriculum';
 import type { Profile, SessionSummary, SongProgress } from '../../core/types';
 import { localDate } from '../../practice/coach';
 import { useApp } from '../AppContext';
 import { createTestServices, renderWithApp } from '../testUtils';
 import { TEST_COURSES } from './courses/testCourses';
 import { HomeScreen } from './HomeScreen';
-import { activeSongIds, chordPreview, continueTarget, songRoles, weekDays } from './home/homeModel';
+import { activeSongIds, chordPreview, songRoles, weekDays } from './home/homeModel';
 
 // Courses come from a small fixture so the tip card does not depend on the real (growing) content.
 vi.mock('../../courses/registry', async () => (await import('./courses/testCourses')).testRegistry());
@@ -42,21 +41,23 @@ const checklist = (): [string, string][] => within(within(todayCard()).getByRole
   .map(li => [li.getAttribute('data-item') ?? '', li.classList.contains('is-done') ? 'done' : li.classList.contains('is-next') ? 'next' : 'todo']);
 
 describe('HomeScreen', () => {
-  it('greets a first-time profile and starts the first chord loop', () => {
+  it('greets a first-time profile and starts First Steps', () => {
     renderWithApp(ui);
     expect(screen.getByRole('heading', { level: 1 }).textContent).toContain('Sam');
-    // The first day's plan reads like the old welcome.
+    // The first day's plan reads as a welcome: First Steps' first lesson.
     const card = todayCard();
     expect(within(card).getByText('Welcome')).toBeTruthy();
-    expect(within(card).getByText('Play your first chord loop — takes a minute')).toBeTruthy();
-    expect(within(card).getByText('Your first chord loop')).toBeTruthy();
-    expect(within(card).getByText(/Four chords on the white keys\. The lights show you where/)).toBeTruthy();
+    expect(within(card).getByText('Start with First Steps — a few minutes at a time')).toBeTruthy();
+    expect(within(card).getByText('Get set up')).toBeTruthy();
+    expect(within(card).getByText(/Start here: find your way around the keys/)).toBeTruthy();
     expect(screen.getAllByRole('button', { name: 'Add from Library' })).toHaveLength(3);
     expect(screen.getByText(/A fresh week/)).toBeTruthy();
-    expect(screen.getByText(`0 of ${LEARNING_PATH.length} steps`)).toBeTruthy();
+    // The course card under "More to play".
+    const course = screen.getByRole('region', { name: 'First Steps' });
+    expect(within(course).getByText('0 of 3 lessons')).toBeTruthy();
 
     fireEvent.click(within(card).getByRole('button', { name: 'Start' }));
-    expect(current()).toEqual({ name: 'practice', songId: `path-${LEARNING_PATH[0].id}` });
+    expect(current()).toEqual({ name: 'lesson', courseId: 'first-steps', lessonId: 'fs-setup' });
   });
 
   it('starts today\'s session, shows roles and removes a song after confirming', () => {
@@ -74,13 +75,12 @@ describe('HomeScreen', () => {
         'prog-sad-axis': progress('prog-sad-axis', 0.6, now.toISOString()),
         'someone-you-loved-chords': progress('someone-you-loved-chords', 0.3),
       },
-      pathCompleted: ['pop-whole-c'],
       chordsKnown: ['C', 'G', 'Am', 'F'],
       practiceLog: [{ date: localDate(now), minutes: 10, sessions: 1 }],
     }));
     renderWithApp(ui, { services, withProfile: false });
 
-    // Today's session: warm up on the song played last, the next path step, the stretch song, the comfort song.
+    // Today's session: warm up on the song played last, the next lesson, the stretch song, the comfort song.
     expect(checklist()).toEqual([['warmup', 'next'], ['new', 'todo'], ['song', 'todo'], ['high', 'todo']]);
     expect(within(todayCard()).getByText('Memory game: The Sad Axis loop')).toBeTruthy();
     expect(within(todayCard()).getByText('Someone You Loved (chord loop)')).toBeTruthy();
@@ -122,28 +122,34 @@ describe('HomeScreen', () => {
     expect(checklist().map(([id]) => id)).toEqual(['warmup', 'new', 'song', 'high']);
   });
 
-  it('plans the next path step and lists the repertoire', () => {
+  it('plans the next lesson, shows the course card and lists the repertoire', () => {
     const services = createTestServices();
     const p = services.profiles.create('Ada');
     services.profiles.setLastProfileId(p.id);
-    services.profiles.completePathStep(p.id, LEARNING_PATH[0].id);
-    services.profiles.update(p.id, q => ({ ...q, repertoire: [{ songId: 'prog-folk', completedAt: new Date().toISOString() }] }));
+    const yesterday = localDate(new Date(Date.now() - 86_400_000));
+    services.profiles.update(p.id, q => ({
+      ...q,
+      lessons: { 'fs-setup': { done: yesterday, score: 1, attempts: 1 } },
+      courses: { 'first-steps': { startedAt: yesterday, lastActive: yesterday, checks: {} } },
+      repertoire: [{ songId: 'prog-folk', completedAt: new Date().toISOString() }],
+    }));
     renderWithApp(ui, { services, withProfile: false });
 
-    expect(checklist()).toEqual([['new', 'next']]);
-    expect(within(todayCard()).getByText('The next step on your learning path.')).toBeTruthy();
+    expect(checklist().map(([id]) => id)).toContain('new');
+    expect(within(todayCard()).getByText('The next lesson in First Steps.')).toBeTruthy();
     expect(within(todayCard()).queryByText('Welcome')).toBeNull();
-    fireEvent.click(within(todayCard()).getByRole('button', { name: 'Start' }));
-    expect(current()).toEqual({ name: 'practice', songId: `path-${LEARNING_PATH[1].id}` });
 
     fireEvent.click(screen.getByRole('button', { name: /Play .* again/ }));
     expect(current()).toEqual({ name: 'practice', songId: 'prog-folk' });
 
-    // The path card still starts the step and opens the whole path.
-    fireEvent.click(screen.getByRole('button', { name: 'Start this step' }));
-    expect(current()).toEqual({ name: 'practice', songId: `path-${LEARNING_PATH[1].id}` });
-    fireEvent.click(screen.getByRole('button', { name: 'See the whole path' }));
-    expect(current()).toEqual({ name: 'path' });
+    // The course card: progress, the next lesson, and a way to every course.
+    const course = screen.getByRole('region', { name: 'First Steps' });
+    expect(within(course).getByText('1 of 3 lessons')).toBeTruthy();
+    expect(within(course).getByText('The C chord')).toBeTruthy();
+    fireEvent.click(within(course).getByRole('button', { name: 'Continue' }));
+    expect(current()).toEqual({ name: 'lesson', courseId: 'first-steps', lessonId: 'fs-c-chord' });
+    fireEvent.click(within(course).getByRole('button', { name: 'All courses' }));
+    expect(current()).toEqual({ name: 'courses' });
   });
 });
 
@@ -151,7 +157,7 @@ describe('HomeScreen: Today\'s session', () => {
   const todayIso = (hour: number): string => { const d = new Date(); d.setHours(hour, 0, 0, 0); return d.toISOString(); };
   const yesterdayIso = (): string => new Date(Date.now() - 86_400_000).toISOString();
 
-  /** Three active songs, one path step done, played yesterday: a full four-item plan. */
+  /** Three active songs, played yesterday: a full four-item plan (the new thing is First Steps' first lesson). */
   function settled(sessionMinutes = 10) {
     const services = createTestServices();
     const p = services.profiles.create('Robin');
@@ -167,7 +173,6 @@ describe('HomeScreen: Today\'s session', () => {
         'prog-sad-axis': progress('prog-sad-axis', 0.6, earlier),
         'someone-you-loved-chords': progress('someone-you-loved-chords', 0.3),
       },
-      pathCompleted: ['pop-whole-c'],
     }));
     return { services, id: p.id };
   }
@@ -187,7 +192,7 @@ describe('HomeScreen: Today\'s session', () => {
       'Warm up · 2 min', 'Something new · 3 min', 'Your song · 3 min', 'End on a high · 2 min',
     ]);
     expect(items.map(li => li.querySelector('.hm-today-name')?.textContent)).toEqual([
-      'Memory game: The Sad Axis loop', LEARNING_PATH[1].title, 'Someone You Loved (chord loop)', 'The Pop Axis loop',
+      'Memory game: The Sad Axis loop', 'Get set up', 'Someone You Loved (chord loop)', 'The Pop Axis loop',
     ]);
     // The next item is marked in words and for assistive tech, and is the only one with its reason.
     expect(items[0].getAttribute('aria-current')).toBe('step');
@@ -237,11 +242,12 @@ describe('HomeScreen: Today\'s session', () => {
     act(() => { services.profiles.markTodayDone(id, 'warmup', localDate(new Date())); });
     expect(checklist()).toEqual([['warmup', 'done'], ['new', 'next'], ['song', 'todo'], ['high', 'todo']]);
     expect(within(todayCard()).getByText('Done')).toBeTruthy(); // in words, not colour only
-    expect(button().textContent).toContain(`Continue: ${LEARNING_PATH[1].title}`);
+    expect(button().textContent).toContain('Continue: Get set up');
     fireEvent.click(button());
-    expect(current()).toEqual({ name: 'practice', songId: `path-${LEARNING_PATH[1].id}` });
+    expect(current()).toEqual({ name: 'lesson', courseId: 'first-steps', lessonId: 'fs-setup' });
 
-    play(services, id, `path-${LEARNING_PATH[1].id}`, 9);
+    const today = localDate(new Date());
+    act(() => { services.profiles.update(id, q => ({ ...q, lessons: { ...q.lessons, 'fs-setup': { done: today, score: 1, attempts: 1 } } })); });
     expect(button().textContent).toContain('Continue: Someone You Loved (chord loop)');
     fireEvent.click(button());
     expect(current()).toEqual({ name: 'practice', songId: 'someone-you-loved-chords' });
@@ -281,7 +287,7 @@ describe('HomeScreen: Today\'s session', () => {
     renderWithApp(ui, { services, withProfile: false });
     expect(checklist()).toEqual([['warmup', 'next'], ['new', 'todo']]);
     expect(within(todayCard()).getByText('Quick recap')).toBeTruthy();
-    // Mid-course: the one new thing is the next lesson, not the path.
+    // Mid-course: the one new thing is the next lesson.
     expect(within(todayCard()).getByText('The C chord')).toBeTruthy();
     fireEvent.click(within(todayCard()).getByRole('button', { name: 'Start' }));
     expect(current()).toEqual({ name: 'recap' });
@@ -292,16 +298,17 @@ describe('HomeScreen: Today\'s session', () => {
     expect(current()).toEqual({ name: 'lesson', courseId: 'first-steps', lessonId: 'fs-c-chord' });
   });
 
-  it('the first day: welcome wording until the loop is played, then the finish line', () => {
+  it('the first day: welcome wording until the first lesson is done, then the finish line', () => {
     const { services, profile } = renderWithApp(ui);
     const card = todayCard();
     expect(within(card).getByRole('heading', { level: 2 }).textContent).toBe('Today’s session · about 3 min');
     expect(checklist()).toEqual([['new', 'next']]);
-    expect(within(card).getByRole('button', { name: 'Or start the First Steps course' })).toBeTruthy();
+    expect(within(card).getByRole('button', { name: 'Played before? See all courses' })).toBeTruthy();
     expect(services.profiles.get(profile!.id)?.today?.first).toBe(true);
 
+    const today = localDate(new Date());
     act(() => {
-      services.profiles.update(profile!.id, q => ({ ...q, sessions: [summary(`path-${LEARNING_PATH[0].id}`, todayIso(9))] }));
+      services.profiles.update(profile!.id, q => ({ ...q, lessons: { 'fs-setup': { done: today, score: 1, attempts: 1 } } }));
     });
     expect(within(todayCard()).getByText('That’s today done — lovely.')).toBeTruthy();
     expect(within(todayCard()).queryByText('Welcome')).toBeNull();
@@ -334,7 +341,6 @@ describe('HomeScreen: Today\'s session', () => {
     const done = { done: '2026-01-01', score: 1, attempts: 1 };
     services.profiles.update(p.id, q => ({
       ...q,
-      pathCompleted: LEARNING_PATH.map(s => s.id),
       lessons: Object.fromEntries(TEST_COURSES.flatMap(c => c.units.flatMap(u => u.lessons.map(l => [l.id, done])))),
     }));
     renderWithApp(ui, { services, withProfile: false });
@@ -350,7 +356,7 @@ describe('HomeScreen: Today\'s session', () => {
     renderWithApp(ui, { services, withProfile: false });
     const rest = more();
     expect(within(rest).getByRole('heading', { level: 2, name: 'More to play' })).toBeTruthy();
-    for (const name of ['Your songs', 'Jam with your patterns', "Today's tip", 'Learning path', /You can now play|Your first progression/, 'Repertoire']) {
+    for (const name of ['Your songs', 'Jam with your patterns', "Today's tip", 'First Steps', /You can now play|Your first progression/, 'Repertoire']) {
       expect(within(rest).getByRole('heading', { level: 3, name })).toBeTruthy();
     }
     // The week's dots sit between the plan and the rest.
@@ -400,37 +406,22 @@ describe('HomeScreen: today\'s tip and First Steps', () => {
     expect(current()).toEqual({ name: 'recap' });
   });
 
-  it('the first-day plan also offers the First Steps course', () => {
+  it('the first-day plan offers every course to anyone who has played before', () => {
     renderWithApp(ui);
-    const hero = screen.getByText('Play your first chord loop — takes a minute').closest('section') as HTMLElement;
-    fireEvent.click(within(hero).getByRole('button', { name: 'Or start the First Steps course' }));
-    expect(current()).toEqual({ name: 'course', courseId: 'first-steps' });
+    const hero = screen.getByText('Start with First Steps — a few minutes at a time').closest('section') as HTMLElement;
+    fireEvent.click(within(hero).getByRole('button', { name: 'Played before? See all courses' }));
+    expect(current()).toEqual({ name: 'courses' });
   });
 
   it('never shows course songs as active songs', () => {
     const services = createTestServices();
     const base = services.profiles.create('T');
-    const p: Profile = { ...base, activeSongIds: ['course-fs-setup--q1', 'prog-pop-axis', 'path-x'] };
+    const p: Profile = { ...base, activeSongIds: ['course-fs-setup--q1', 'prog-pop-axis'] };
     expect(activeSongIds(p)).toEqual(['prog-pop-axis']);
   });
 });
 
 describe('home model', () => {
-  it('Continue and roles ignore path exercises left in activeSongIds by older versions', () => {
-    const services = createTestServices();
-    const base = services.profiles.create('T');
-    const step = LEARNING_PATH[0];
-    const pathId = `path-${step.id}`;
-    const p: Profile = {
-      ...base,
-      activeSongIds: [pathId, 'prog-pop-axis'],
-      sessions: [summary('prog-pop-axis', '2026-11-10T10:00:00.000Z'), summary(pathId, '2026-11-12T10:00:00.000Z')],
-      songProgress: { [pathId]: progress(pathId, 0.2), 'prog-pop-axis': progress('prog-pop-axis', 0.9) },
-    };
-    expect(songRoles(p)).toEqual({});
-    expect(continueTarget(p)).toMatchObject({ kind: 'song', songId: 'prog-pop-axis' });
-  });
-
   it('previews one pass of a repeating loop', () => {
     expect(chordPreview(['C', 'G', 'Am', 'F', 'C', 'G', 'Am', 'F'])).toEqual({ chords: ['C', 'G', 'Am', 'F'], more: false });
     expect(chordPreview(Array.from({ length: 12 }, (_, i) => `X${i}`)).more).toBe(true);
@@ -441,7 +432,6 @@ describe('home model', () => {
     const services = createTestServices();
     const p = services.profiles.create('T');
     expect(songRoles(p)).toEqual({});
-    expect(continueTarget(p).kind).toBe('first');
     const days = weekDays(p, new Date(2026, 10, 14)); // a Saturday
     expect(days.map(d => d.short)).toEqual(['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun']);
     expect(days[5].isToday).toBe(true);

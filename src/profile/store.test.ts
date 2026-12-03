@@ -264,7 +264,6 @@ describe('persistence', () => {
     expect(p.importedSongs).toEqual([]);
     expect(p.memoryBest).toEqual({});
     expect(p.patternMastery).toEqual({});
-    expect(p.pathCompleted).toEqual([]);
     expect(p.colourTechniquesTried).toEqual([]);
     expect(p.chordsKnown).toEqual(['C', 'G']);
     const prog = p.songProgress.a;
@@ -464,16 +463,6 @@ describe('subscribe', () => {
 });
 
 describe('active songs and repertoire', () => {
-  it('never gives a learning-path exercise an active-song slot (also cleans up older profiles)', () => {
-    const store = new ProfileStore(new MemoryStorage());
-    const p = store.create('Ana');
-    store.addActiveSong(p.id, 'path-first-loop');
-    expect(store.get(p.id)?.activeSongIds).toEqual([]);
-    expect(store.setActiveSongs(p.id, ['a', 'path-first-loop']).activeSongIds).toEqual(['a']);
-    const legacy = normalizeProfile({ ...p, activeSongIds: ['path-first-loop', 'a', 'b', 'c'] });
-    expect(legacy?.activeSongIds).toEqual(['a', 'b', 'c']);
-  });
-
   it(`allows at most ${MAX_ACTIVE_SONGS} active songs with a friendly error`, () => {
     const store = new ProfileStore(new MemoryStorage());
     const p = store.create('Ana');
@@ -612,16 +601,12 @@ describe('recordSession', () => {
   });
 });
 
-describe('path, colour and memory game', () => {
-  it('records each path step and colour technique once', () => {
+describe('colour and memory game', () => {
+  it('records each colour technique once', () => {
     const store = new ProfileStore(new MemoryStorage());
     const p = store.create('Ana');
-    store.completePathStep(p.id, 'step-1');
-    store.completePathStep(p.id, 'step-1');
-    store.completePathStep(p.id, 'step-2');
     store.markColourTried(p.id, 'sus-swap');
     const q = store.markColourTried(p.id, 'sus-swap');
-    expect(q.pathCompleted).toEqual(['step-1', 'step-2']);
     expect(q.colourTechniquesTried).toEqual(['sus-swap']);
   });
 
@@ -641,7 +626,6 @@ describe('export / import', () => {
     store.setActiveSongs(p.id, ['song-1', 'm1']);
     store.addImportedSong(p.id, song('m1'));
     store.recordSession(p.id, summary(), ['C', 'G', 'Am', 'F']);
-    store.completePathStep(p.id, 'step-1');
     store.setMemoryBest(p.id, 'song-1', 4);
     // Course progress: a finished lesson with recap cards, a lesson in progress, a passed unit Check.
     store.completeLesson(p.id, 'first-steps', 'fs-a', 0.9, '2026-11-09', ['fs-a:q1', 'fs-a:q2'], { via: 'screen' });
@@ -1130,7 +1114,7 @@ describe('song progress: Key and Transpose', () => {
 
   it('never keeps a key on a jam (its id fixes the key) or on an exercise', () => {
     expect('key' in loadProgress({ key: 'D' }, 'jam-pop-axis--G--pulse')).toBe(false);
-    expect('key' in loadProgress({ key: 'D' }, 'path-pop-whole-c')).toBe(false);
+    expect('key' in loadProgress({ key: 'D' }, 'course-fs-first-play-along--pr1')).toBe(false);
     expect(loadProgress({ transpose: 2 }, 'jam-pop-axis--G--pulse').transpose).toBe(2);
   });
 
@@ -1517,14 +1501,14 @@ describe('course progress helpers', () => {
   });
 });
 
-describe('exercise songs never take an active-song slot (path- and course-)', () => {
-  it('strips course- and path- ids on load and in add/setActiveSongs', () => {
+describe('exercise songs never take an active-song slot (course-)', () => {
+  it('strips course- ids on load and in add/setActiveSongs', () => {
     const store = new ProfileStore(new MemoryStorage());
     const p = store.create('Ana');
     store.addActiveSong(p.id, 'course-fs-a--loop');
     expect(store.get(p.id)?.activeSongIds).toEqual([]);
-    expect(store.setActiveSongs(p.id, ['course-fs-a--loop', 'a', 'path-first-loop']).activeSongIds).toEqual(['a']);
-    const legacy = normalizeProfile({ ...p, activeSongIds: ['course-fs-a--loop', 'path-first-loop', 'a', 'b', 'c'] });
+    expect(store.setActiveSongs(p.id, ['course-fs-a--loop', 'a']).activeSongIds).toEqual(['a']);
+    const legacy = normalizeProfile({ ...p, activeSongIds: ['course-fs-a--loop', 'a', 'b', 'c'] });
     expect(legacy?.activeSongIds).toEqual(['a', 'b', 'c']);
   });
 });

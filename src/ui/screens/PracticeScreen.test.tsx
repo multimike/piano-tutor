@@ -16,7 +16,8 @@ import { createTestServices, playChord, pressKey, renderWithApp, settle } from '
 import { PracticeScreen } from './PracticeScreen';
 import { chordLoop, formatMs, gapText, guideView, keyboardRange, LoopTracker } from './practice/helpers';
 
-const SONG = 'path-pop-whole-c';
+/** C G Am F in whole notes: First Steps' first play-along, an exercise song. */
+const SONG = 'course-fs-first-play-along--pr1';
 
 function songArrangement(): Arrangement {
   const song = findSong(SONG)!;
@@ -41,7 +42,7 @@ describe('PracticeScreen', () => {
   it('shows the loop with roman numerals before starting', async () => {
     renderWithApp(<PracticeScreen songId={SONG} />);
     await settle();
-    expect(screen.getByRole('heading', { level: 1, name: 'Your first chord loop' })).toBeTruthy();
+    expect(screen.getByRole('heading', { level: 1, name: 'Your first play-along' })).toBeTruthy();
     expect(screen.getByText('I – V – vi – IV')).toBeTruthy();
     expect(screen.getByRole('group', { name: 'Practice mode' })).toBeTruthy();
     expect(screen.getByText(/Original feel/)).toBeTruthy();
@@ -58,7 +59,7 @@ describe('PracticeScreen', () => {
     expect(screen.getByRole('button', { name: 'Stop' })).toBeTruthy();
     expect(screen.getByText('How it\'s going')).toBeTruthy();
 
-    // Play the first three chords (C, G, Am in the first path step).
+    // Play the first three chords (C, G, Am in the first play-along).
     useFakeClock();
     // Two full passes of the loop at a relaxed pace (a meaningful session: ≥ 8 chords, ≥ 20 s).
     playChord(services, stepMidis(0));
@@ -82,28 +83,10 @@ describe('PracticeScreen', () => {
     expect(after.sessions[0].stats.stepsHit).toBe(8);
     expect(after.sessions[0].stats.timingErrorsMs).toHaveLength(7);
     expect(after.sessions[0].recordingId).toBeTruthy();
-    // 100% on a path step completes it and offers the next one.
-    await waitFor(() => expect(screen.getByRole('button', { name: /Next step:/ })).toBeTruthy());
-    expect(services.profiles.get(profile!.id)!.pathCompleted).toContain('pop-whole-c');
-    // A path exercise never offers to take an active-song slot.
-    expect(screen.queryByRole('button', { name: 'Add to my active songs' })).toBeNull();
 
     // Again → back to the set-up.
     fireEvent.click(screen.getByRole('button', { name: 'Again' }));
     expect(screen.getByRole('button', { name: 'Start' })).toBeTruthy();
-  });
-
-  it('a few chords and Stop does not finish the path step — it says so kindly', async () => {
-    const { services, profile } = renderWithApp(<PracticeScreen songId={SONG} />);
-    await settle();
-    fireEvent.click(screen.getByRole('button', { name: 'Start' }));
-    for (let i = 0; i < 3; i++) playChord(services, stepMidis(i));
-    await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
-    await waitFor(() => expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy());
-    expect(screen.getByText('Play the loop all the way through to finish this step.')).toBeTruthy();
-    expect(screen.queryByRole('button', { name: /Next step:/ })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'Add to my active songs' })).toBeNull();
-    expect(services.profiles.get(profile!.id)!.pathCompleted).not.toContain('pop-whole-c');
   });
 
   it('only offers "Add to my active songs" for a real song after a meaningful session', async () => {
@@ -686,7 +669,7 @@ describe('PracticeScreen: remix (non-jam songs)', () => {
     expect(current()).toEqual({ name: 'jam', progressionId: 'sad-axis' });
   });
 
-  it('path songs and jams do not offer "Jam with these chords →"', async () => {
+  it('exercise songs and jams do not offer "Jam with these chords →"', async () => {
     renderWithApp(<PracticeScreen songId={SONG} />);
     await settle();
     expect(screen.queryByRole('button', { name: 'Jam with these chords →' })).toBeNull();
@@ -828,7 +811,7 @@ describe('PracticeScreen: Key and Transpose', () => {
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
   });
 
-  it('a jam keeps its own Key (navigates, no "(original)"); a path step has no Key; both have Transpose', async () => {
+  it('a jam keeps its own Key (navigates, no "(original)"); a lesson exercise has no Key; both have Transpose', async () => {
     setup(JAM);
     await settle();
     expect([...keySelect().options].some(o => o.textContent?.includes('(original)'))).toBe(false);
@@ -961,7 +944,7 @@ describe('PracticeScreen: feel line and pedal', () => {
   it('shows one short line on how the pattern should sound, next to the live pedal indicator', async () => {
     renderWithApp(<PracticeScreen songId={SONG} />);
     await settle();
-    // The first path step is whole notes.
+    // The first play-along is whole notes.
     expect(screen.getByText('Feel: even, and let each chord ring · Pedal: change with each chord')).toBeTruthy();
     expect(document.querySelectorAll('.pr-feel')).toHaveLength(1);
     expect(pedalButton().getAttribute('aria-pressed')).toBe('false');

@@ -6,10 +6,9 @@
  *                      recently; a brand-new learner has no warm-up.
  *  2. something new  — ONE thing: the next lesson of a course the learner has started and not finished
  *                      (most recently active course first; a seasonal course only in season); otherwise
- *                      the next Learning path step ("Your first chord loop" for a brand-new learner);
- *                      otherwise the recommended course's start.
+ *                      the recommended course's start (First Steps for a beginner).
  *  3. your song      — an active song that is not done: the "Stretch" one, else the one practised longest
- *                      ago. No active song to offer → the most recent path / jam song that is not done.
+ *                      ago. No active song to offer → the most recent jam that is not done.
  *                      Never the same song as item 2.
  *  4. end on a high  — the active / repertoire song with the best accuracy (at least 0.85) that is not
  *                      item 2 or 3. Never the hardest thing last; nothing comfortable yet → left out.
@@ -25,12 +24,12 @@
  *
  * Nothing here cuts anything off, counts streaks or locks a screen: the plan only suggests.
  */
-import { findSong, nextPathStep } from '../core/curriculum';
-import { isCourseSongId, isJamSongId, isPathSongId } from '../core/songIds';
+import { findSong } from '../core/curriculum';
+import { isCourseSongId, isJamSongId } from '../core/songIds';
 import type { Profile, Song, TodayItem, TodayItemKind, TodayPlan, TodayTarget } from '../core/types';
 import { estimateLevel, inSeason, isLessonDone, recapDue, recommendedCourse, recommendedStart } from '../courses/model';
 import type { Catalog, Course } from '../courses/types';
-import { activeSongIds, pathSongId, songRoles } from '../ui/screens/home/homeModel';
+import { activeSongIds, songRoles } from '../ui/screens/home/homeModel';
 import { localDate } from './coach';
 
 /** A song is "comfortable" (fit to end on) from this best accuracy. */
@@ -48,7 +47,8 @@ export const KIND_LABEL: Record<TodayItemKind, string> = {
 };
 
 /** The old Home welcome, kept word for word for a brand-new learner's first item. */
-export const FIRST_LOOP_WHY = 'Four chords on the white keys. The lights show you where, and the band plays along with you.';
+/** Why a brand-new learner's first item (First Steps' first lesson) is there. */
+export const FIRST_LESSON_WHY = 'Start here: find your way around the keys, one small step at a time.';
 
 // ─── Minutes ─────────────────────────────────────────────────────────────────
 
@@ -74,9 +74,9 @@ export function planMinutes(sessionMinutes: number): Record<TodayItemKind, numbe
 
 // ─── Small helpers ───────────────────────────────────────────────────────────
 
-/** A brand-new learner: no sessions, no path step and no course started (Home's welcome). */
+/** A brand-new learner: no sessions and no course started (Home's welcome). */
 function isBrandNew(profile: Profile): boolean {
-  return profile.sessions.length === 0 && profile.pathCompleted.length === 0 && Object.keys(profile.courses).length === 0;
+  return profile.sessions.length === 0 && Object.keys(profile.courses).length === 0;
 }
 
 function sessionDate(iso: string): string | null {
@@ -160,18 +160,6 @@ function nextLesson(profile: Profile, catalog: Catalog, today: string): Draft | 
   return null;
 }
 
-function nextOnPath(profile: Profile): Draft | null {
-  const step = nextPathStep(profile);
-  if (!step) return null;
-  const songId = pathSongId(step);
-  if (!findSong(songId, profile)) return null;
-  return {
-    title: step.title,
-    why: isBrandNew(profile) ? FIRST_LOOP_WHY : 'The next step on your learning path.',
-    target: { name: 'practice', songId },
-  };
-}
-
 function courseToStart(profile: Profile, catalog: Catalog, today: string): Draft | null {
   const course = catalog.getCourse(recommendedCourse(catalog, profile, estimateLevel(profile, catalog), today));
   if (!course || lessonsOf(course).every((id) => isLessonDone(profile, id))) return null;
@@ -180,14 +168,14 @@ function courseToStart(profile: Profile, catalog: Catalog, today: string): Draft
   if (!start || !ref) return null;
   return {
     title: ref.lesson.title,
-    why: `A lesson from ${course.title}.`,
+    why: isBrandNew(profile) ? FIRST_LESSON_WHY : `A lesson from ${course.title}.`,
     target: { name: 'lesson', courseId: course.id, lessonId: start.lessonId },
     from: lessonSignature(profile, course.id, start.lessonId),
   };
 }
 
 function somethingNew(profile: Profile, catalog: Catalog, today: string): Draft | null {
-  return nextLesson(profile, catalog, today) ?? nextOnPath(profile) ?? courseToStart(profile, catalog, today);
+  return nextLesson(profile, catalog, today) ?? courseToStart(profile, catalog, today);
 }
 
 function yourSong(profile: Profile, taken: ReadonlySet<string>): Draft | null {
@@ -208,10 +196,10 @@ function yourSong(profile: Profile, taken: ReadonlySet<string>): Draft | null {
       target: { name: 'practice', songId: oldest.id },
     };
   }
-  // No active song to offer: the most recent path / jam song that is not done.
+  // No active song to offer: the most recent jam that is not done.
   for (let i = profile.sessions.length - 1; i >= 0; i--) {
     const id = profile.sessions[i].songId;
-    if (!(isPathSongId(id) || isJamSongId(id)) || taken.has(id) || isDone(profile, id)) continue;
+    if (!isJamSongId(id) || taken.has(id) || isDone(profile, id)) continue;
     const song = findSong(id, profile);
     if (song) return { title: song.title, why: 'One more go at a song you played lately.', target: { name: 'practice', songId: id } };
   }
@@ -255,7 +243,7 @@ export function buildPlan(profile: Profile, catalog: Catalog, today: string): To
     if (d) items.push({ id: kind, kind, title: d.title, why: d.why, minutes: minutes[kind], target: d.target, ...(d.from !== undefined ? { from: d.from } : {}) });
   }
   const plan: TodayPlan = { date: today, items, done: [] };
-  if (isBrandNew(profile) && items.some((i) => i.kind === 'new' && i.target.name === 'practice')) plan.first = true;
+  if (isBrandNew(profile) && items.some((i) => i.kind === 'new')) plan.first = true;
   return plan;
 }
 
