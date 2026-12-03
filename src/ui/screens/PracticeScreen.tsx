@@ -62,6 +62,7 @@ import { levelOfSettings, PLAY_LEVELS, type PlayLevel } from '../../practice/lev
 import { easyChart, hasHardChords } from '../../core/easyChords';
 import type { LessonLink } from '../services';
 import { PracticeLessonBanner } from './practice/PracticeLessonBanner';
+import { useStripPeek } from './lesson/ChordPeek';
 
 const SLOW_TRY = 0.6;
 /** Band / singer volume changes are saved once the slider rests this long (a drag is many changes). */
@@ -195,6 +196,8 @@ function Practice({ song, writtenKey, styleIdProp, levelProp, playLevel, lesson 
   const [highDismissed, setHighDismissed] = useState(false);
   const busy = view.status !== 'idle';
   const playing = view.status === 'running' || view.status === 'countIn';
+  // Between takes, tap a chord in the strip to hear it and see its keys (in the key you are playing in).
+  const peek = useStripPeek(loop.chart, !busy, transpose);
   // The learner's own monitored notes follow too, while this song is open (and never on another screen);
   // during a session, at the session's own Transpose so they stay with the band.
   const liveTranspose = busy ? sessionTranspose : transpose;
@@ -260,10 +263,12 @@ function Practice({ song, writtenKey, styleIdProp, levelProp, playLevel, lesson 
     setStruggleDismissed(false);
     setHighDismissed(false);
     setSessionTranspose(transpose);
+    peek.silence();
     session.start(cfg(tempoFactor));
   };
   const listen = () => {
     setSessionTranspose(transpose);
+    peek.silence();
     session.listen(cfg());
   };
   const stop = async () => {
@@ -458,7 +463,11 @@ function Practice({ song, writtenKey, styleIdProp, levelProp, playLevel, lesson 
               showRoman
               ariaLabel={playing ? 'Chords of the loop, current chord highlighted' : 'Chords of the loop'}
               className="pr-strip"
+              onSelect={peek.onSelect}
+              selected={peek.selected}
+              selectHint={peek.selectHint}
             />
+            {peek.panel}
 
             <div className="pr-status">
               {view.status === 'countIn' && view.countIn !== null ? (

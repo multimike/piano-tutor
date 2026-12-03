@@ -189,3 +189,22 @@
 .ls-band-rhythms { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; gap: 8px 14px; }
 .ls-band-rhythm { display: flex; align-items: center; gap: 4px; }
 .ls-band-actions { gap: 10px; align-items: center; }
+
+/* ═══ Chord peek: tap a strip chord to hear it and see its keys (lesson/ChordPeek) ═══ */
+.cpk { min-width: 0; }
+.cpk-hint { margin: 2px 0 0; }
+.cpk-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 10px 12px;
+  border: 1.5px solid var(--accent);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  min-width: 0;
+}
+.cpk-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 12px; }
+.cpk-name { font-family: var(--font-display); font-size: 1.35rem; line-height: 1.1; color: var(--accent-ink); }
+.cpk-notes { font-family: var(--font-display); color: var(--ink-2); }
+.cpk-actions { margin-left: auto; display: flex; gap: 4px; align-items: center; }
+.cpk-close { min-width: 36px; }

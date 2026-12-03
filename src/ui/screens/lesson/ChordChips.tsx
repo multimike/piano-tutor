@@ -44,8 +44,21 @@ export function chipKeys(symbol: string): Midi[] {
   }
 }
 
+/**
+ * One keyboard range for a set of chords (from the C at or below the lowest key to the B at or above the
+ * highest, two octaves at least), so a picture stays put while you tap from chord to chord.
+ */
+export function chipRange(symbols: readonly string[]): [Midi, Midi] {
+  const all = symbols.flatMap(chipKeys);
+  if (all.length === 0) return [48, 71];
+  const min = Math.min(...all);
+  const max = Math.max(...all);
+  const from = min - (((min % 12) + 12) % 12);
+  return [from, Math.max(from + 23, max + (11 - (((max % 12) + 12) % 12)))];
+}
+
 /** The chord's notes named from its root up (Dm7: D, F, A, C), for screen readers and labels. */
-function spokenNotes(symbol: string, keyName: KeyName): string {
+export function spokenNotes(symbol: string, keyName: KeyName): string {
   try {
     const chord = parseChordSymbol(symbol);
     const pcs = [...new Set(chipKeys(symbol).map(m => ((m % 12) + 12) % 12))];
@@ -56,22 +69,19 @@ function spokenNotes(symbol: string, keyName: KeyName): string {
   }
 }
 
-export function ChordChips({ chords, keyName = 'C', showKeys = true }: ChordChipsProps): JSX.Element {
-  const play = usePlaySound();
-  const unique = useMemo(() => [...new Set(chords)], [chords]);
-  const [shown, setShown] = useState(0);
-  const symbol = unique[Math.min(shown, unique.length - 1)] ?? '';
+export interface ChordPictureProps {
+  symbol: string;
+  /** The keyboard's range (chipRange of every chord the picture may show, so it never jumps). */
+  range: readonly [Midi, Midi];
+  keyName?: KeyName;
+}
+
+/**
+ * A chord's keys on a keyboard picture, each named as a tone of the chord (G♯ in E7, never A♭). The
+ * screen's static colour layer only: it never reaches the lit-key keyboard.
+ */
+export function ChordPicture({ symbol, range, keyName = 'C' }: ChordPictureProps): JSX.Element {
   const keys = useMemo(() => chipKeys(symbol), [symbol]);
-  // One range for every chip (from the C at or below the lowest key to the B at or above the highest,
-  // two octaves at least), so the picture stays put while you tap through the chords.
-  const [lo, hi] = useMemo(() => {
-    const all = unique.flatMap(chipKeys);
-    if (all.length === 0) return [48, 71];
-    const min = Math.min(...all);
-    const max = Math.max(...all);
-    const from = min - (((min % 12) + 12) % 12);
-    return [from, Math.max(from + 23, max + (11 - (((max % 12) + 12) % 12)))];
-  }, [unique]);
   const frame = useMemo<GuideFrame>(() => ({ ...EMPTY_FRAME, colour: keys }), [keys]);
   /** Each key named as a tone of the chord (G♯ in E7, never A♭). */
   const names = useMemo(() => {
@@ -84,6 +94,31 @@ export function ChordChips({ chords, keyName = 'C', showKeys = true }: ChordChip
     keys.forEach((m, i) => { a[m] = names[i]; });
     return a;
   }, [keys, names]);
+
+  return (
+    <div className="ls-diagram ls-chip-keys">
+      <PianoKeyboard
+        lowest={range[0]}
+        highest={range[1]}
+        held={[]}
+        frame={frame}
+        labels="none"
+        keyName={keyName}
+        annotations={annotations}
+        colourWord="in the chord"
+        shape="piano"
+        ariaLabel={`${symbol}: the keys of the chord`}
+      />
+    </div>
+  );
+}
+
+export function ChordChips({ chords, keyName = 'C', showKeys = true }: ChordChipsProps): JSX.Element {
+  const play = usePlaySound();
+  const unique = useMemo(() => [...new Set(chords)], [chords]);
+  const [shown, setShown] = useState(0);
+  const symbol = unique[Math.min(shown, unique.length - 1)] ?? '';
+  const range = useMemo(() => chipRange(unique), [unique]);
 
   return (
     <div className="ls-chips">
@@ -103,20 +138,7 @@ export function ChordChips({ chords, keyName = 'C', showKeys = true }: ChordChip
           </li>
         ))}
       </ul>
-      {showKeys && <div className="ls-diagram ls-chip-keys">
-        <PianoKeyboard
-          lowest={lo}
-          highest={hi}
-          held={[]}
-          frame={frame}
-          labels="none"
-          keyName={keyName}
-          annotations={annotations}
-          colourWord="in the chord"
-          shape="piano"
-          ariaLabel={`${symbol}: the keys of the chord`}
-        />
-      </div>}
+      {showKeys && symbol && <ChordPicture symbol={symbol} range={range} keyName={keyName} />}
       <p className="ls-sr" aria-live="polite">{symbol ? `${symbol}: ${spokenNotes(symbol, keyName)}` : ''}</p>
     </div>
   );

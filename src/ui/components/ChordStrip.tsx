@@ -2,6 +2,8 @@
  * Horizontal strip of the chart's chords with the current one highlighted and the next one hinted.
  * CONTRACT: shows chord symbols (chordSymbol in chart key) and optional roman numerals; bar boundaries;
  * current = big + accent; next = outlined "up next". Scrolls to keep current visible. Compact on mobile.
+ * With onSelect every chord is a button; `selected` marks the one picked (aria-pressed) and `selectHint`
+ * says once, in the strip's name, what choosing a chord does.
  */
 import { memo, useEffect, useMemo, useRef } from 'react';
 import type { ChordChart } from '../../core/types';
@@ -15,6 +17,10 @@ export interface ChordStripProps {
   /** Highlight a range of event indexes (e.g. memory chunk). */
   highlight?: number[];
   onSelect?: (index: number) => void;
+  /** The picked chord (with onSelect): drawn as picked and announced as pressed; -1 = none picked yet. */
+  selected?: number;
+  /** What choosing a chord does, added once to the strip's name (with onSelect). */
+  selectHint?: string;
   /** Accessible name of the strip (default "Chord chart"). */
   ariaLabel?: string;
   className?: string;
@@ -37,13 +43,16 @@ interface CellProps {
   highlighted: boolean;
   showRoman: boolean;
   onSelect?: (index: number) => void;
+  /** undefined: the strip has no picked chord (no aria-pressed). */
+  picked?: boolean;
 }
 
-const Cell = memo(function Cell({ index, info, role, highlighted, showRoman, onSelect }: CellProps) {
+const Cell = memo(function Cell({ index, info, role, highlighted, showRoman, onSelect, picked }: CellProps) {
   const cls = [
     'cs-cell',
     role && `cs-${role}`,
     highlighted && 'cs-hl',
+    picked && 'cs-picked',
     info.barStart > 0 && 'cs-bar-start',
   ].filter(Boolean).join(' ');
   const span = Math.max(1, Math.min(info.beats, 4));
@@ -64,7 +73,15 @@ const Cell = memo(function Cell({ index, info, role, highlighted, showRoman, onS
     >
       {info.barStart > 0 && <span className="cs-barno" aria-hidden="true">{info.barStart}</span>}
       {onSelect ? (
-        <button type="button" className="cs-face" onClick={() => onSelect(index)} aria-label={label}>{content}</button>
+        <button
+          type="button"
+          className="cs-face"
+          onClick={() => onSelect(index)}
+          aria-label={label}
+          aria-pressed={picked}
+        >
+          {content}
+        </button>
       ) : (
         <div className="cs-face">
           {content}
@@ -75,7 +92,7 @@ const Cell = memo(function Cell({ index, info, role, highlighted, showRoman, onS
   );
 });
 
-export function ChordStrip({ chart, currentIndex, showRoman = false, highlight, onSelect, ariaLabel, className }: ChordStripProps): JSX.Element {
+export function ChordStrip({ chart, currentIndex, showRoman = false, highlight, onSelect, selected, selectHint, ariaLabel, className }: ChordStripProps): JSX.Element {
   const scrollerRef = useRef<HTMLDivElement>(null);
 
   const cells = useMemo<CellInfo[]>(() => {
@@ -121,7 +138,7 @@ export function ChordStrip({ chart, currentIndex, showRoman = false, highlight, 
 
   return (
     <div className={`cs-strip${className ? ` ${className}` : ''}`} ref={scrollerRef}>
-      <ol className="cs-list" aria-label={ariaLabel ?? 'Chord chart'}>
+      <ol className="cs-list" aria-label={`${ariaLabel ?? 'Chord chart'}${onSelect && selectHint ? ` — ${selectHint}` : ''}`}>
         {cells.map((info, i) => (
           <Cell
             key={i}
@@ -131,6 +148,7 @@ export function ChordStrip({ chart, currentIndex, showRoman = false, highlight, 
             highlighted={hl.has(i)}
             showRoman={showRoman}
             onSelect={onSelect}
+            picked={onSelect && selected !== undefined ? i === selected : undefined}
           />
         ))}
       </ol>

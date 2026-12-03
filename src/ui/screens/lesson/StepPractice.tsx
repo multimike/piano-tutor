@@ -32,6 +32,7 @@ import { useHeldNotes, useScreenKeys } from '../../hooks';
 import { chordLoop, practiceRange } from '../practice/helpers';
 import { LiveFeedback } from '../practice/LiveFeedback';
 import { usePracticeSession } from '../practice/usePracticeSession';
+import { useStripPeek } from './ChordPeek';
 import { HearButton } from './HearButton';
 import { isNarrow } from './StepPlay';
 
@@ -112,11 +113,14 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
 
   const playing = view.status === 'running' || view.status === 'countIn';
   const busy = view.status !== 'idle';
+  // Before a take, tap a chord in the strip to hear it and see its keys.
+  const peek = useStripPeek(loop?.chart ?? null, !busy);
   const loopsGoal = step.goal.loops ?? (chartBars(chart) >= 16 ? 1 : 2);
 
   const start = () => {
     if (!arrangement || !loop || !playable) return;
     setOutcome(null);
+    peek.silence();
     session.start({
       arrangement, mode: settings.mode, hands, tempoFactor: settings.tempoFactor, guideLevel: settings.guideLevel,
       styleId: step.styleId, loopBeats: loop.beats, foldComputerKeys: true,
@@ -222,7 +226,16 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
         )}
       </div>
 
-      <ChordStrip chart={loop.chart} currentIndex={stripIndex} ariaLabel="Chords of the loop" className="ls-strip" />
+      <ChordStrip
+        chart={loop.chart}
+        currentIndex={stripIndex}
+        ariaLabel="Chords of the loop"
+        className="ls-strip"
+        onSelect={peek.onSelect}
+        selected={peek.selected}
+        selectHint={peek.selectHint}
+      />
+      {peek.panel}
 
       <div className="ls-keys">
         <PianoKeyboard

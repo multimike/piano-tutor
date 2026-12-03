@@ -67,7 +67,7 @@ describe('Practice: the karaoke line', () => {
     expect(within(region).getByText('ja8 ja9 ja10 ja11 ja12 ja13 ja14 ja15')).toBeTruthy();
     expect(within(region).getByText('Verse 1 of 2')).toBeTruthy();
     // Above the chord strip.
-    const strip = screen.getByRole('list', { name: 'Chords of the loop' });
+    const strip = within(region.closest('.pr-stage') as HTMLElement).getByRole('list', { name: /^Chords of the loop/ });
     expect(region.compareDocumentPosition(strip) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     // The credit where the song's notes are, and the notes tell the truth about the words.
     expect(screen.getByText('Words: Test Fixture (1870)')).toBeTruthy();
