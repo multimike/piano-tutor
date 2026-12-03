@@ -161,9 +161,11 @@ interface StepBase {
   /** Stretch step: may be skipped without lowering the lesson score. */
   optional?: boolean;
 }
+/** A drawn picture a read step can show instead of (or with) a keyboard diagram. */
+export type LessonPicture = 'finger-numbers';   // both hands, fingers numbered 1 (thumb) to 5
 export interface ReadStep extends StepBase {
   kind: 'read'; text: string[];                    // 1–3 paragraphs, ≤ 400 chars each
-  diagram?: KeyboardDiagram; sound?: SoundSpec; refs?: RefSound[]; chords?: ChordSymbol[];
+  diagram?: KeyboardDiagram; picture?: LessonPicture; sound?: SoundSpec; refs?: RefSound[]; chords?: ChordSymbol[];
 }
 export interface PlayStep extends StepBase { kind: 'play'; play: PlaySpec }
 export interface QuizStep extends StepBase { kind: 'quiz'; quiz: QuizSource }

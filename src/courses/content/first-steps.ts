@@ -480,17 +480,7 @@ export const FIRST_STEPS: Course = {
                 'Each finger has a number: your thumb is 1, then 2, 3 and 4, and your little finger is 5.',
                 "It's the same on both hands, so both thumbs are 1 and both little fingers are 5.",
               ],
-              diagram: {
-                from: 'C4',
-                to: 'G4',
-                keys: [
-                  { note: 'C4', label: '1' },
-                  { note: 'D4', label: '2' },
-                  { note: 'E4', label: '3' },
-                  { note: 'F4', label: '4' },
-                  { note: 'G4', label: '5' },
-                ],
-              },
+              picture: 'finger-numbers',
             },
             {
               id: 'q1',

@@ -121,3 +121,18 @@ describe('lesson components', () => {
     expect(onDayText('2026-11-19', '2026-11-15')).toBe('on Thursday');
   });
 });
+
+describe('StepRead: the finger-numbers picture', () => {
+  it('First Steps "Finger numbers" shows both hands numbered 1–5, and no keyboard', async () => {
+    const { StepRead } = await import('./StepRead');
+    const { COURSES } = await import('../../../courses/registry');
+    const step = COURSES.flatMap(c => c.units).flatMap(u => u.lessons).find(l => l.id === 'fs-fingers')!.steps[0];
+    expect(step.kind).toBe('read');
+    renderWithApp(<StepRead step={step as import('../../../courses/types').ReadStep} />);
+    await settle();
+    const pic = screen.getByRole('img', { name: /thumb is 1.*little finger is 5/ });
+    expect(pic.querySelectorAll('path.ls-hand')).toHaveLength(2);
+    expect([...pic.querySelectorAll('.ls-hand-num-text')].map(t => t.textContent).sort().join('')).toBe('1122334455');
+    expect(document.querySelector('.ls-diagram')).toBeNull();
+  });
+});

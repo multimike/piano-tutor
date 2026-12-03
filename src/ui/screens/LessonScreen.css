@@ -29,6 +29,13 @@
 .ls-chord { font-family: var(--font-mono); font-size: 1rem; padding: 4px 12px; }
 
 .ls-diagram, .ls-keys { min-width: 0; width: 100%; }
+/* The finger-numbers picture (lesson/HandsPicture): an outline drawing in the theme's colours. */
+.ls-hands { margin: 0; display: flex; justify-content: center; }
+.ls-hands-svg { display: block; width: 100%; max-width: 420px; height: auto; }
+.ls-hand { fill: var(--surface-2); stroke: var(--ink-2); stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.ls-hand-num { fill: var(--accent-soft); stroke: var(--accent-strong); stroke-width: 1.5; }
+.ls-hand-num-text { fill: var(--accent-ink); font-size: 18px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.ls-hand-label { fill: var(--muted); font-size: 21px; text-anchor: middle; }
 .ls-sounds, .ls-refs { gap: 8px; }
 .ls-nomidi { margin: 0; overflow-wrap: anywhere; }
 

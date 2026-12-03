@@ -80,7 +80,7 @@ Optional fields:
 
 | Kind | What it is | Notes |
 |---|---|---|
-| `read` | 1–3 paragraphs (≤ 400 characters each) | Optional `diagram`, `sound` ("Hear it"), `refs` (extra sound buttons), `chords` (chord chips; this is also how a lesson *teaches* a chord). No lights. |
+| `read` | 1–3 paragraphs (≤ 400 characters each) | Optional `diagram`, `picture` (a drawn picture: `'finger-numbers'` shows both hands with fingers numbered 1–5), `sound` ("Hear it"), `refs` (extra sound buttons), `chords` (chord chips; this is also how a lesson *teaches* a chord). No lights. |
 | `play` | One task on the keys | See targets below. Optional `touch`, `pedal` or `length`: how it should sound (see "How it sounds"). |
 | `quiz` | `fixed` (one question) or `drill` (generated questions) | Drill: `1 ≤ pass ≤ count ≤ 10`. No lights. |
 | `practice` | A compact play-along with the band | `chart`, `styleId`, `hands`, `goal` (may include a `pedal` or `touch` goal); optional `simplify`, `lhSimple`. |
