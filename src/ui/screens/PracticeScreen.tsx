@@ -33,7 +33,7 @@ import { arrange, feelLine, getStyle, hasStyle, playerNotes, sheetVoicingApplies
 import { keyChoiceApplies, keyRangeOf, songInKey, type KeyRange } from '../../core/songKey';
 import { jamSongId } from '../../core/songIds';
 import { chordSymbol, chordToRoman, keyDisplayName, keyToPc, pcToKey } from '../../core/theory';
-import type { Arrangement, GuideFrame, GuideLevel, HandsMode, KeyName, PracticeMode, Song, SongProgress, TrackMix } from '../../core/types';
+import type { Arrangement, GuideFrame, GuideLevel, HandsMode, KeyName, PracticeMode, Song, Step, SongProgress, TrackMix } from '../../core/types';
 import { reduceReference } from '../../midi/midiFile';
 import { CATALOG } from '../../courses/registry';
 import { newSongProgress, suggestSwitch } from '../../practice/coach';
@@ -356,10 +356,23 @@ function Practice({ song, writtenKey, styleIdProp, levelProp, playLevel, lesson 
     ? `Nothing for the ${handsLabel(hands)} ${imported ? 'at this level' : 'in this feel'} — try both hands${imported ? ' or a fuller level' : ''}.`
     : null;
 
+  // Before a take: the whole first chord is lit. A broken or flowing pattern spreads the chord over
+  // several steps, so the first step's keys burn steady ("start here") and the chord's other keys
+  // pulse as "next" — you see the shape you are about to play, not just its first note.
   const previewFrame = useMemo<GuideFrame>(() => {
-    const first = arrangement.steps.find(s => playerNotes(s, hands).length > 0);
-    return first ? { ...EMPTY, now: [...new Set(playerNotes(first, hands).map(n => n.midi))].sort((a, b) => a - b) } : EMPTY;
+    const steps = arrangement.steps;
+    const at = steps.findIndex(s => playerNotes(s, hands).length > 0);
+    if (at < 0) return EMPTY;
+    const keysOf = (s: Step) => playerNotes(s, hands).map(n => n.midi);
+    const now = new Set(keysOf(steps[at]));
+    const rest = new Set<number>();
+    for (let i = at + 1; i < steps.length && steps[i].chordIndex === steps[at].chordIndex; i++) {
+      for (const m of keysOf(steps[i])) if (!now.has(m)) rest.add(m);
+    }
+    const sorted = (s: Set<number>) => [...s].sort((a, b) => a - b);
+    return { ...EMPTY, now: sorted(now), next: sorted(rest) };
   }, [arrangement, hands]);
+  const previewSpread = previewFrame.next.length > 0;
 
   const stageUp = result !== null && result.progressAfter.stage !== result.progressBefore.stage;
   const frame = result ? (stageUp ? CELEBRATE_FRAME : EMPTY) : busy ? view.frame : previewFrame;
@@ -510,7 +523,7 @@ function Practice({ song, writtenKey, styleIdProp, levelProp, playLevel, lesson 
                   <span className="pr-numerals">{numerals.filter(Boolean).join(' – ') || symbols.slice(0, loop.period).join(' – ')}</span>
                   {nothingToPlay
                     ? <span className="small pr-nothing" role="status"> · {nothingToPlay}</span>
-                    : <span className="muted small"> · your first chord is lit</span>}
+                    : <span className="muted small"> · your first chord is lit{previewSpread ? ' — start on the steady key' : ''}</span>}
                 </p>
               )}
             </div>
