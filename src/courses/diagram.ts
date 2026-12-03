@@ -17,6 +17,18 @@ export interface DiagramView {
   annotations: Record<number, string>;
   labels: 'none' | 'c' | 'lit';
   keyName: KeyName;
+  /** The steps between neighbouring marked keys, low to high (only when the diagram asks for `steps`). */
+  steps: DiagramStep[];
+}
+
+/** One step between two neighbouring marked keys, in half steps (1 = half, 2 = whole). */
+export interface DiagramStep { from: Midi; to: Midi; halfSteps: number }
+
+/** The word for a step under the picture: "whole", "half", or the number of half steps. */
+export function stepWord(halfSteps: number, short = false): string {
+  if (halfSteps === 2) return short ? 'W' : 'whole';
+  if (halfSteps === 1) return short ? 'H' : 'half';
+  return String(halfSteps);
 }
 
 /**
@@ -45,10 +57,15 @@ export function diagramView(d: KeyboardDiagram): DiagramView {
   for (let m = keysLo; m <= keysHi; m++) {
     if (pitches.has(pc(m)) || (d.blackKeys && BLACK_PCS.has(pc(m)))) marked.add(m);
   }
+  const sorted = [...marked].sort((a, b) => a - b);
+  const steps: DiagramStep[] = d.steps
+    ? sorted.slice(1).map((to, i) => ({ from: sorted[i], to, halfSteps: to - sorted[i] }))
+    : [];
   return {
     lo,
     hi,
-    marked: [...marked].sort((a, b) => a - b),
+    marked: sorted,
+    steps,
     annotations,
     labels: d.labels ?? 'lit',
     keyName: d.keyName ?? 'C',

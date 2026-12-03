@@ -104,6 +104,30 @@ interface KeyLayout {
   style: CSSProperties;
 }
 
+/**
+ * Where a key's centre sits across the board, in % of its width (0 at the left edge of `lowest`, 100 at
+ * the right edge of `highest`) — the same sums the keys are drawn with, so a picture can line things up
+ * under them. Also returns the number of white keys.
+ */
+export function keyCentre(midi: Midi, lowest: Midi, highest: Midi): { pct: number; whites: number } {
+  const lo = Math.round(Math.min(lowest, highest));
+  const hi = Math.round(Math.max(lowest, highest));
+  let whites = 0;
+  let before = 0;
+  for (let m = lo; m <= hi; m++) {
+    if (isBlackKey(m)) continue;
+    if (m < midi) before++;
+    whites++;
+  }
+  whites = Math.max(1, whites);
+  const w = 100 / whites;
+  if (!isBlackKey(midi)) return { pct: (before + 0.5) * w, whites };
+  const bw = w * BLACK_WIDTH;
+  const centre = (before + BLACK_OFFSET[((midi % 12) + 12) % 12]) * w;
+  const left = Math.max(0, Math.min(100 - bw, centre - bw / 2));
+  return { pct: left + bw / 2, whites };
+}
+
 function buildLayout(lowest: Midi, highest: Midi, keyName: KeyName): { keys: KeyLayout[]; whites: number } {
   const lo = Math.max(0, Math.min(127, Math.round(Math.min(lowest, highest))));
   const hi = Math.max(0, Math.min(127, Math.round(Math.max(lowest, highest))));
@@ -365,11 +389,13 @@ export function PianoKeyboard({
           if (labels === 'c') label = k.isC ? k.name : undefined;
           else if (labels === 'all') label = k.black ? undefined : k.shortName;
           // 'lit': letter names (C, not C4) — octave numbers mean nothing to a beginner.
-          else if (labels === 'lit') label = light ? k.shortName : undefined;
+          else if (labels === 'lit') label = light ? k.name.replace(/-?\d+$/, '') : undefined;
           const both = k.black && blackLabels === 'both' ? blackKeyNames(k.midi) : undefined;
           if (both && labels === 'lit' && light) label = both.join('\n');
           let anno = light && annotations ? annotations[k.midi] : undefined;
           if (both && labels === 'lit' && anno !== undefined && both.includes(prettyAccidental(anno))) anno = undefined;
+          // …and on a white key, a chip that just repeats its letter (the letter is already under it).
+          if (!k.black && labels === 'lit' && anno !== undefined && label !== undefined && prettyAccidental(anno) === label) anno = undefined;
           const name = keyNames === 'hidden' ? (k.black ? 'Black key' : 'White key') : k.name;
           const word = light ? (light === 'colour' && colourWord ? colourWord : LIGHT_WORDS[light]) : '';
           return (

@@ -25,6 +25,11 @@ export interface KeyboardDiagram {
   blackKeys?: boolean;                             // also mark every black key
   labels?: 'none' | 'c' | 'lit';                   // default 'lit'
   keyName?: KeyName;                               // spelling of generated labels (default 'C')
+  /**
+   * Under the picture, name the step between each marked key and the next one up: "whole" (2 half steps)
+   * or "half" (1); any other distance shows its number of half steps. Needs 2 or more marked keys.
+   */
+  steps?: boolean;
 }
 
 export type ChartSpec =
@@ -163,7 +168,9 @@ interface StepBase {
   optional?: boolean;
 }
 /** A drawn picture a read step can show instead of (or with) a keyboard diagram. */
-export type LessonPicture = 'finger-numbers';   // both hands, fingers numbered 1 (thumb) to 5
+export type LessonPicture =
+  | 'finger-numbers'     // both hands, fingers numbered 1 (thumb) to 5
+  | 'circle-of-fifths';  // the twelve keys round a clock, sharps going one way and flats the other
 export interface ReadStep extends StepBase {
   kind: 'read'; text: string[];                    // 1–3 paragraphs, ≤ 400 chars each
   diagram?: KeyboardDiagram; picture?: LessonPicture; sound?: SoundSpec; refs?: RefSound[]; chords?: ChordSymbol[];

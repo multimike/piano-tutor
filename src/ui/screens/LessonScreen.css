@@ -29,6 +29,36 @@
 .ls-chord { font-family: var(--font-mono); font-size: 1rem; padding: 4px 12px; }
 
 .ls-diagram, .ls-keys { min-width: 0; width: 100%; }
+/* The circle-of-fifths picture (lesson/CircleOfFifths). */
+.ls-circle { margin: 0; display: flex; justify-content: center; }
+.ls-circle-svg { display: block; width: 100%; max-width: 340px; height: auto; }
+.ls-circle-track { fill: none; stroke: var(--line); stroke-width: 2; }
+.ls-circle-key circle { fill: var(--surface-2); stroke: var(--ink-2); stroke-width: 1.5; }
+.ls-circle-key.is-home circle { fill: var(--accent-soft); stroke: var(--accent-strong); stroke-width: 2; }
+.ls-circle-name { fill: var(--ink); font-size: 17px; font-weight: 700; text-anchor: middle; dominant-baseline: central; }
+.ls-circle-acc { fill: var(--muted); font-size: 11px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+.ls-circle-key.is-home .ls-circle-acc { fill: var(--accent-ink); }
+.ls-circle-arrow { fill: none; stroke: var(--accent-strong); stroke-width: 2.5; stroke-linecap: round; }
+.ls-circle-arrow.is-flat { stroke: var(--ink-2); }
+.ls-circle-head { fill: var(--accent-strong); }
+.ls-circle-head.is-flat { fill: var(--ink-2); }
+.ls-circle-note { fill: var(--ink-2); font-size: 12px; font-weight: 600; text-anchor: middle; dominant-baseline: central; }
+/* The step row under a diagram (KeyboardDiagram StepRow): a bracket from key centre to key centre and
+   "whole" / "half" under it. Same width and side padding as the keyboard frame, so it lines up. */
+.ls-steps { margin: 4px auto 0; padding: 0 6px; width: 100%; }
+.ls-steps-row { position: relative; height: 2.6em; font-size: 0.82rem; }
+.ls-gap {
+  position: absolute; top: 0; height: 0.7em; box-sizing: border-box;
+  border: 2px solid var(--muted); border-top: 0; border-radius: 0 0 6px 6px;
+}
+.ls-gap-word {
+  position: absolute; left: 50%; top: calc(0.7em + 3px); transform: translateX(-50%);
+  white-space: nowrap; font-weight: 600; color: var(--ink-2); line-height: 1.2;
+}
+.ls-steps-row.is-small { font-size: 0.7rem; }
+.ls-gap.is-half { border-color: var(--accent-strong); }
+.ls-gap.is-half .ls-gap-word { color: var(--accent-ink); }
+.ls-steps-key { margin: 2px 0 0; text-align: center; }
 /* The finger-numbers picture (lesson/HandsPicture): an outline drawing in the theme's colours. */
 .ls-hands { margin: 0; display: flex; justify-content: center; }
 .ls-hands-svg { display: block; width: 100%; max-width: 420px; height: auto; }

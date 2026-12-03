@@ -188,7 +188,7 @@
   font-variant-numeric: tabular-nums;
 }
 .pk-c .pk-label { color: color-mix(in srgb, var(--key-black) 80%, var(--key-white)); }
-.pk-now .pk-label, .pk-flash .pk-label { color: var(--key-black); }
+.pk-now .pk-label, .pk-flash .pk-label, .pk-white.pk-colour .pk-label { color: var(--key-black); }
 .pk-black .pk-label { margin-bottom: 7px; font-size: clamp(7px, 0.95cqw, 10px); color: color-mix(in srgb, var(--key-white) 80%, transparent); }
 .pk-black.pk-now .pk-label, .pk-black.pk-next .pk-label { color: var(--key-black); }
 /* a black key's two names, stacked (C♯ over D♭) */

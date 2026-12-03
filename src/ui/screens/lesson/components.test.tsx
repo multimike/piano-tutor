@@ -41,10 +41,46 @@ describe('lesson components', () => {
     expect(key(61).querySelector('.pk-anno')).toBeNull();
     expect(key(63).querySelector('.pk-label')!.textContent).toBe('D♯\nE♭');
     expect(key(63).querySelector('.pk-anno')!.textContent).toBe('1');
+    // A chip that only repeats a white key's letter is dropped too.
+    r.rerender(<KeyboardDiagram diagram={{ from: 'C4', to: 'E4', keys: [{ note: 'C4', label: 'C' }, { note: 'E4', label: '4' }] }} held={[]} />);
+    expect(key(60).querySelector('.pk-label')!.textContent).toBe('C');
+    expect(key(60).querySelector('.pk-anno')).toBeNull();
+    expect(key(64).querySelector('.pk-anno')!.textContent).toBe('4');
+    // A screen reader hears the marked keys with their chips, by letter (the chips are hidden from it).
+    expect(r.container.querySelector('.ls-diagram .ls-sr')!.textContent).toBe('Marked keys: C; E, 4.');
     // Widened to a whole octave (C4–C5, eight white keys); the frame is still capped so a key is never a wide block (80px each + 12px frame).
     const pk = r.container.querySelector<HTMLElement>('.pk')!;
     expect(pk.classList.contains('pk-piano')).toBe(true);
     expect(pk.style.maxWidth).toBe('652px');
+  });
+
+  it('KeyboardDiagram with steps names each step under the keys, lined up with them, and says them to a screen reader', async () => {
+    const keys = ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'].map((note, i) => ({ note, label: String(i + 1) }));
+    const r = renderWithApp(<KeyboardDiagram diagram={{ from: 'C4', to: 'C5', keys, steps: true }} held={[]} />);
+    await settle();
+    const steps = [...r.container.querySelectorAll<HTMLElement>('.ls-gap')];
+    expect(steps.map(s => s.textContent)).toEqual(['whole', 'whole', 'half', 'whole', 'whole', 'whole', 'half']);
+    expect(steps.map(s => s.classList.contains('is-half'))).toEqual([false, false, true, false, false, false, true]);
+    // C4 to D4: from the centre of the 1st white key (of 8) to the centre of the 2nd, inset 3px each side.
+    expect(steps[0].style.left).toBe('calc(6.25% + 3px)');
+    expect(steps[0].style.width).toBe('calc(12.5% - 6px)');
+    expect(r.container.querySelector('.ls-steps')!.textContent).toContain('Steps between the marked keys: whole, whole, half, whole, whole, whole, half.');
+    // Marked keys are named by letter only (no octave numbers), under their numbered chip.
+    const key = (m: number) => r.container.querySelector<HTMLElement>(`.pk-key[data-midi="${m}"]`)!;
+    expect(key(60).querySelector('.pk-label')!.textContent).toBe('C');
+    expect(key(72).querySelector('.pk-label')!.textContent).toBe('C');
+    expect(key(60).querySelector('.pk-anno')!.textContent).toBe('1');
+    // Without `steps` there is no row.
+    r.rerender(<KeyboardDiagram diagram={{ from: 'C4', to: 'C5', keys }} held={[]} />);
+    expect(r.container.querySelector('.ls-steps')).toBeNull();
+  });
+
+  it('KeyboardDiagram with steps over many keys uses short words and explains them', async () => {
+    const keys = ['G4', 'A4', 'B4', 'C5', 'D5', 'E5', 'F#5', 'G5'].map((note, i) => ({ note, label: String(i + 1) }));
+    const r = renderWithApp(<KeyboardDiagram diagram={{ from: 'G4', to: 'G5', keys, steps: true }} held={[]} />);
+    await settle();
+    expect([...r.container.querySelectorAll('.ls-gap')].map(s => s.textContent)).toEqual(['W', 'W', 'H', 'W', 'W', 'W', 'H']);
+    expect(r.container.querySelector('.ls-steps-key')!.textContent).toBe('W = whole step · H = half step');
   });
 
   it('useSteadyLights renders now-only frames and clears when empty and on unmount', async () => {

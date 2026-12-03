@@ -14,6 +14,7 @@ import { findSong } from '../core/curriculum';
 import { hasPlayerNotes } from '../practice/engine';
 import { courseSongId } from '../core/songIds';
 import { CATALOG, COURSES } from './registry';
+import { diagramView } from './diagram';
 import { TECHNIQUE_TIPS } from './tipsLibrary';
 import { TEMPLATE_COURSE } from './content/_template';
 import { FIRST_STEPS } from './content/first-steps';
@@ -490,6 +491,15 @@ const musicRules: Rule = (course) => {
         if (k.label !== undefined && k.label.length > 3) out.push(`${p}: diagram label "${k.label}" is longer than 3 chars`);
       }
       for (const x of d.pitches ?? []) if (fails(() => parsePitchClass(x))) out.push(`${p}: diagram pitch "${x}" does not parse`);
+      if (d.steps && (d.keys?.length ?? 0) + (d.pitches?.length ?? 0) + (d.blackKeys ? 2 : 0) < 2) out.push(`${p}: a diagram with steps needs 2 or more marked keys`);
+      // The step row lines up with the keys only while the keyboard fits without scrolling: at most three
+      // octaves once widened to whole octaves (22 white keys), which still fits a phone.
+      if (d.steps && !fails(() => diagramView(d))) {
+        const v = diagramView(d);
+        let whites = 0;
+        for (let m = v.lo; m <= v.hi; m++) if (!BLACK_PCS.has(pc(m))) whites++;
+        if (whites > 22) out.push(`${p}: a diagram with steps may span at most three octaves (it has ${whites} white keys)`);
+      }
       if (d.keyName && !(KEYS as string[]).includes(d.keyName)) out.push(`${p}: diagram keyName ${d.keyName} is not a key`);
     }
     // Sounds

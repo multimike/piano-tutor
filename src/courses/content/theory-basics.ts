@@ -375,8 +375,14 @@ export const THEORY_BASICS: Course = {
               title: 'A pattern of steps',
               text: [
                 'A major scale is eight notes from one letter up to the same letter, using a fixed pattern of steps: whole, whole, half, whole, whole, whole, half.',
-                'From C, that pattern lands on white keys only: C D E F G A B C. The two half steps are E–F and B–C.',
+                'From C, that pattern lands on white keys only: C D E F G A B C. The two half steps are E–F and B–C, where no black key sits in between.',
               ],
+              diagram: {
+                from: 'C4',
+                to: 'C5',
+                keys: [{ note: 'C4', label: '1' }, { note: 'D4', label: '2' }, { note: 'E4', label: '3' }, { note: 'F4', label: '4' }, { note: 'G4', label: '5' }, { note: 'A4', label: '6' }, { note: 'B4', label: '7' }, { note: 'C5', label: '8' }],
+                steps: true,
+              },
               sound: { kind: 'notes', notes: ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'B4', 'C5'] },
             },
             {
@@ -638,8 +644,14 @@ export const THEORY_BASICS: Course = {
               title: 'One black key each',
               text: [
                 'The major scale pattern — whole, whole, half, whole, whole, whole, half — works from any note. From G it needs one black key, F♯: G A B C D E F♯ G.',
-                "From F it needs B♭: F G A B♭ C D E F. That one black key is what makes 'the key of G' or 'the key of F'.",
+                "From F it needs B♭: F G A B♭ C D E F. That one black key is what makes 'the key of G' or 'the key of F'. The picture shows G major.",
               ],
+              diagram: {
+                from: 'G4',
+                to: 'G5',
+                keys: [{ note: 'G4', label: '1' }, { note: 'A4', label: '2' }, { note: 'B4', label: '3' }, { note: 'C5', label: '4' }, { note: 'D5', label: '5' }, { note: 'E5', label: '6' }, { note: 'F#5', label: '7' }, { note: 'G5', label: '8' }],
+                steps: true,
+              },
               sound: {
                 kind: 'sequence',
                 parts: [
@@ -748,8 +760,20 @@ export const THEORY_BASICS: Course = {
               title: 'Counting distances',
               text: [
                 'An interval is the distance between two notes. Count it in half steps, black keys included.',
-                '3 = minor 3rd, 4 = major 3rd, 5 = 4th, 7 = 5th, 12 = octave. C up to E is a major 3rd; C up to G is a 5th.',
+                '3 = minor 3rd, 4 = major 3rd, 5 = 4th, 7 = 5th, 12 = octave. C up to E is a major 3rd; C up to G is a 5th. The numbers in the picture count half steps up from C.',
               ],
+              diagram: {
+                from: 'C4',
+                to: 'C5',
+                keys: [
+                  { note: 'C4', label: 'C' },
+                  { note: 'D#4', label: '3' },
+                  { note: 'E4', label: '4' },
+                  { note: 'F4', label: '5' },
+                  { note: 'G4', label: '7' },
+                  { note: 'C5', label: '12' },
+                ],
+              },
               sound: {
                 kind: 'sequence',
                 parts: [
@@ -1179,6 +1203,7 @@ export const THEORY_BASICS: Course = {
                 'Go up a 5th (7 half steps) from C and you reach G. Keep going: C G D A E B. Each new key has one more sharp: G has F♯, D adds C♯, A adds G♯, and so on.',
                 'Go the other way, down a 5th each time: C F B♭ E♭ A♭. Each step adds a flat: F has B♭, B♭ adds E♭, E♭ adds A♭.',
               ],
+              picture: 'circle-of-fifths',
             },
             {
               id: 'q1',
