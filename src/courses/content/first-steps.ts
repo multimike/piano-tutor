@@ -769,7 +769,7 @@ export const FIRST_STEPS: Course = {
                   { note: 'A4', label: '5' },
                 ],
               },
-              sound: { kind: 'chords', chords: ['C', 'F'] },
+              sound: { kind: 'chords', chords: ['F'] },
               chords: ['F'],
             },
             {
@@ -797,7 +797,7 @@ export const FIRST_STEPS: Course = {
                   { note: 'G4', label: '5' },
                 ],
               },
-              sound: { kind: 'chords', chords: ['C', 'G'] },
+              sound: { kind: 'chords', chords: ['G'] },
               chords: ['G'],
             },
             {
@@ -827,7 +827,7 @@ export const FIRST_STEPS: Course = {
                   { note: 'E4', label: '5' },
                 ],
               },
-              sound: { kind: 'chords', chords: ['C', 'Am'] },
+              sound: { kind: 'chords', chords: ['Am'] },
               chords: ['Am'],
             },
             {
