@@ -4,18 +4,25 @@
  */
 import { useCallback } from 'react';
 import { findSong } from '../../../core/curriculum';
+import { noteName } from '../../../core/theory';
 import { soundNotes } from '../../../courses/sound';
 import type { SoundSpec } from '../../../courses/types';
 import { useApp } from '../../AppContext';
+import { chipKeys } from './ChordChips';
 
-/** A chord as a chip plays it: broken (one note after another), then together. */
+/**
+ * A chord as a chip plays it: the keys the chip shows (ChordChips chipKeys, from the root up), one after
+ * another and then together, so what you hear is exactly what you see.
+ */
 export function chipSound(chord: string): SoundSpec {
+  const notes = chipKeys(chord).map(m => noteName(m));
+  if (notes.length === 0) return { kind: 'chords', chords: [chord] };
   return {
     kind: 'sequence',
     gapBeats: 0,
     parts: [
-      { kind: 'chords', chords: [chord], broken: true, beats: 1.5 },
-      { kind: 'chords', chords: [chord], beats: 1.5 },
+      { kind: 'notes', notes, beats: 0.5 },
+      { kind: 'notes', notes, together: true, beats: 2 },
     ],
   };
 }

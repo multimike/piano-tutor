@@ -1069,33 +1069,27 @@ export const FIRST_STEPS: Course = {
           id: 'fs-chord-names',
           title: 'Reading chord names',
           level: 1,
-          minutes: 6,
-          summary: 'What the letters, m, 7 and the slash in a chord name mean.',
+          minutes: 5,
+          summary: 'What the letter and a small m in a chord name mean.',
           steps: [
             {
               id: 'r1',
               kind: 'read',
-              title: 'What a chord name says',
+              title: 'The letter is the chord',
               text: [
-                "The letter is the root — the note the chord is named after. 'm' means minor: Am. '7' adds a 7th: G7. 'sus' and 'add' are colours. A slash, like G/B, means play B as the lowest note.",
+                'A chord name starts with a letter, and that letter is the note the chord is built on. C starts on C, F starts on F, G starts on G. Tap each one to hear it and see its keys.',
               ],
-              chords: ['Am', 'G7', 'Csus4', 'G/B'],
+              chords: ['C', 'F', 'G'],
             },
             {
               id: 'r2',
               kind: 'read',
-              title: 'D minor and E minor',
-              text: ['Dm is D F A and Em is E G B — the same skip-one shape, one and two white keys up from C.'],
-              diagram: {
-                from: 'C4',
-                to: 'B4',
-                keys: [
-                  { note: 'D4', label: 'D' },
-                  { note: 'F4', label: 'F' },
-                  { note: 'A4', label: 'A' },
-                ],
-              },
-              chords: ['Dm', 'Em'],
+              title: 'A small m means minor',
+              text: [
+                "A small 'm' after the letter means minor — the darker, sadder sound. You already know Am, A minor. No 'm' means major, the brighter sound.",
+                'Two more minor chords use the same skip-one shape: Dm is D F A, and Em is E G B.',
+              ],
+              chords: ['Am', 'Dm', 'Em'],
             },
             {
               id: 'p1',
@@ -1116,23 +1110,9 @@ export const FIRST_STEPS: Course = {
                 type: 'fixed',
                 spec: {
                   question: 'Am means…',
-                  options: ['A minor', 'A major', 'A with an extra note'],
+                  options: ['A minor', 'A major'],
                   answer: 0,
                   explain: "A small 'm' after the letter means minor.",
-                },
-              },
-            },
-            {
-              id: 'q2',
-              kind: 'quiz',
-              title: 'The slash',
-              quiz: {
-                type: 'fixed',
-                spec: {
-                  question: 'In G/B, which note is lowest?',
-                  options: ['B', 'G', 'D'],
-                  answer: 0,
-                  explain: 'The letter after the slash is the lowest note.',
                 },
               },
             },
@@ -1144,11 +1124,19 @@ export const FIRST_STEPS: Course = {
                 type: 'fixed',
                 spec: {
                   question: 'Which chord is major?',
-                  options: ['F', 'Fm', 'Dm'],
+                  options: ['F', 'Dm', 'Em'],
                   answer: 0,
                   explain: "No 'm' means major, so plain F is the major one.",
                 },
               },
+            },
+            {
+              id: 'r3',
+              kind: 'read',
+              title: 'More you may see later',
+              text: [
+                'Sometimes a chord name has more after it, like G7 or C/E. Those are extras for later courses — for now, the letter and the small m are all you need.',
+              ],
             },
           ],
           recap: [
@@ -1157,20 +1145,15 @@ export const FIRST_STEPS: Course = {
               kind: 'quiz',
               quiz: {
                 question: "The 'm' in Am means…",
-                options: ['minor', 'major', 'middle'],
+                options: ['minor', 'major'],
                 answer: 0,
                 explain: "A small 'm' after the letter means minor.",
               },
             },
             {
-              id: 'slash-bass',
-              kind: 'quiz',
-              quiz: {
-                question: 'In C/E, which note is lowest?',
-                options: ['E', 'C', 'G'],
-                answer: 0,
-                explain: 'The letter after the slash is the lowest note, so E.',
-              },
+              id: 'play-dm',
+              kind: 'play',
+              play: { prompt: 'Play a D minor chord.', target: { kind: 'chord', chord: 'Dm' }, show: 'none' },
             },
           ],
         },

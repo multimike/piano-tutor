@@ -6,23 +6,39 @@
  * first chord is shown before anything is tapped.
  */
 import { useMemo, useState } from 'react';
-import { chordToneName, parseChordSymbol } from '../../../core/theory';
+import { CHORD_INTERVALS, chordToneName, parseChordSymbol } from '../../../core/theory';
 import type { GuideFrame, KeyName, Midi } from '../../../core/types';
-import { voiceChord } from '../../../core/voicing';
 import { EMPTY_FRAME } from '../../../lights/guide';
 import { PianoKeyboard } from '../../components/PianoKeyboard';
 import { chipSound, usePlaySound } from './usePlayChord';
 
 export interface ChordChipsProps {
   chords: readonly string[];
+  /**
+   * Draw the keyboard under the chips (default). Off when the page already has its own keyboard picture
+   * (with finger numbers, say): the chips then only play the chord, and say its notes.
+   */
+  showKeys?: boolean;
   /** Spelling of the key names under the keys (flats in F, B♭, D minor …). */
   keyName?: KeyName;
 }
 
-/** The keys a chip shows: the chord as the chip plays it (voiced around middle C). */
+/**
+ * The keys a chip shows and plays: the chord from its root up (root position), with the root between
+ * middle C and the B above — F is F A C, G is G B D, so the picture starts on the chord's letter. A slash
+ * chord's bass note sits below (C/E: E, then C E G).
+ */
 export function chipKeys(symbol: string): Midi[] {
   try {
-    return voiceChord(parseChordSymbol(symbol));
+    const chord = parseChordSymbol(symbol);
+    const root = 60 + (((chord.root % 12) + 12) % 12);
+    const keys = CHORD_INTERVALS[chord.quality].map(i => root + i);
+    if (chord.bass !== undefined) {
+      let bass = 48 + (((chord.bass % 12) + 12) % 12);
+      while (bass >= root) bass -= 12;
+      keys.unshift(bass);
+    }
+    return keys;
   } catch {
     return [];
   }
@@ -40,7 +56,7 @@ function spokenNotes(symbol: string, keyName: KeyName): string {
   }
 }
 
-export function ChordChips({ chords, keyName = 'C' }: ChordChipsProps): JSX.Element {
+export function ChordChips({ chords, keyName = 'C', showKeys = true }: ChordChipsProps): JSX.Element {
   const play = usePlaySound();
   const unique = useMemo(() => [...new Set(chords)], [chords]);
   const [shown, setShown] = useState(0);
@@ -71,7 +87,7 @@ export function ChordChips({ chords, keyName = 'C' }: ChordChipsProps): JSX.Elem
 
   return (
     <div className="ls-chips">
-      <ul className="ls-chip-row" aria-label="The chords — tap one to hear it and see its keys">
+      <ul className="ls-chip-row" aria-label={showKeys ? 'The chords — tap one to hear it and see its keys' : 'The chords — tap one to hear it'}>
         {unique.map((c, i) => (
           <li key={c}>
             <button
@@ -87,7 +103,7 @@ export function ChordChips({ chords, keyName = 'C' }: ChordChipsProps): JSX.Elem
           </li>
         ))}
       </ul>
-      <div className="ls-diagram ls-chip-keys">
+      {showKeys && <div className="ls-diagram ls-chip-keys">
         <PianoKeyboard
           lowest={lo}
           highest={hi}
@@ -100,7 +116,7 @@ export function ChordChips({ chords, keyName = 'C' }: ChordChipsProps): JSX.Elem
           shape="piano"
           ariaLabel={`${symbol}: the keys of the chord`}
         />
-      </div>
+      </div>}
       <p className="ls-sr" aria-live="polite">{symbol ? `${symbol}: ${spokenNotes(symbol, keyName)}` : ''}</p>
     </div>
   );

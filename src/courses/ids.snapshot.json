@@ -215,7 +215,6 @@
     "fs-chord-names:r2",
     "fs-chord-names:p1",
     "fs-chord-names:q1",
-    "fs-chord-names:q2",
     "fs-chord-names:q3",
     "rp-whole:r1",
     "rp-whole:pr1",
@@ -561,7 +560,8 @@
     "xm-deck-halls:intro",
     "xm-deck-halls:band",
     "xm-jolly-old:intro",
-    "xm-jolly-old:band"
+    "xm-jolly-old:band",
+    "fs-chord-names:r3"
   ],
   "cards": [
     "fs-setup:lit-key",
@@ -592,7 +592,6 @@
     "fs-two-hands:left-for-c",
     "fs-two-hands:left-for-am",
     "fs-chord-names:m-means",
-    "fs-chord-names:slash-bass",
     "rp-whole:whole-holds",
     "rp-whole:whole-counts",
     "rp-half:style",
@@ -755,7 +754,8 @@
     "xm-we-wish:from-memory",
     "xm-christmas-tree:from-memory",
     "xm-deck-halls:from-memory",
-    "xm-jolly-old:from-memory"
+    "xm-jolly-old:from-memory",
+    "fs-chord-names:play-dm"
   ],
   "lessonCounts": {
     "first-steps": 14,
