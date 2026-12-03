@@ -3,6 +3,8 @@
  * Original names only — do not name/attribute commercial songs except the user's chosen
  * "Someone You Loved" chord chart (chords only, no melody/lyrics/signature part). The same rule
  * covers progressionLibrary.ts: chord charts only, and its `heardIn` names a genre or era, never a song.
+ * (The Chord loops course's intro pages are the one place that names famous songs, as facts — title and
+ * artist only, each checked against chord sheets; see courses/content/chord-loops.ts.)
  *
  * Progressions come in two tiers:
  *  - PROGRESSIONS (order 1–10): the core progressions, taught in the Chord loops course. Each has a
@@ -107,7 +109,7 @@ export const PROGRESSIONS: Progression[] = [
     mode: 'major',
     description:
       'An eight-chord walk that goes back to the Baroque era: C – G – Am – Em – F – C – F – G. ' +
-      'The bass steps gently downwards, which is why it sounds so graceful. Used everywhere from weddings to pop.',
+      'The bass zigzags down and back while the top of the chords steps slowly down, which is why it sounds so graceful. Used everywhere from weddings to pop.',
     feel: 'graceful, timeless',
     order: 7,
   },

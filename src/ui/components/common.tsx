@@ -180,7 +180,7 @@ export function Segmented<T extends string | number>({ value, options, onChange,
 const STAGE_STYLE: Record<SongStage, { cls: string; step: number; short: string }> = {
   chords: { cls: 'chip-accent', step: 1, short: 'Chords' },
   pattern: { cls: 'chip-accent', step: 2, short: 'Groove' },
-  noLights: { cls: 'chip-teal', step: 3, short: 'Lights off' },
+  noLights: { cls: 'chip-teal', step: 3, short: 'From memory' },
   singer: { cls: 'chip-teal', step: 4, short: 'Singer-ready' },
   done: { cls: 'chip-good', step: 5, short: 'Repertoire' },
 };

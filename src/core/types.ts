@@ -433,6 +433,8 @@ export interface SessionSummary {
   startedAt: string;
   stats: SessionStats;
   recordingId?: string;
+  /** Played with easy chords (core/easyChords: sevenths as plain triads). Such a session counts for level 2 at most. */
+  easyChords?: boolean;
 }
 
 export type Struggle = 'fine' | 'productive' | 'unproductive';
@@ -467,6 +469,8 @@ export interface SongProgress {
    * Lights, scoring, recordings and the chords shown stay at the keys you press.
    */
   transpose?: number;
+  /** The highest playing level (practice/levels, 1–4) reached with a meaningful session at 70% or better. */
+  bestLevel?: 1 | 2 | 3 | 4;
 }
 
 // ─── Recordings ──────────────────────────────────────────────────────────────

@@ -9,7 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { allSongs } from '../../../core/curriculum';
 import { comboOfSongId } from '../../../core/jams';
 import type { Recording, Song } from '../../../core/types';
-import { GUIDE_LEVELS } from '../../../lights/guide';
+import { GUIDE_LEVELS, hasLitKeys } from '../../../lights/guide';
 import {
   assessStruggle, encouragement, isMeaningfulSession, median, overnightEffect, soundFeedback, STAGE_INFO, suggestSwitch, transitionReport,
 } from '../../../practice/coach';
@@ -214,7 +214,7 @@ export function PracticeSummary({ song, result, onAgain, transpose = 0 }: Summar
                   : '— same again; it is settling in nicely.'}
             </span>
           </p>
-          {guideNext && (
+          {guideNext && hasLitKeys(profile.settings.lights) && (
             <p className="small">
               <strong>Lights: {guideNext.name}</strong>{' '}
               <span className="muted">

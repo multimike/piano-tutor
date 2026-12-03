@@ -17,6 +17,7 @@ import { localDate } from '../practice/coach';
 import { daysBetween } from './recap';
 import { estimateLevel, inSeason, knownIfHolds, recapDue, recommendedStart } from './model';
 import type { Catalog, SeasonWindow, TechniqueTip, Tip } from './types';
+import { hasLitKeys } from '../lights/guide';
 
 /** The carol season (inclusive, wraps the year end). */
 export const CAROL_SEASON: SeasonWindow = { from: '11-15', to: '01-06' };
@@ -61,6 +62,7 @@ function techniqueTip(profile: Profile, today: string, level: number, tips: read
   const pool = tips
     .filter((t) => levels.has(t.level))
     .filter((t) => !t.requires || knownIfHolds(t.requires, profile))
+    .filter((t) => !t.litKeys || hasLitKeys(profile.settings.lights))
     .filter((t) => !t.season || inSeason(t.season, today))
     .sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
   if (!pool.length) return null;

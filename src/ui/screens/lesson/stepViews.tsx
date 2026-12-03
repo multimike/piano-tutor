@@ -4,6 +4,8 @@
  */
 import type { Level, LessonRef, RecapCard, Step, StepKind } from '../../../courses/types';
 import { NoMidiHint } from './NoMidiHint';
+import { StepBand } from './StepBand';
+import { StepIntro } from './StepIntro';
 import { StepLaunch } from './StepLaunch';
 import { StepPlay, type ItemMode } from './StepPlay';
 import { StepPractice } from './StepPractice';
@@ -35,6 +37,8 @@ export const STEP_VIEWS: { [K in StepKind]: (p: StepViewProps<K>) => JSX.Element
   ),
   memory: ({ lessonRef, step, result, isLast }) => <StepLaunch lessonRef={lessonRef} step={step} result={result} isLast={isLast} />,
   colour: ({ lessonRef, step, result, isLast }) => <StepLaunch lessonRef={lessonRef} step={step} result={result} isLast={isLast} />,
+  intro: ({ step }) => <StepIntro step={step} />,
+  band: ({ lessonRef, step, result }) => <StepBand lessonRef={lessonRef} step={step} result={result} />,
 };
 
 /** Render the view for any step (the cast is safe: STEP_VIEWS is keyed by the step's own kind). */

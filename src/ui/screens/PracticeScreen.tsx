@@ -57,13 +57,18 @@ import { LiveFeedback } from './practice/LiveFeedback';
 import { PracticeSummary } from './practice/SessionSummary';
 import { usePracticeSession, type SessionConfig } from './practice/usePracticeSession';
 import './PracticeScreen.css';
+import { hasLitKeys } from '../../lights/guide';
+import { levelOfSettings, PLAY_LEVELS, type PlayLevel } from '../../practice/levels';
+import { easyChart, hasHardChords } from '../../core/easyChords';
+import type { LessonLink } from '../services';
+import { PracticeLessonBanner } from './practice/PracticeLessonBanner';
 
 const SLOW_TRY = 0.6;
 /** Band / singer volume changes are saved once the slider rests this long (a drag is many changes). */
 const MIX_SAVE_MS = 300;
 const CELEBRATE_FRAME: GuideFrame = { ...EMPTY, celebrate: true };
 
-export function PracticeScreen({ songId, styleId, level }: { songId: string; styleId?: string; level?: number }): JSX.Element {
+export function PracticeScreen({ songId, styleId, level, playLevel, lesson }: { songId: string; styleId?: string; level?: number; playLevel?: PlayLevel; lesson?: LessonLink }): JSX.Element {
   const { navigate } = useApp();
   const profile = useProfile();
   const written = useMemo(() => findSong(songId, profile), [songId, profile]);
@@ -81,7 +86,7 @@ export function PracticeScreen({ songId, styleId, level }: { songId: string; sty
       />
     );
   }
-  return <Practice song={song} writtenKey={written.chart.key} styleIdProp={styleId} levelProp={level} />;
+  return <Practice song={song} writtenKey={written.chart.key} styleIdProp={styleId} levelProp={level} playLevel={playLevel} lesson={lesson} />;
 }
 
 /** The player's keyboard (and lit keys, when lights are on): which way an imported song moves to a key. */
@@ -103,7 +108,9 @@ function clampTempo(f: number): number {
   return Math.min(1, Math.max(0.5, Number.isFinite(f) ? f : 0.7));
 }
 
-function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; writtenKey: KeyName; styleIdProp?: string; levelProp?: number }): JSX.Element {
+function Practice({ song, writtenKey, styleIdProp, levelProp, playLevel, lesson }: {
+  song: Song; writtenKey: KeyName; styleIdProp?: string; levelProp?: number; playLevel?: PlayLevel; lesson?: LessonLink;
+}): JSX.Element {
   const { navigate, toast, updateProfile, unlockAudio, services, midiStatus } = useApp();
   const profile = useProfile();
   const progress = profile.songProgress[song.id] ?? newSongProgress(song.id, profile.settings.defaultGuideLevel);
@@ -147,28 +154,38 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
 
   // The player's keyboard: under 61 keys the notes are fitted onto it (core/keyboardFit); otherwise unchanged.
   const { keyboardLowest, keyboardHighest } = profile.settings;
+  // Easy chords (core/easyChords): songs with sevenths can be played as plain triads; levels 1–2 switch it on.
+  const hardChords = !imported && hasHardChords(song.chart);
+  const [easyOn, setEasyOn] = useState(() => (playLevel ? PLAY_LEVELS.find(l => l.level === playLevel)?.easy ?? false : false));
+  const easy = hardChords && easyOn;
   const arrangement = useMemo<Arrangement>(() => {
     const keyboard = [keyboardLowest, keyboardHighest] as const;
     if (imported) return reduceReference(song, refLevel, keyboard);
-    return arrange(song.chart, styleId, { keyboard });
-  }, [song, imported, refLevel, styleId, keyboardLowest, keyboardHighest]);
+    return arrange(easy ? easyChart(song.chart) : song.chart, styleId, { keyboard });
+  }, [song, imported, refLevel, styleId, keyboardLowest, keyboardHighest, easy]);
   const chart = arrangement.chart;
   const loop = useMemo(() => chordLoop(chart), [chart]);
   const symbols = useMemo(() => chart.events.map(e => chordSymbol(e.chord, chart.key, chart.mode)), [chart]);
   // The progression's own numerals when they line up with the loop (so III stays III, not V/vi).
-  const numerals = useMemo(() => loopNumerals(song, loop.chart.events.length) ?? loop.chart.events.map(e => {
+  // With easy chords the song's own numerals (ii7, V7 …) would name chords not being played: derive them.
+  const numerals = useMemo(() => (easy ? null : loopNumerals(song, loop.chart.events.length)) ?? loop.chart.events.map(e => {
     try { return chordToRoman(e.chord, chart.key, chart.mode); } catch { return ''; }
-  }), [song, loop, chart]);
+  }), [song, loop, chart, easy]);
   /** Built-in progression loops (`prog-*`) offer Jam: the same chords with any pattern, in any key. */
   const loopProgressionId = song.id.startsWith('prog-') ? song.progressionId : undefined;
   const asOnSheet = useMemo(() => !imported && sheetVoicingApplies(song.chart, styleId), [imported, song.chart, styleId]);
   const range = useMemo(() => keyboardRange(arrangement, profile.settings.keyboardLowest), [arrangement, profile.settings.keyboardLowest]);
 
   // ── Settings ────────────────────────────────────────────────────────────
-  const [mode, setMode] = useState<PracticeMode>(() => defaultMode(progress.stage));
-  const [hands, setHands] = useState<HandsMode>('both');
-  const [tempoOverride, setTempoOverride] = useState<number | null>(null);
-  const [guideOverride, setGuideOverride] = useState<GuideLevel | null>(null);
+  // Opened at a playing level (a lesson's band step): start with that level's settings.
+  const startPreset = playLevel ? PLAY_LEVELS.find(l => l.level === playLevel) : undefined;
+  const litKeys = hasLitKeys(profile.settings.lights);
+  const [mode, setMode] = useState<PracticeMode>(() => startPreset?.mode ?? defaultMode(progress.stage));
+  const [hands, setHands] = useState<HandsMode>(() => startPreset?.hands ?? 'both');
+  const [tempoOverride, setTempoOverride] = useState<number | null>(() => (startPreset ? clampTempo(startPreset.tempo) : null));
+  // A level's lights are the least fade: never more help than the coach has already faded to.
+  const [guideOverride, setGuideOverride] = useState<GuideLevel | null>(() =>
+    (startPreset && litKeys ? (Math.max(startPreset.guide, progress.guideLevel) as GuideLevel) : null));
   const tempo = clampTempo(tempoOverride ?? progress.tempoFactor);
   const guideLevel: GuideLevel = guideOverride ?? progress.guideLevel;
   const bpm = safeBpm(chart.bpm * tempo); // the tempo you will hear (audio clamps to 20–400)
@@ -235,6 +252,7 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
     // A carol's tune is fitted to the arrangement: left out on another grid, swung with a swung style.
     tracks: mode === 'playalong' ? backingTracksFor(song, mix, { arrangement, styleId }) : undefined,
     transpose,
+    ...(easy ? { easyChords: true } : {}),
   });
 
   // ── Actions ─────────────────────────────────────────────────────────────
@@ -274,7 +292,9 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
       const prog = p.songProgress[song.id] ?? newSongProgress(song.id, p.settings.defaultGuideLevel);
       return { ...p, songProgress: { ...p.songProgress, [song.id]: { ...prog, styleId: id } } };
     });
-    navigate({ name: 'practice', songId: song.id, styleId: id });
+    // Keep a lesson's link and the level being played across the remount.
+    const lvl = levelOfSettings({ hands, mode, tempo, guide: guideLevel, easy }, litKeys, hardChords);
+    navigate({ name: 'practice', songId: song.id, styleId: id, ...(lvl ? { playLevel: lvl } : {}), ...(lesson ? { lesson } : {}) });
   };
   const pickKey = (k: KeyName) => {
     if (!jam || k === jam.key || busy) return;
@@ -303,8 +323,11 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
     navigate({ name: 'jam', ...screen });
   };
   const again = () => {
-    setTempoOverride(null);
-    setGuideOverride(null);
+    // Playing at a level: keep it (its speed and lights). Otherwise the coach's suggestions come back.
+    if (levelOfSettings({ hands, mode, tempo, guide: guideLevel, easy }, litKeys, hardChords) === null) {
+      setTempoOverride(null);
+      setGuideOverride(null);
+    }
     session.clearResult();
   };
 
@@ -380,6 +403,15 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
 
   return (
     <div className="pr stack-lg">
+      {lesson && (
+        <PracticeLessonBanner
+          link={lesson}
+          songId={song.id}
+          result={result}
+          // Back to lesson mid-session: finish the take first, so a run that counts is counted.
+          stopSession={() => (busy ? session.stop({ silent: true }) : Promise.resolve(null))}
+        />
+      )}
       <header className="pr-head">
         <div className="pr-head-text">
           <h1 className="pr-title">{song.title}</h1>
@@ -550,6 +582,18 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
                   bpm={bpm}
                   guideLevel={guideLevel}
                   onGuide={setGuideOverride}
+                  litKeys={litKeys}
+                  onLevel={level => {
+                    const preset = PLAY_LEVELS.find(l => l.level === level);
+                    if (!preset) return;
+                    setHands(preset.hands);
+                    setMode(preset.mode);
+                    setTempoOverride(clampTempo(preset.tempo));
+                    if (litKeys) setGuideOverride(Math.max(preset.guide, progress.guideLevel) as GuideLevel);
+                    setEasyOn(preset.easy);
+                  }}
+                  easyChords={hardChords ? { on: easyOn, onChange: setEasyOn } : undefined}
+                  bestLevel={progress.bestLevel}
                   imported={imported}
                   refLevel={refLevel}
                   onRefLevel={setRefLevel}

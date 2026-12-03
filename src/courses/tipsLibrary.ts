@@ -74,7 +74,7 @@ export const TECHNIQUE_TIPS: TechniqueTip[] = [
     action: { label: 'Open lesson', target: { to: 'lesson', courseId: 'colour-chords', lessonId: 'cc-inversions' } },
   },
   { id: 'left-alone', level: 2, title: 'Left hand alone', text: 'In Practice, set Hands to "Left" for a few loops.' },
-  { id: 'fade-lights', level: 2, title: 'Turn the lights down', text: 'Try Guide lights "Chord changes" — your memory takes over.' },
+  { id: 'fade-lights', level: 2, title: 'Turn the lights down', text: 'Try Guide lights "Chord changes" — your memory takes over.', litKeys: true },
   {
     id: 'new-pattern',
     level: 2,

@@ -440,9 +440,9 @@ describe('overnightEffect — modes and the current day', () => {
 
 describe('STAGE_INFO', () => {
   it('has friendly titles for every stage', () => {
-    expect(STAGE_INFO.chords).toEqual({ title: 'Learn the chords', goal: 'Play the changes with the lights' });
+    expect(STAGE_INFO.chords).toEqual({ title: 'Learn the chords', goal: 'Play the changes with the keys shown' });
     expect(STAGE_INFO.pattern.title).toBe('Get the groove');
-    expect(STAGE_INFO.noLights.title).toBe('Lights off');
+    expect(STAGE_INFO.noLights.title).toBe('From memory');
     expect(STAGE_INFO.singer.title).toBe('Ready for a singer');
     expect(STAGE_INFO.done.title).toBe('In your repertoire');
     for (const v of Object.values(STAGE_INFO)) expect(v.goal.length).toBeGreaterThan(5);

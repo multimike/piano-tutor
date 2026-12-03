@@ -281,7 +281,7 @@ describe('JamScreen', () => {
 
     fireEvent.click(within(board).getByRole('button', { name: 'Progressions' }));
     expect(within(board).getByText('2 patterns · Em, Am')).toBeTruthy();
-    expect(within(board).getByText('Lights off')).toBeTruthy();
+    expect(within(board).getByText('From memory')).toBeTruthy();
   });
 
   it('Edit focuses the heading so keyboard users land back at the pickers', () => {

@@ -167,7 +167,7 @@ describe('LessonScreen', () => {
     expect(document.querySelectorAll('.pk-now, .pk-next, .pk-flash').length).toBe(0);
   });
 
-  it('fixed quiz: a wrong answer disables that option (keeping focus), the second try scores 0.7', async () => {
+  it('fixed quiz: a wrong answer disables that option (keeping focus), the second try scores 0.5', async () => {
     const { services, profile } = renderLesson('tc-basics', 'q1');
     await settle();
     const group = screen.getByRole('group', { name: /A lit key means/ });
@@ -184,7 +184,7 @@ describe('LessonScreen', () => {
     expect((screen.getByRole('button', { name: 'Next' }) as HTMLButtonElement).disabled).toBe(true);
     fireEvent.click(within(group).getByRole('button', { name: /Press it now/ }));
     expect(screen.getByText(/^Right — Lit keys are the ones to press now/)).toBeTruthy();
-    expect(services.profiles.get(profile!.id)!.courses.tc.current?.results.q1).toBe(0.7);
+    expect(services.profiles.get(profile!.id)!.courses.tc.current?.results.q1).toBe(0.5);
   });
 
   it('drill: counts questions, scores right/count; the last step completes the lesson and schedules recap', async () => {

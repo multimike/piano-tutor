@@ -24,6 +24,8 @@ import { changeTrend, EMPTY, foldComputerKey, frameKey, guideView, LoopTracker, 
 
 export interface SessionConfig {
   arrangement: Arrangement;
+  /** The arrangement plays easy chords (recorded on the summary; caps the playing level at 2). */
+  easyChords?: boolean;
   mode: PracticeMode;
   hands: HandsMode;
   tempoFactor: number;
@@ -323,6 +325,7 @@ export function usePracticeSession(songId: string): PracticeSession {
       startedAt: rt.startedAt,
       stats,
       recordingId,
+      ...(rt.cfg.easyChords ? { easyChords: true } : {}),
     };
     const symbols = [...new Set(chartSymbols(rt.cfg.arrangement.chart))];
     let profileAfter: Profile;

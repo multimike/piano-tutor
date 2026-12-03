@@ -1,439 +1,240 @@
 /**
  * Course: Christmas Carols (`christmas-carols`, prefix `xm-`), in season 15 Nov – 6 Jan.
- * Public-domain traditional carols. The lessons teach the chords; the course text never quotes a
- * melody or lyrics. (The carols' tunes live in core/carolTunes and are hummed when the carol is
- * practised from the Library, with their public-domain words on screen as Practice's karaoke line, from
- * core/lyrics/carolLyrics; course text never quotes them.) The only words used here are a carol's title.
+ * Public-domain traditional carols, one lesson each:
  *
- * Each carol lesson teaches the built-in song `carol-<slug>` (core/carols.ts, package F), so the
- * completion panel can offer "Add to my songs". Only carols that ship in CHRISTMAS_SONGS may have a
- * lesson (validated: `lesson.song` must resolve). Medium/draft carols (marked MEDIUM / DRAFT below) ship
- * only when F has verified them (CAROL_INFO.verified); if one stops shipping, remove its lesson here.
- * Easy L1 charts and the chord lists below match the charts in core/carols.ts as verified by F.
+ *  1. Meet the carol (an intro page): its chords as chips you hear and see, the mood and metre, one
+ *     sentence of its story (checked against two sources), and the rhythms that suit it.
+ *  2. Sing it with the band: the full Practice screen on the carol (`carol-<slug>`, core/carols.ts) at
+ *     your level — the app hums the tune and shows its public-domain words as the karaoke line, and
+ *     levels 1–2 play easy chords (G7 → G), so beginners can start on any carol.
  *
- * L1 lessons (unit xm-first) practise easy charts with major/minor triads only (G7 → G, D7 → G), and
- * their text uses no octave or seventh-chord names. The full charts are one tap away via the song.
+ * The course text never quotes a melody or lyrics; the only words used here are a carol's title. Only
+ * carols that ship in CHRISTMAS_SONGS may have a lesson (validated: `lesson.song` must resolve).
+ * The last unit (intros, endings and colours) keeps its own steps.
  *
  * Chord spellings used (checked): C C E G · F F A C · G G B D · G7 G B D F · D7 D F♯ A C ·
  * E7 E G♯ B D · Am A C E · Dm D F A · Csus4 C F G · G7sus4 G C D F · Cadd9 C E G D · Fadd9 F A C G.
  *
  * Ids are forever (see docs/COURSES.md). Content files import only ../types, type-only.
  */
-import type { ChartSpec, Course, Lesson, PracticeGoal, PracticeStep, QuizSpec } from '../types';
+import type { ChordSymbol, Course, Lesson, Level, QuizSpec } from '../types';
 
 const HELPFUL = ['fs-first-play-along'];
-/** The carols' tune: you play the chords; the Library's carol can hum it with you, with its words as Practice's karaoke line. */
-const CHART_ONLY = 'You play the chords — sing or hum the tune along. Practise the carol from the Library and the app can hum it with you.';
-const PICKUP = 'Singers start with a short pickup note — play your first chord as they land on the next strong beat.';
 
-function practice(
-  id: string,
-  title: string,
-  text: string,
-  chart: ChartSpec,
-  styleId: string,
-  hands: PracticeStep['hands'],
-  goal: PracticeGoal,
-  extra: Partial<Pick<PracticeStep, 'optional' | 'lhSimple'>> = {},
-): PracticeStep {
-  return { id, kind: 'practice', title, text, chart, styleId, hands, goal, ...extra };
+interface CarolSpec {
+  id: string;
+  song: string;
+  title: string;
+  level: Level;
+  minutes: number;
+  summary: string;
+  mood: string;
+  text: string[];
+  chords: ChordSymbol[];
+  story?: string;
+  rhythms: { styleId: string; note: string }[];
+  /** A short row of its chords for the recap card (plain triads). */
+  row: ChordSymbol[];
+  helpfulFirst?: string[];
 }
 
-/** The three L1 practice steps on an easy (triads-only) chart. */
-function easySteps(chart: ChartSpec, styleId: string): PracticeStep[] {
-  return [
-    practice('pr1', 'Right hand, at your pace', 'Right hand only. "Wait for me" waits until you play each chord.', chart, styleId, 'right',
-      { accuracy: 0.8, mode: 'wait', loops: 1 }),
-    practice('pr2', 'Right hand with the band', 'Right hand with the band in "Play along". If you miss a chord, skip it and catch the next one.', chart, styleId, 'right',
-      { accuracy: 0.75, mode: 'playalong', minTempo: 0.6, loops: 1 }),
-    practice('pr3', 'Both hands', 'Stretch: add your left hand — just the chord\'s letter, low down.', chart, styleId, 'both',
-      { accuracy: 0.75, mode: 'wait', loops: 1 }, { optional: true, lhSimple: true }),
-  ];
+function carolLesson(c: CarolSpec): Lesson {
+  return {
+    id: c.id,
+    title: c.title,
+    level: c.level,
+    minutes: c.minutes,
+    summary: c.summary,
+    song: c.song,
+    ...(c.helpfulFirst ? { helpfulFirst: c.helpfulFirst } : {}),
+    steps: [
+      {
+        id: 'intro',
+        kind: 'intro',
+        title: 'Meet the carol',
+        mood: c.mood,
+        text: c.text,
+        chords: c.chords,
+        chart: { from: 'song', songId: c.song },
+        rhythms: c.rhythms,
+        ...(c.story ? { story: c.story } : {}),
+      },
+      {
+        id: 'band',
+        kind: 'band',
+        title: 'Sing it with the band',
+        text: 'The app hums the tune and shows the words while you play the chords. Pick a rhythm and a level — levels 1 and 2 use easy chords.',
+        song: c.song,
+        styles: c.rhythms.map((r) => r.styleId),
+      },
+    ],
+    recap: [
+      {
+        id: 'from-memory',
+        kind: 'play',
+        play: {
+          prompt: `${c.title}: play ${c.row.join(', ')} from memory.`,
+          target: { kind: 'sequence', items: c.row.map((chord) => ({ chord })) },
+          show: 'none',
+        },
+      },
+    ],
+  };
 }
 
-/** The two L2 practice steps on the full carol chart. */
-function fullSteps(chart: ChartSpec, styleId: string): PracticeStep[] {
-  return [
-    practice('pr1', 'Right hand, at your pace', 'Right hand only through the whole carol. "Wait for me" waits for you at every change.', chart, styleId, 'right',
-      { accuracy: 0.8, mode: 'wait', loops: 1 }),
-    practice('pr2', 'Both hands with the band', 'Both hands with the band in "Play along".', chart, styleId, 'both',
-      { accuracy: 0.75, mode: 'playalong', minTempo: 0.6, loops: 1 }),
-  ];
-}
+// ─── Unit 1: First carols ────────────────────────────────────────────────────
 
-// ─── Unit 1: First carols (L1, easy triad charts) ───────────────────────────
-
-const JINGLE_EASY: ChartSpec = { from: 'bars', bars: 'C|C|C|C|F|C|G|G|C|C|C|C|F|C|G|C', key: 'C', beatsPerBar: 4 };
-
-const XM_JINGLE_BELLS: Lesson = {
+const XM_JINGLE_BELLS = carolLesson({
   id: 'xm-jingle-bells',
+  song: 'carol-jingle-bells',
   title: 'Jingle Bells',
   level: 1,
   minutes: 8,
-  summary: 'The chorus with three easy chords: C, F and G.',
-  song: 'carol-jingle-bells',
+  summary: 'Bright and bouncy, in 4: C, F and G carry most of it.',
+  mood: 'bright, bouncy, cheerful',
+  text: [
+    'Counted in 4, like sleigh bells trotting along. C carries most of it, F and G come in for the turns, and the chorus visits D7 on its way to G7.',
+    'G7 is G with one extra note, F, on top. With easy chords you play G instead, and D7 becomes D (D F♯ A).',
+  ],
+  chords: ['C', 'F', 'G', 'G7', 'D7'],
+  story: 'James Lord Pierpont wrote it in 1857 as “The One Horse Open Sleigh”, a winter sleigh-ride song rather than a Christmas one; it became “Jingle Bells” in 1859.',
+  rhythms: [
+    { styleId: 'pulse', note: 'bouncy' },
+    { styleId: 'pop8', note: 'with drive' },
+    { styleId: 'half', note: 'easy going' },
+  ],
+  row: ['C', 'F', 'C', 'G'],
   helpfulFirst: HELPFUL,
-  steps: [
-    {
-      id: 'r1',
-      kind: 'read',
-      title: 'Bright and bouncy',
-      text: [
-        'Jingle Bells is in C and counted in 4: 1 2 3 4. This easy version of the chorus uses just three chords: C, F and G.',
-        'It is bright and bouncy — keep the beat steady, like sleigh bells. ' + CHART_ONLY,
-      ],
-      chords: ['C', 'F', 'G'],
-      sound: { kind: 'groove', chart: JINGLE_EASY, styleId: 'pulse', bars: 4 },
-    },
-    {
-      id: 'p1',
-      kind: 'play',
-      title: 'The three chords',
-      play: {
-        prompt: 'Play the chords in the order they come: C, then F, then G.',
-        target: { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'F' }, { chord: 'G' }] },
-        show: 'hint',
-        hints: ['C is C E G; for F keep your thumb on C: C F A', 'For G slide your thumb down to B: B D G'],
-      },
-    },
-    ...easySteps(JINGLE_EASY, 'pulse'),
-  ],
-  recap: [
-    {
-      id: 'counted',
-      kind: 'quiz',
-      quiz: {
-        question: 'Jingle Bells is counted…',
-        options: ['in 4', 'in 3'],
-        answer: 0,
-        explain: 'Jingle Bells has four counts per bar: 1 2 3 4.',
-      },
-    },
-    { id: 'play-f', kind: 'play', play: { prompt: 'Play an F chord.', target: { kind: 'chord', chord: 'F' }, show: 'none' } },
-  ],
-};
+});
 
-const SILENT_EASY: ChartSpec = {
-  from: 'bars',
-  bars: 'C|C|C|C|G|G|C|C|F|F|C|C|F|F|C|C|G|G|C|C|C|G|C|C',
-  key: 'C',
-  beatsPerBar: 3,
-  bpm: 100,
-};
-
-const XM_SILENT_NIGHT: Lesson = {
+const XM_SILENT_NIGHT = carolLesson({
   id: 'xm-silent-night',
+  song: 'carol-silent-night',
   title: 'Silent Night',
   level: 1,
   minutes: 8,
-  summary: 'A gentle carol in 3 with C, G and F.',
-  song: 'carol-silent-night',
+  summary: 'Calm and gentle, in 3: C, G7 and F.',
+  mood: 'calm, tender, peaceful',
+  text: [
+    'Counted in 3 — one, two, three — like a slow lullaby. Just three chords: C for home, G7 to lean away and F for the warm middle part.',
+    'Let each chord ring; there is no hurry in this one.',
+  ],
+  chords: ['C', 'G7', 'F'],
+  story: 'Joseph Mohr wrote the words in 1816 and Franz Xaver Gruber the music; they first sang it on Christmas Eve 1818 in St Nicholas Church, Oberndorf, near Salzburg, with Mohr playing the guitar.',
+  rhythms: [
+    { styleId: 'arpeggio', note: 'flowing' },
+    { styleId: 'waltz', note: 'gentle sway' },
+    { styleId: 'whole', note: 'still and simple' },
+  ],
+  row: ['C', 'G', 'C', 'F', 'C'],
   helpfulFirst: HELPFUL,
-  steps: [
-    {
-      id: 'r1',
-      kind: 'read',
-      title: 'Calm, in 3',
-      text: [
-        'Silent Night is in C and counted in 3: 1 2 3, 1 2 3. This easy version uses three chords: C, G and F.',
-        'It is calm and gentle. Press each chord on count 1 and let it ring for the whole bar. ' + CHART_ONLY,
-      ],
-      chords: ['C', 'G', 'F'],
-      sound: { kind: 'groove', chart: SILENT_EASY, styleId: 'whole', bars: 4 },
-    },
-    {
-      id: 'p1',
-      kind: 'play',
-      title: 'The three chords',
-      play: {
-        prompt: 'Play the chords in the order they come: C, then G, then F.',
-        target: { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'G' }, { chord: 'F' }] },
-        show: 'hint',
-        hints: ['C is C E G; for G slide your thumb down to B: B D G', 'For F keep your thumb on C: C F A'],
-      },
-    },
-    ...easySteps(SILENT_EASY, 'whole'),
-  ],
-  recap: [
-    {
-      id: 'counted',
-      kind: 'quiz',
-      quiz: {
-        question: 'Silent Night is counted…',
-        options: ['in 3', 'in 4'],
-        answer: 0,
-        explain: 'Silent Night has three counts per bar, like a gentle lullaby.',
-      },
-    },
-    { id: 'play-g', kind: 'play', play: { prompt: 'Play a G chord.', target: { kind: 'chord', chord: 'G' }, show: 'none' } },
-  ],
-};
+});
 
-// MEDIUM (verified by F): the carol's bars with G7 → G.
-const HOUSETOP_EASY: ChartSpec = { from: 'bars', bars: 'C|C|F C|G|C|C|F C|G C|F|C|G|C|C|F|C|G C', key: 'C', beatsPerBar: 4 };
-
-const XM_HOUSETOP: Lesson = {
+const XM_HOUSETOP = carolLesson({
   id: 'xm-housetop',
+  song: 'carol-housetop',
   title: 'Up on the Housetop',
   level: 1,
   minutes: 8,
-  summary: 'A cheerful carol with C, F and G.',
-  song: 'carol-housetop',
+  summary: 'Playful, in 4: C, F and G7 — with a few quick two-chord bars.',
+  mood: 'playful, jolly',
+  text: [
+    'Counted in 4 and full of bounce. Watch for the quick bars where the chord changes halfway — F back to C, and G7 back to C. The chord strip shows them coming.',
+  ],
+  chords: ['C', 'F', 'G7'],
+  story: 'Benjamin Hanby wrote the words and the music in about 1864 in New Paris, Ohio, and first published it as “Santa Claus”.',
+  rhythms: [
+    { styleId: 'pulse', note: 'jolly' },
+    { styleId: 'pop8', note: 'lively' },
+  ],
+  row: ['C', 'F', 'C', 'G'],
   helpfulFirst: HELPFUL,
-  steps: [
-    {
-      id: 'r1',
-      kind: 'read',
-      title: 'Cheerful, in 4',
-      text: [
-        'Up on the Housetop is in C and counted in 4. This easy version uses three chords: C, F and G. Some bars have two chords, 2 counts each — watch the chord strip.',
-        'It is cheerful and bouncy, and the tune starts right on count 1. ' + CHART_ONLY,
-      ],
-      chords: ['C', 'F', 'G'],
-      sound: { kind: 'groove', chart: HOUSETOP_EASY, styleId: 'pulse', bars: 4 },
-    },
-    {
-      id: 'p1',
-      kind: 'play',
-      title: 'The three chords',
-      play: {
-        prompt: 'Play the chords in the order they come: C, then F, then G.',
-        target: { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'F' }, { chord: 'G' }] },
-        show: 'hint',
-        hints: ['C is C E G; for F keep your thumb on C: C F A', 'For G slide your thumb down to B: B D G'],
-      },
-    },
-    ...easySteps(HOUSETOP_EASY, 'pulse'),
-  ],
-  recap: [
-    {
-      id: 'counted',
-      kind: 'quiz',
-      quiz: {
-        question: 'Up on the Housetop is counted…',
-        options: ['in 4', 'in 3'],
-        answer: 0,
-        explain: 'Up on the Housetop has four counts per bar.',
-      },
-    },
-    { id: 'play-g', kind: 'play', play: { prompt: 'Play a G chord.', target: { kind: 'chord', chord: 'G' }, show: 'none' } },
-  ],
-};
+});
 
-// ─── Unit 2: Carols in 3 (L2, full charts) ──────────────────────────────────
+// ─── Unit 2: Carols in 3 ─────────────────────────────────────────────────────
 
-const WE_WISH: ChartSpec = { from: 'song', songId: 'carol-we-wish' };
-
-const XM_WE_WISH: Lesson = {
+const XM_WE_WISH = carolLesson({
   id: 'xm-we-wish',
+  song: 'carol-we-wish',
   title: 'We Wish You a Merry Christmas',
   level: 2,
   minutes: 9,
-  summary: 'A lively waltz with a chain of 7th chords.',
-  song: 'carol-we-wish',
-  helpfulFirst: HELPFUL,
-  steps: [
-    {
-      id: 'r1',
-      kind: 'read',
-      title: 'A lively waltz',
-      text: [
-        'We Wish You a Merry Christmas is in C and counted in 3. Chords: C, F, D7, G7, E7 and A minor; the second-to-last bar has F for 1 count, then G7 for 2.',
-        'D7 is D F♯ A C, G7 is G B D F and E7 is E G♯ B D. Each 7th chord pulls the tune along to the next. Singers start "We…" just before your first chord — play it as they land on the next word.',
-        CHART_ONLY,
-      ],
-      chords: ['C', 'F', 'D7', 'G7', 'E7', 'Am'],
-      sound: { kind: 'groove', chart: WE_WISH, styleId: 'waltz', bars: 4 },
-    },
-    {
-      id: 'p1',
-      kind: 'play',
-      title: 'The chords in order',
-      play: {
-        prompt: 'Play the chords in the order they come: C, F, D7, G7, E7, Am.',
-        target: {
-          kind: 'sequence',
-          items: [{ chord: 'C' }, { chord: 'F' }, { chord: 'D7' }, { chord: 'G7' }, { chord: 'E7' }, { chord: 'Am' }],
-        },
-        show: 'hint',
-        hints: ['D7 is D F♯ A C; G7 is G B D F', 'E7 is E G♯ B D; Am is A C E'],
-      },
-    },
-    ...fullSteps(WE_WISH, 'waltz'),
+  summary: 'A cheerful waltz in 3 with a chain of seventh chords.',
+  mood: 'cheerful, merry',
+  text: [
+    'A merry waltz, counted in 3. D7 pulls to G7, E7 pulls to A minor, and F and G7 bring it home to C.',
   ],
-  recap: [
-    {
-      id: 'counted',
-      kind: 'quiz',
-      quiz: {
-        question: 'We Wish You a Merry Christmas is counted…',
-        options: ['in 3', 'in 4'],
-        answer: 0,
-        explain: 'It is a waltz: three counts per bar.',
-      },
-    },
-    { id: 'play-e7', kind: 'play', play: { prompt: 'Play E7: E, G♯, B and D.', target: { kind: 'chord', chord: 'E7' }, show: 'none' } },
+  chords: ['C', 'F', 'D7', 'G7', 'E7', 'Am'],
+  story: 'A traditional carol from England’s West Country — nobody knows who wrote it — made popular by Arthur Warrell’s 1935 arrangement for his singers in Bristol.',
+  rhythms: [
+    { styleId: 'waltz', note: 'merry waltz' },
+    { styleId: 'arpeggio', note: 'flowing' },
   ],
-};
+  row: ['C', 'F', 'G', 'C'],
+});
 
-// MEDIUM (verified by F): AABA, 16 bars, pickup.
-const CHRISTMAS_TREE: ChartSpec = { from: 'song', songId: 'carol-christmas-tree' };
-
-const XM_CHRISTMAS_TREE: Lesson = {
+const XM_CHRISTMAS_TREE = carolLesson({
   id: 'xm-christmas-tree',
+  song: 'carol-christmas-tree',
   title: 'O Christmas Tree',
   level: 2,
   minutes: 8,
-  summary: 'A warm carol in 3 with C and G7, and one F.',
-  song: 'carol-christmas-tree',
-  helpfulFirst: HELPFUL,
-  steps: [
-    {
-      id: 'r1',
-      kind: 'read',
-      title: 'Warm, in 3',
-      text: [
-        'O Christmas Tree is in C and counted in 3. It needs three chords: C, G7 (G B D F) and, once in the middle, F.',
-        'It is warm and steady, like a slow waltz. ' + PICKUP,
-        CHART_ONLY,
-      ],
-      chords: ['C', 'G7', 'F'],
-      sound: { kind: 'groove', chart: CHRISTMAS_TREE, styleId: 'waltz', bars: 4 },
-    },
-    {
-      id: 'p1',
-      kind: 'play',
-      title: 'The three chords',
-      play: {
-        prompt: 'Play C, then G7, then F.',
-        target: { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'G7' }, { chord: 'F' }] },
-        show: 'hint',
-        hints: ['C is C E G; G7 is G B D F — try B D F G, close to C', 'F is F A C — or C F A with your thumb on C'],
-      },
-    },
-    ...fullSteps(CHRISTMAS_TREE, 'waltz'),
+  summary: 'Warm and stately, in 3: C, G7 and F.',
+  mood: 'warm, stately',
+  text: [
+    'Counted in 3, slow and proud. C, G7 and F do all the work; the tune starts just before the first full bar, so your first chord comes as the singers land.',
   ],
-  recap: [
-    {
-      id: 'counted',
-      kind: 'quiz',
-      quiz: {
-        question: 'O Christmas Tree is counted…',
-        options: ['in 3', 'in 4'],
-        answer: 0,
-        explain: 'O Christmas Tree has three counts per bar.',
-      },
-    },
-    { id: 'play-g7', kind: 'play', play: { prompt: 'Play G7: G, B, D and F.', target: { kind: 'chord', chord: 'G7' }, show: 'none' } },
+  chords: ['C', 'G7', 'F'],
+  story: 'Ernst Anschütz, a teacher and organist in Leipzig, wrote the Christmas words in 1824 to an old German folk tune.',
+  rhythms: [
+    { styleId: 'whole', note: 'stately' },
+    { styleId: 'waltz', note: 'swaying' },
+    { styleId: 'arpeggio', note: 'flowing' },
   ],
-};
+  row: ['C', 'G', 'C', 'F'],
+});
 
-// ─── Unit 3: Festive favourites (L2–3, full charts) ─────────────────────────
+// ─── Unit 3: Festive favourites ──────────────────────────────────────────────
 
-// MEDIUM (verified by F).
-const DECK_HALLS: ChartSpec = { from: 'song', songId: 'carol-deck-halls' };
-
-const XM_DECK_HALLS: Lesson = {
+const XM_DECK_HALLS = carolLesson({
   id: 'xm-deck-halls',
+  song: 'carol-deck-halls',
   title: 'Deck the Halls',
   level: 2,
-  minutes: 8,
-  summary: 'A bright carol in 4 with quick chord changes.',
-  song: 'carol-deck-halls',
-  helpfulFirst: HELPFUL,
-  steps: [
-    {
-      id: 'r1',
-      kind: 'read',
-      title: 'Bright, in 4',
-      text: [
-        'Deck the Halls is in C and counted in 4. Chords: C, G7, A minor, D7, G and F. Many bars have two chords, so watch the strip for quick changes.',
-        'G7 is G B D F; D7 is D F♯ A C and leads to G. It is bright and festive. ' + CHART_ONLY,
-      ],
-      chords: ['C', 'G7', 'Am', 'D7', 'G', 'F'],
-      sound: { kind: 'groove', chart: DECK_HALLS, styleId: 'pulse', bars: 4 },
-    },
-    {
-      id: 'p1',
-      kind: 'play',
-      title: 'The chords in order',
-      play: {
-        prompt: 'Play the chords in the order they come: C, G7, Am, D7, G, F.',
-        target: {
-          kind: 'sequence',
-          items: [{ chord: 'C' }, { chord: 'G7' }, { chord: 'Am' }, { chord: 'D7' }, { chord: 'G' }, { chord: 'F' }],
-        },
-        show: 'hint',
-        hints: ['G7 is G B D F; Am is A C E', 'D7 is D F♯ A C; G is G B D; F is F A C'],
-      },
-    },
-    ...fullSteps(DECK_HALLS, 'pulse'),
+  minutes: 9,
+  summary: 'Bright, in 4, with quick changes and a touch of A minor.',
+  mood: 'festive, bright',
+  text: [
+    'Counted in 4 and full of quick changes. Most of it swings between C and G7; A minor and D7 add colour near the end.',
   ],
-  recap: [
-    {
-      id: 'counted',
-      kind: 'quiz',
-      quiz: {
-        question: 'Deck the Halls is counted…',
-        options: ['in 4', 'in 3'],
-        answer: 0,
-        explain: 'Deck the Halls has four counts per bar.',
-      },
-    },
-    { id: 'play-d7', kind: 'play', play: { prompt: 'Play D7: D, F♯, A and C.', target: { kind: 'chord', chord: 'D7' }, show: 'none' } },
+  chords: ['C', 'G7', 'Am', 'D7', 'G', 'F'],
+  story: 'The tune is “Nos Galan”, an old Welsh New Year’s song; the Scottish writer Thomas Oliphant wrote the English words in 1862.',
+  rhythms: [
+    { styleId: 'pulse', note: 'festive' },
+    { styleId: 'pop8', note: 'lively' },
   ],
-};
+  row: ['C', 'G', 'C', 'F'],
+});
 
-// DRAFT, transcribed and verified by F.
-const JOLLY_OLD: ChartSpec = { from: 'song', songId: 'carol-jolly-old' };
-
-const XM_JOLLY_OLD: Lesson = {
+const XM_JOLLY_OLD = carolLesson({
   id: 'xm-jolly-old',
+  song: 'carol-jolly-old',
   title: 'Jolly Old Saint Nicholas',
   level: 2,
   minutes: 8,
-  summary: 'A friendly carol in 4 with C, G7, F and Dm.',
-  song: 'carol-jolly-old',
-  helpfulFirst: HELPFUL,
-  steps: [
-    {
-      id: 'r1',
-      kind: 'read',
-      title: 'Friendly, in 4',
-      text: [
-        'Jolly Old Saint Nicholas is in C and counted in 4. Chords: C, G7, F and D minor; near the end one bar has D minor for 2 counts, then G7 for 2.',
-        'G7 is G B D F — it leads home to C. The carol is friendly and steady, like a story being told. ' + CHART_ONLY,
-      ],
-      chords: ['C', 'G7', 'F', 'Dm'],
-      sound: { kind: 'groove', chart: JOLLY_OLD, styleId: 'pulse', bars: 4 },
-    },
-    {
-      id: 'p1',
-      kind: 'play',
-      title: 'The chords in order',
-      play: {
-        prompt: 'Play the chords in the order they come: C, G7, F, Dm.',
-        target: { kind: 'sequence', items: [{ chord: 'C' }, { chord: 'G7' }, { chord: 'F' }, { chord: 'Dm' }] },
-        show: 'hint',
-        hints: ['G7 is G B D F — try B D F G, close to C', 'F is F A C — or C F A with your thumb on C; Dm is D F A'],
-      },
-    },
-    ...fullSteps(JOLLY_OLD, 'pulse'),
+  summary: 'Gentle, in 4: C, G7, F and D minor.',
+  mood: 'gentle, friendly',
+  text: [
+    'Counted in 4 at an easy walking pace. C and G7 carry most of it, F comes in for the warmer lines, and D minor slips in just before the end, leading to G7 and home.',
   ],
-  recap: [
-    {
-      id: 'counted',
-      kind: 'quiz',
-      quiz: {
-        question: 'Jolly Old Saint Nicholas is counted…',
-        options: ['in 4', 'in 3'],
-        answer: 0,
-        explain: 'Jolly Old Saint Nicholas has four counts per bar.',
-      },
-    },
-    { id: 'play-g7', kind: 'play', play: { prompt: 'Play G7: G, B, D and F.', target: { kind: 'chord', chord: 'G7' }, show: 'none' } },
+  chords: ['C', 'G7', 'F', 'Dm'],
+  story: 'The words come from a poem by the American writer Emily Huntington Miller, printed in 1865; the tune is usually credited to James R. Murray (1874).',
+  rhythms: [
+    { styleId: 'pulse', note: 'walking pace' },
+    { styleId: 'broken', note: 'soft' },
   ],
-};
+  row: ['C', 'G', 'C', 'F'],
+});
 
 // ─── Unit 4: Make it sparkle (L3) ───────────────────────────────────────────
 
@@ -538,15 +339,14 @@ export const CHRISTMAS_CAROLS: Course = {
   title: 'Christmas Carols',
   tagline: 'Accompany the carols everyone knows.',
   description:
-    'Public-domain Christmas carols: you play the chords to accompany singers or hum along yourself, and in ' +
-    'the Library the app can hum the tune with you, with the words on screen to sing. Start with easy three-chord versions, then play the full charts.',
+    'Public-domain Christmas carols: meet each carol and its story, then play the chords while the app can hum the tune with you and show the words. Levels 1 and 2 use easy chords, so you can start on any carol.',
   icon: 'carol',
   season: { from: '11-15', to: '01-06' },
   units: [
     {
       id: 'xm-first',
       title: 'First carols',
-      summary: 'Easy three-chord versions of favourite carols.',
+      summary: 'Favourite carols with mostly C, F and G — easy chords at levels 1 and 2.',
       lessons: [XM_JINGLE_BELLS, XM_SILENT_NIGHT, XM_HOUSETOP],
     },
     {

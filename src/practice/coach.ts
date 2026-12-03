@@ -40,6 +40,10 @@ import type { GuideLevel, Profile, SessionStats, SessionSummary, Song, SongProgr
 import { hasStyle, getStyle, styleFeel } from '../core/patterns';
 import { suggestGuideLevel } from '../lights/guide';
 import { LENGTH_MIN_NOTES, TOUCH_BASS_MIN, TOUCH_EVEN_SD, TOUCH_LEAN_MIN, TOUCH_MIN_STRIKES } from './touch';
+import { levelPlayed } from './levels';
+
+/** A session counts towards a playing level at this accuracy or better. */
+const LEVEL_MIN_ACCURACY = 0.7;
 
 export const MIN_TEMPO = 0.5;
 export const MAX_TEMPO = 1.0;
@@ -356,14 +360,19 @@ export function applySession(progress: SongProgress, summary: SessionSummary, pr
     sessions: progress.sessions + 1,
     lastPracticed: summary.startedAt,
   };
+  // The highest playing level reached (how it was played: hands, mode, speed).
+  if (counts && acc >= LEVEL_MIN_ACCURACY - EPS) {
+    const lvl = levelPlayed(summary);
+    if (lvl > (progress.bestLevel ?? 0)) next.bestLevel = lvl;
+  }
   return next;
 }
 
 export const STAGE_INFO: Record<SongStage, { title: string; goal: string }> = {
-  chords: { title: 'Learn the chords', goal: 'Play the changes with the lights' },
+  chords: { title: 'Learn the chords', goal: 'Play the changes with the keys shown' },
   pattern: { title: 'Get the groove', goal: 'Play along with the band at a comfortable tempo' },
-  noLights: { title: 'Lights off', goal: 'Play it from memory, close to full speed' },
-  singer: { title: 'Ready for a singer', goal: 'Full tempo, both hands, no lights — steady enough to sing over' },
+  noLights: { title: 'From memory', goal: 'Play it from memory, close to full speed' },
+  singer: { title: 'Ready for a singer', goal: 'Full tempo, both hands, from memory — steady enough to sing over' },
   done: { title: 'In your repertoire', goal: 'Yours to keep — come back and play it any time' },
 };
 

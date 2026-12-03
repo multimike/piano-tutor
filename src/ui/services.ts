@@ -17,7 +17,7 @@ export interface Services {
   lights: LightDriver | null;
 }
 
-/** The course lesson step that launched a memory or colour screen (for its task banner and "Back to lesson"). */
+/** The course lesson step that launched a memory, colour or practice screen (for its task banner and "Back to lesson"). */
 export interface LessonLink { courseId: string; lessonId: string; stepId: string }
 
 export type Screen =
@@ -25,7 +25,7 @@ export type Screen =
   | { name: 'onboarding' }
   | { name: 'home' }
   | { name: 'jam'; progressionId?: string; key?: KeyName; styleId?: string }
-  | { name: 'practice'; songId: string; styleId?: string; level?: number }
+  | { name: 'practice'; songId: string; styleId?: string; level?: number; playLevel?: 1 | 2 | 3 | 4; lesson?: LessonLink }
   | { name: 'memory'; songId: string; lesson?: LessonLink }
   | { name: 'colour'; songId: string; lesson?: LessonLink }
   | { name: 'library' }

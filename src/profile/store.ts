@@ -346,6 +346,7 @@ function normalizeSongProgress(songId: string, x: unknown, defaultGuide: GuideLe
   }
   const transpose = normalizeTranspose(r.transpose);
   if (transpose !== undefined) out.transpose = transpose;
+  if (r.bestLevel === 1 || r.bestLevel === 2 || r.bestLevel === 3 || r.bestLevel === 4) out.bestLevel = r.bestLevel;
   return out;
 }
 

@@ -146,19 +146,14 @@ describe('Christmas Carols: the chords named match the charts', () => {
     const song = CHRISTMAS_SONGS.find((s) => s.id === songId)!;
     return [...new Set(song.chart.events.map((e) => chordSymbol(e.chord, song.chart.key)))].sort();
   };
-  const readChords = (l: Lesson) => [...new Set(l.steps.flatMap((s) => (s.kind === 'read' ? (s.chords ?? []) : [])))].sort();
+  const introChords = (l: Lesson) => [...new Set(l.steps.flatMap((s) => (s.kind === 'intro' ? s.chords : [])))].sort();
 
-  it('O Christmas Tree names C, G7 and F (bar 9 is C then F)', () => {
-    const l = lesson('xm-christmas-tree');
-    expect(readChords(l)).toEqual(chartChords('carol-christmas-tree'));
-    expect(stepText(l)).toMatch(/three chords: C, G7 .* F/);
-  });
-
-  it('Jolly Old Saint Nicholas names D minor (bar 15 is Dm then G7)', () => {
-    const l = lesson('xm-jolly-old');
-    expect(readChords(l)).toEqual(chartChords('carol-jolly-old'));
-    expect(stepText(l)).toMatch(/D minor for 2 counts, then G7 for 2/);
-  });
+  it.each(['jingle-bells', 'silent-night', 'housetop', 'we-wish', 'christmas-tree', 'deck-halls', 'jolly-old'])(
+    'the %s intro shows exactly the chords of the carol',
+    (slug) => {
+      expect(introChords(lesson(`xm-${slug}`))).toEqual(chartChords(`carol-${slug}`));
+    },
+  );
 
   it('never says the carols have no melody (the app hums the tune)', () => {
     const course = CATALOG.courses.find((c) => c.id === 'christmas-carols')!;

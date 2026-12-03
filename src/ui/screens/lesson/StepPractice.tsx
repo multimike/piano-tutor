@@ -21,7 +21,7 @@ import { CATALOG } from '../../../courses/registry';
 import { chartBars, courseSongId, songForStep } from '../../../courses/songs';
 import type { LessonRef, PracticeStep } from '../../../courses/types';
 import { keysToPressOnly } from '../../../lights/drivers';
-import { GUIDE_LEVELS } from '../../../lights/guide';
+import { GUIDE_LEVELS, hasLitKeys } from '../../../lights/guide';
 import { hasPlayerNotes } from '../../../practice/engine';
 import { useApp, useProfile } from '../../AppContext';
 import { ChordStrip } from '../../components/ChordStrip';
@@ -79,13 +79,14 @@ interface PanelProps extends StepPracticeProps {
   midi: boolean;
 }
 
-function PracticePanel({ lessonRef, step, onDone, songId, chart, midi }: PanelProps): JSX.Element {
+function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.Element {
   const profile = useProfile();
   const held = useHeldNotes();
   const screenKeys = useScreenKeys();
   const session = usePracticeSession(songId);
   const { view } = session;
-  const ctx = useMemo(() => ({ midi }), [midi]);
+  const lit = hasLitKeys(profile.settings.lights);
+  const ctx = useMemo(() => ({ midi, lit }), [midi, lit]);
   const hands = practiceHands(step, ctx);
   const tempoId = useId();
 
@@ -176,11 +177,6 @@ function PracticePanel({ lessonRef, step, onDone, songId, chart, midi }: PanelPr
     <div className="stack ls-practice">
       <p className="ls-para">{step.text}</p>
       <p className="small ls-goal"><strong>{goalLine(step.goal, ctx)}</strong></p>
-      {lessonRef.lesson.achievement !== undefined && (
-        <p className="small muted ls-star-goal" role="img" aria-label="Stars: one for passing, two at 85 percent, three at 95 percent">
-          ★ pass · ★★ 85% · ★★★ 95%
-        </p>
-      )}
       <p className="small muted ls-hands">
         {reduced ? 'Right hand only for now — the band plays the left' : `Hands: ${HANDS_TEXT[hands]}`}
       </p>
@@ -212,16 +208,18 @@ function PracticePanel({ lessonRef, step, onDone, songId, chart, midi }: PanelPr
             ))}
           </select>
         </div>
-        <div className="ls-setting">
-          <span className="ls-label">Lights</span>
-          <Segmented<GuideLevel>
-            ariaLabel="Guide lights"
-            value={settings.guideLevel}
-            disabled={busy}
-            onChange={guideLevel => setSettings(s => ({ ...s, guideLevel }))}
-            options={guideChoices}
-          />
-        </div>
+        {lit && (
+          <div className="ls-setting">
+            <span className="ls-label">Lights</span>
+            <Segmented<GuideLevel>
+              ariaLabel="Guide lights"
+              value={settings.guideLevel}
+              disabled={busy}
+              onChange={guideLevel => setSettings(s => ({ ...s, guideLevel }))}
+              options={guideChoices}
+            />
+          </div>
+        )}
       </div>
 
       <ChordStrip chart={loop.chart} currentIndex={stripIndex} ariaLabel="Chords of the loop" className="ls-strip" />

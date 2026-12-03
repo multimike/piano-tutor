@@ -105,11 +105,6 @@ export interface PlaySpec {
   sound?: SoundSpec;                               // "Hear it"
   refs?: RefSound[];                               // extra reference buttons (≤ 4)
   success?: string;
-  /**
-   * Chord chips above the keys: tap one to hear it; on a sequence of chords each chip ticks ✓ as you
-   * play its chord. Sound only — chips never light keys. Chips count as taught chords.
-   */
-  chips?: ChordSymbol[];
 }
 
 export interface QuizSpec {
@@ -121,25 +116,8 @@ export interface QuizSpec {
   refs?: RefSound[];
   diagram?: KeyboardDiagram;
   shuffle?: boolean;          // default true (seeded)
-  /** One sound per option (same length as `options`): each option gets its own ▶ to compare before picking. */
-  optionSounds?: SoundSpec[];
-  /**
-   * A hook (lesson steps only): any answer completes the step at full score — a wrong pick simply shows
-   * the answer and the explain line. Needs a `sound` or `optionSounds` (it is answered by ear).
-   */
-  hook?: boolean;
 }
 
-/**
- * Build the loop: hear a loop, then tap its chords into the order you heard (each tap plays the chord).
- * Check compares; a second try is allowed, then the order is shown. Lesson steps only.
- */
-export interface OrderQuiz {
-  question: string;
-  chords: ChordSymbol[];      // 3–8, the right order
-  sound: SoundSpec;           // the loop to listen to
-  explain: string;            // shown after checking
-}
 
 export type GeneratedQuiz =
   | { gen: 'high-low' }
@@ -155,8 +133,7 @@ export type GeneratedQuiz =
 
 export type QuizSource =
   | { type: 'fixed'; spec: QuizSpec }
-  | { type: 'drill'; gen: GeneratedQuiz; count: number; pass: number }   // 1 ≤ pass ≤ count ≤ 10
-  | { type: 'order'; order: OrderQuiz };
+  | { type: 'drill'; gen: GeneratedQuiz; count: number; pass: number };   // 1 ≤ pass ≤ count ≤ 10
 
 export interface PracticeGoal {
   accuracy: number;                    // 0.5–0.95
@@ -209,7 +186,47 @@ export interface MemoryStep extends StepBase {
 export interface ColourStep extends StepBase {
   kind: 'colour'; text: string; chart: ChartSpec; technique: string; goal: { tries: number };
 }
-export type Step = ReadStep | PlayStep | QuizStep | PracticeStep | MemoryStep | ColourStep;
+/**
+ * An introduction page for a chord loop or a song (Chord loops, Christmas carols): its chords as chips you
+ * hear AND see (tap one: it plays, and the keyboard below shows its keys — on screen only, never the lit
+ * keys), the mood, a few lines on why it sounds the way it does, famous songs that use it (titles only),
+ * or the song's story, and the rhythms that suit it (each with ▶ on the chart). One sound for the whole
+ * page ("Hear it"). Nothing to answer: read, listen, look, then Next.
+ */
+export interface IntroStep extends StepBase {
+  kind: 'intro';
+  /** Chord numbers, e.g. 'I – V – vi – IV'. */
+  numerals?: string;
+  /** A few mood words, e.g. 'uplifting, anthemic'. */
+  mood: string;
+  text: string[];                                  // 1–2 short paragraphs, ≤ 300 chars each
+  chords: ChordSymbol[];                           // 2–8 chips; they count as taught
+  chart: ChartSpec;                                // the loop or song (for "Hear it" and the rhythm previews)
+  /** The rhythm "Hear it" plays (the first of `rhythms` when absent). */
+  styleId?: string;
+  /** Famous songs built on this loop (title and artist only — never words or melody). 0–6. */
+  heardIn?: { title: string; artist: string; year?: number }[];
+  /** A song's story in one sentence (carols). */
+  story?: string;
+  /** Rhythms that suit it: 1–4, each with one short note ("the classic"). */
+  rhythms: { styleId: string; note: string }[];
+}
+
+/**
+ * Play it with the band, at your level: opens the full Practice screen on `song` (rhythm, level, key,
+ * speed, hands and Wait for me all to hand there) with a "Back to lesson" banner. The step is done when
+ * you play it through once at any level (a meaningful session at 70% or better).
+ */
+export interface BandStep extends StepBase {
+  kind: 'band';
+  text: string;
+  /** A built-in song (`prog-*`, `carol-*`, `jul-*`). */
+  song: string;
+  /** Rhythms to choose from (first = suggested); absent = the song's own feel only. */
+  styles?: string[];
+}
+
+export type Step = ReadStep | PlayStep | QuizStep | PracticeStep | MemoryStep | ColourStep | IntroStep | BandStep;
 export type StepKind = Step['kind'];
 export type SongStep = PracticeStep | MemoryStep | ColourStep;
 
@@ -239,8 +256,6 @@ export interface Lesson {
   helpfulFirst?: string[];
   /** A built-in song this lesson teaches (carols): the completion panel offers "Add to my songs". */
   song?: string;
-  /** What you can do by the end, shown at the top of the lesson and ticked on completion: "You can …" (≤ 80 chars). */
-  achievement?: string;
 }
 export interface UnitCheck { intro: string; items: RecapCard[]; pass?: number }   // 2–6 items, pass default 0.8
 export interface Unit {
@@ -274,6 +289,8 @@ export type TipAction =
 export interface TechniqueTip {
   id: string; level: Level; title: string; text: string;          // title ≤ 40, text ≤ 160 chars
   action?: { label: string; target: TipAction }; season?: SeasonWindow; requires?: KnownIf;
+  /** About the lit-key keyboard's lights: shown only to learners who have one set up. */
+  litKeys?: boolean;
 }
 export interface Tip {
   id: string;

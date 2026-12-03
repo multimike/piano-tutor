@@ -56,7 +56,7 @@ export function App() {
             progressionId={screen.progressionId} keyName={screen.key} styleId={screen.styleId} />
         )}
         {profile && screen.name === 'practice' && (
-          <PracticeScreen key={`${screen.songId}-${screen.styleId ?? ''}-${screen.level ?? ''}`} songId={screen.songId} styleId={screen.styleId} level={screen.level} />
+          <PracticeScreen key={`${screen.songId}-${screen.styleId ?? ''}-${screen.level ?? ''}-${screen.playLevel ?? ''}`} songId={screen.songId} styleId={screen.styleId} level={screen.level} playLevel={screen.playLevel} lesson={screen.lesson} />
         )}
         {profile && screen.name === 'memory' && (
           <MemoryGameScreen key={`${screen.songId}-${screen.lesson?.stepId ?? ''}`} songId={screen.songId} lesson={screen.lesson} />

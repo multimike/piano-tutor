@@ -252,3 +252,12 @@ export function fitFrameToRange(frame: GuideFrame, lowest: Midi, highest: Midi):
   if (frame.celebrate !== undefined) out.celebrate = frame.celebrate;
   return out;
 }
+
+/**
+ * Whether the learner has a lit-key keyboard set up (lit keys switched on with an output chosen). Without
+ * one, practice screens show no light options: the on-screen help still fades by itself as you improve,
+ * and goals that ask for fewer lights are waived.
+ */
+export function hasLitKeys(lights: { enabled: boolean; outputId?: string }): boolean {
+  return lights.enabled && !!lights.outputId;
+}

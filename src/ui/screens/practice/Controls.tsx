@@ -1,5 +1,6 @@
 /**
- * Practice set-up: mode, hands, tempo, guide level, feel (style / remix) or reference level, Words (a
+ * Practice set-up: a playing level (one tap sets hands, mode, speed and — with lit keys — the lights;
+ * practice/levels), then mode, hands, tempo, guide level (only with a lit-key keyboard), feel (style / remix) or reference level, Words (a
  * song with words: its karaoke line on or off), then Key and Transpose side by side.
  * Jam songs show "Pattern" (swap to a sibling jam) instead of the remix feel, and their Key navigates to
  * the sibling jam: the song id fixes both, so choosing either is a navigation, never a profile write.
@@ -12,6 +13,8 @@ import { getStyle, hasStyle } from '../../../core/patterns';
 import { KEYS } from '../../../core/theory';
 import type { GuideLevel, HandsMode, KeyName, Mode, PracticeMode } from '../../../core/types';
 import { GUIDE_LEVELS } from '../../../lights/guide';
+import { levelOfSettings, type PlayLevel } from '../../../practice/levels';
+import { LevelCards } from '../../components/LevelCards';
 import { Segmented } from '../../components/common';
 import { REF_LEVELS, type RefLevel } from './helpers';
 import { StyleList } from './StyleList';
@@ -30,6 +33,14 @@ export interface ControlsProps {
   bpm: number;
   guideLevel: GuideLevel;
   onGuide(l: GuideLevel): void;
+  /** A lit-key keyboard is set up: only then is there a "Guide lights" choice (the help fades by itself otherwise). */
+  litKeys: boolean;
+  /** Pick a playing level: sets hands, mode, speed (and lights with lit keys) together. */
+  onLevel(level: PlayLevel): void;
+  /** The highest level reached on this song so far (shown with a ✓). */
+  bestLevel?: PlayLevel;
+  /** Songs with sevenths and other extended chords: play them as plain triads (G7 → G). */
+  easyChords?: { on: boolean; onChange(on: boolean): void };
   /** Imported songs pick a reduction level instead of a style. */
   imported: boolean;
   refLevel: RefLevel;
@@ -169,6 +180,39 @@ export function Controls(p: ControlsProps): JSX.Element {
       <h2 id={`${tempoId}-h`} className="pr-card-title">How you'll play</h2>
 
       <div className="pr-control">
+        <span className="pr-label" id={`${tempoId}-level`}>Level</span>
+        <LevelCards
+          labelledBy={`${tempoId}-level`}
+          current={levelOfSettings(
+            { hands: p.hands, mode: p.mode, tempo: p.tempo, guide: p.guideLevel, easy: p.easyChords?.on ?? false },
+            p.litKeys,
+            p.easyChords !== undefined,
+          )}
+          best={p.bestLevel}
+          litKeys={p.litKeys}
+          hardChords={p.easyChords !== undefined}
+          disabled={p.disabled}
+          onLevel={p.onLevel}
+        />
+      </div>
+
+      {p.easyChords && (
+        <div className="pr-control">
+          <span className="pr-label" id={`${tempoId}-easy`}>Chords</span>
+          <div className="pr-seg-wrap">
+            <Segmented<'easy' | 'all'>
+              ariaLabel="Chords"
+              value={p.easyChords.on ? 'easy' : 'all'}
+              onChange={v => p.easyChords?.onChange(v === 'easy')}
+              disabled={p.disabled}
+              options={[{ value: 'easy', label: 'Easy chords' }, { value: 'all', label: 'As written' }]}
+            />
+          </div>
+          <p className="pr-hint small muted">{p.easyChords.on ? 'Sevenths and other extra notes left out: G7 is played as G.' : 'Every chord as written, extra notes and all.'}</p>
+        </div>
+      )}
+
+      <div className="pr-control">
         <span className="pr-label" id={`${tempoId}-mode`}>Mode</span>
         <div className="pr-seg-wrap">
           <Segmented<PracticeMode>
@@ -224,7 +268,7 @@ export function Controls(p: ControlsProps): JSX.Element {
         />
       </div>
 
-      <div className="pr-control">
+      {p.litKeys && <div className="pr-control">
         <label className="pr-label" htmlFor={guideId}>Guide lights</label>
         <select
           id={guideId}
@@ -237,7 +281,7 @@ export function Controls(p: ControlsProps): JSX.Element {
           {GUIDE_LEVELS.map(g => <option key={g.level} value={g.level}>{g.name}</option>)}
         </select>
         <p id={guideHint} className="pr-hint small muted">{guide.description}</p>
-      </div>
+      </div>}
 
       {p.imported ? (
         <div className="pr-control">

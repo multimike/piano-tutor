@@ -330,7 +330,9 @@ const round2 = (x: number): number => Math.round(x * 100) / 100;
 function isScored(step: Step): boolean {
   switch (step.kind) {
     case 'read':
+    case 'intro':
       return false;
+    case 'band':
     case 'play':
     case 'quiz':
     case 'practice':
@@ -342,19 +344,6 @@ function isScored(step: Step): boolean {
       return never;
     }
   }
-}
-
-/**
- * Gentle stars for a finished step's score (0–1). Finishing always earns ★; no score (or 0, a skipped
- * step) = none. Practice steps score their accuracy: 85% ★★, 95% ★★★. Play, quiz and game steps score
- * by tries (play: no miss 1, one or two misses 0.7; quiz and order game: first go 1, second go 0.7), so
- * one slip still earns ★★. Stars only describe a result; nothing is ever taken away.
- */
-export function starsFor(score: number | undefined, kind: 'practice' | 'task' = 'task'): 0 | 1 | 2 | 3 {
-  if (score === undefined || !Number.isFinite(score) || score <= 0) return 0;
-  if (score >= 0.95 - 1e-9) return 3;
-  if (score >= (kind === 'practice' ? 0.85 : 0.65) - 1e-9) return 2;
-  return 1;
 }
 
 /**
@@ -408,6 +397,8 @@ export interface PracticeSettings {
 
 export interface InputCtx {
   midi: boolean;
+  /** A lit-key keyboard is set up (lights/guide hasLitKeys). Without one, light-level goals are waived. Default true. */
+  lit?: boolean;
 }
 
 const BASE_TEMPO: Record<Level, number> = { 1: 0.6, 2: 0.7, 3: 0.85 };
@@ -439,7 +430,8 @@ export function practiceStart(
   return {
     mode: ctx.midi ? goal.mode ?? (level === 1 ? 'wait' : 'playalong') : 'wait',
     tempoFactor: clampTempo(Math.max(BASE_TEMPO[level], goal.minTempo ?? 0.5)),
-    guideLevel: clampGuide(Math.max(BASE_GUIDE[level], goal.minGuideLevel ?? 0)),
+    // No lit-key keyboard: no light choice is shown, so keep the full on-screen help.
+    guideLevel: ctx.lit === false ? 0 : clampGuide(Math.max(BASE_GUIDE[level], goal.minGuideLevel ?? 0)),
   };
 }
 
@@ -506,8 +498,9 @@ function touchGoal(goal: PracticeGoal, s: SessionSummary): { waived: boolean; hi
 }
 
 /**
- * Whether a practice run passes the step's goal. Always needed: a meaningful session with ≥ 16 steps,
- * accuracy ≥ goal and guide level ≥ goal.minGuideLevel. With MIDI also the mode and tempo.
+ * Whether a practice run passes the step's goal. Always needed: a meaningful session with ≥ 16 steps and
+ * accuracy ≥ goal; with a lit-key keyboard also guide level ≥ goal.minGuideLevel; with MIDI also the mode
+ * and tempo.
  * A pedal goal is always judged (the virtual pedal works without a piano). A touch goal is judged only
  * when the session has touch stats; otherwise it is waived, exactly like mode and tempo without MIDI.
  * `waived` = no MIDI and the goal asked for a mode or a tempo, or the step is a 'both' hands step
@@ -530,7 +523,7 @@ export function practicePassed(
     hint = 'Keep going a little longer — play the loop through.';
   } else if (accuracy < goal.accuracy) {
     hint = `Nearly — ${pct(accuracy)}% of chords. Try a little slower.`;
-  } else if (s.guideLevel < (goal.minGuideLevel ?? 0)) {
+  } else if (ctx.lit !== false && s.guideLevel < (goal.minGuideLevel ?? 0)) {
     hint = `Turn the guide down to '${guideName(goal.minGuideLevel ?? 0)}' or less.`;
   } else if (ctx.midi && goal.mode && s.mode !== goal.mode) {
     hint = `This one passes in ${MODE_LABEL[goal.mode]} mode.`;
@@ -555,7 +548,7 @@ export function goalLine(goal: PracticeGoal, ctx: InputCtx): string {
     if (goal.mode) parts.push(MODE_LABEL[goal.mode]);
     if (goal.minTempo !== undefined) parts.push(`at least ${pct(goal.minTempo)}% speed`);
   }
-  if (goal.minGuideLevel !== undefined && goal.minGuideLevel > 0) parts.push(`guide '${guideName(goal.minGuideLevel)}' or less`);
+  if (ctx.lit !== false && goal.minGuideLevel !== undefined && goal.minGuideLevel > 0) parts.push(`guide '${guideName(goal.minGuideLevel)}' or less`);
   if (goal.pedal === 'dry') parts.push('no pedal');
   else if (goal.pedal) parts.push(`${pct(goal.pedal.clean)}% of pedal changes clean`);
   if (goal.touch && ctx.midi) parts.push(TOUCH_GOAL_TEXT[goal.touch]);

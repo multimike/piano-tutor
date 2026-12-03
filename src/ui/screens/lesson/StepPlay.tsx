@@ -27,7 +27,6 @@ import { useApp, useProfile } from '../../AppContext';
 import { PedalControl } from '../../components/PedalControl';
 import { PianoKeyboard } from '../../components/PianoKeyboard';
 import { useHeldNotes, useNoteInput, useScreenKeys } from '../../hooks';
-import { ChordChips } from './ChordChips';
 import { HearButton } from './HearButton';
 import { RefButtons } from './RefButtons';
 import { useSteadyLights } from './useSteadyLights';
@@ -161,21 +160,6 @@ export function StepPlay({ spec, mode, onDone }: StepPlayProps): JSX.Element {
   useSteadyLights(lit);
 
   const frame = useMemo<GuideFrame>(() => ({ ...EMPTY_FRAME, now: lit }), [lit]);
-
-  // Chord chips: chip i ticks once the target item with its chord is played (each item ticks one chip).
-  const chipTicks = useMemo<boolean[]>(() => {
-    const chips = spec.chips ?? [];
-    if (chips.length === 0) return [];
-    const all = finished === 'done';
-    const items = spec.target.kind === 'sequence' ? spec.target.items : spec.target.kind === 'chord' ? [{ chord: spec.target.chord }] : [];
-    const used = new Set<number>();
-    return chips.map(c => {
-      const j = items.findIndex((it, k) => !used.has(k) && 'chord' in it && it.chord === c);
-      if (j < 0) return all;
-      used.add(j);
-      return all || j < fb.done;
-    });
-  }, [spec, fb.done, finished]);
   const annotations = useMemo(() => {
     const a: Record<number, string> = {};
     for (const m of lit) a[m] = pcName(((m % 12) + 12) % 12, keyName);
@@ -211,9 +195,7 @@ export function StepPlay({ spec, mode, onDone }: StepPlayProps): JSX.Element {
         </div>
       )}
 
-      {spec.chips && spec.chips.length > 0 && <ChordChips chords={spec.chips} ticked={chipTicks} />}
-
-      {usesDots(spec.target) && fb.total > 1 && !(spec.chips && spec.chips.length > 0) && (
+      {usesDots(spec.target) && fb.total > 1 && (
         <ol className="ls-dots" aria-label={`${fb.done} of ${fb.total} done`}>
           {Array.from({ length: fb.total }, (_, i) => (
             <li key={i} className={`ls-dot${i < fb.done ? ' is-done' : ''}`}>

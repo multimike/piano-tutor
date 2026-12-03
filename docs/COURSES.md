@@ -87,6 +87,8 @@ Optional fields:
 | `practice` | A compact play-along with the band | `chart`, `styleId`, `hands`, `goal` (may include a `pedal` or `touch` goal); optional `simplify`, `lhSimple`. |
 | `memory` | Opens the memory game | `goal.roundsWon` 1–5, `startLevel` 1–5, `byEar` turns the Listen-phase lights off. |
 | `colour` | Opens the Colour lab | `technique` id, `goal.tries` 1–5. The technique must be detectable on the chart. |
+| `intro` | The introduction page of a loop or a song (Chord loops, carols) | `mood`, 1–2 short paragraphs, `chords` (2–8 chips: tap to hear the chord and see its keys; they count as taught), `chart`, `rhythms` (1–4, each `{ styleId, note }` with a ▶ preview); optional `numerals`, `heardIn` (≤ 6 famous songs, title and artist only — check every one against chord sheets), `story` (one sentence). Nothing to answer; no lights. |
+| `band` | Play it with the band at your level | `song` (a built-in song), optional `styles` (rhythms to pick from). Opens the full Practice screen at the chosen level with a "Back to lesson" banner; done after one meaningful session at 70% or better, at any level. |
 
 Any step can be `optional` (a stretch step): skipping it does not lower the lesson score.
 

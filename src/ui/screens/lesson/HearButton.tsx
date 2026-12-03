@@ -17,7 +17,7 @@ export interface HearButtonProps {
   sound: SoundSpec;
   label?: string;
   className?: string;
-  /** Show only ▶ (♪ while playing); `label` becomes the accessible name. */
+  /** Show only ▶ (♪ while playing); `label` becomes the accessible name and the tooltip. */
   compact?: boolean;
 }
 

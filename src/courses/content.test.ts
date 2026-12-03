@@ -21,6 +21,7 @@ import { chartBars, chartForSpec } from './songs';
 import { soundNotes } from './sound';
 import { generateQuiz } from './generators';
 import { PlayChecker, playRange } from './playCheck';
+import { easyChart } from '../core/easyChords';
 import type {
   ChartSpec,
   ChordSymbol,
@@ -149,8 +150,8 @@ function textsOf(item: Item): string[] {
     const s = item.step;
     out.push(s.title);
     if (s.kind === 'read') out.push(...s.text, ...refLabels(s.refs));
-    if (s.kind === 'practice' || s.kind === 'memory' || s.kind === 'colour') out.push(s.text);
-    if (s.kind === 'quiz' && s.quiz.type === 'order') out.push(s.quiz.order.question, s.quiz.order.explain);
+    if (s.kind === 'practice' || s.kind === 'memory' || s.kind === 'colour' || s.kind === 'band') out.push(s.text);
+    if (s.kind === 'intro') out.push(s.mood, ...s.text, s.story ?? '', ...s.rhythms.map((r) => r.note));
   }
   return out.filter((t) => t !== '');
 }
@@ -165,12 +166,8 @@ function soundsOf(item: Item): SoundSpec[] {
   const play = playOf(item);
   const quiz = quizOf(item);
   if (play) add(play.sound, play.refs);
-  if (quiz) {
-    add(quiz.sound, quiz.refs);
-    for (const o of quiz.optionSounds ?? []) out.push(o);
-  }
+  if (quiz) add(quiz.sound, quiz.refs);
   if (item.role === 'step' && item.step.kind === 'read') add(item.step.sound, item.step.refs);
-  if (item.role === 'step' && item.step.kind === 'quiz' && item.step.quiz.type === 'order') out.push(item.step.quiz.order.sound);
   return out;
 }
 
@@ -331,10 +328,8 @@ function chordsTaughtIn(lesson: Lesson): Set<string> {
   };
   for (const s of lesson.steps) {
     if (s.kind === 'read') (s.chords ?? []).forEach(add);
-    if (s.kind === 'play') {
-      targetChords(s.play.target).forEach(add);
-      (s.play.chips ?? []).forEach(add);
-    }
+    if (s.kind === 'intro') s.chords.forEach(add);
+    if (s.kind === 'play') targetChords(s.play.target).forEach(add);
   }
   return out;
 }
@@ -352,7 +347,7 @@ function chordsTaughtProblems(course: Course): string[] {
   const ownReadChords = (lesson: Lesson) =>
     new Set(
       lesson.steps
-        .flatMap((s) => (s.kind === 'read' ? (s.chords ?? []) : s.kind === 'play' ? (s.play.chips ?? []) : []))
+        .flatMap((s) => (s.kind === 'read' ? (s.chords ?? []) : s.kind === 'intro' ? s.chords : []))
         .map((c) => (fails(() => chordKey(c)) ? c : chordKey(c))),
     );
   for (const unit of course.units) {
@@ -460,7 +455,7 @@ const shapeRules: Rule = (course) => {
           if (s.text.length < 1 || s.text.length > 3) out.push(`${p} › ${s.id}: read steps need 1–3 paragraphs`);
           for (const t of s.text) if (!t.trim() || t.length > 400) out.push(`${p} › ${s.id}: paragraphs must be 1–400 chars (${t.length})`);
         }
-        if ((s.kind === 'practice' || s.kind === 'memory' || s.kind === 'colour') && !s.text.trim()) out.push(`${p} › ${s.id}: empty text`);
+        if ((s.kind === 'practice' || s.kind === 'memory' || s.kind === 'colour' || s.kind === 'band') && !s.text.trim()) out.push(`${p} › ${s.id}: empty text`);
       }
       for (const id of lesson.helpfulFirst ?? []) if (!CATALOG.findLesson(id)) out.push(`${p}: helpfulFirst "${id}" does not exist`);
       out.push(...knownIfProblems(lesson.knownIf, p));
@@ -611,8 +606,6 @@ function quizSpecProblems(q: QuizSpec, p: string): string[] {
   if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length) out.push(`${p}: answer index out of range`);
   if (!q.explain.trim()) out.push(`${p}: explain is empty`);
   if ((q.refs?.length ?? 0) > 4) out.push(`${p}: at most 4 reference sounds`);
-  if (q.optionSounds && q.optionSounds.length !== q.options.length) out.push(`${p}: optionSounds needs one sound per option`);
-  if (q.hook && !q.sound && !q.optionSounds) out.push(`${p}: a hook is answered by ear — give it a sound or optionSounds`);
   return out;
 }
 
@@ -670,14 +663,6 @@ const quizRules: Rule = (course) => {
     if (q) out.push(...quizSpecProblems(q, p));
     const g = genOf(item);
     if (g) out.push(...generatorProblems(g, p));
-    if (item.role !== 'step' && q?.hook) out.push(`${p}: hooks belong in lesson steps, not recap or check cards`);
-    if (item.role === 'step' && item.step.kind === 'quiz' && item.step.quiz.type === 'order') {
-      const o = item.step.quiz.order;
-      if (!o.question.trim() || !o.explain.trim()) out.push(`${p}: an order quiz needs a question and an explain line`);
-      if (o.chords.length < 3 || o.chords.length > 8) out.push(`${p}: an order quiz needs 3–8 chords`);
-      for (const c of o.chords) if (fails(() => parseChordSymbol(c))) out.push(`${p}: order chord "${c}" does not parse`);
-      if (new Set(o.chords).size < 2) out.push(`${p}: an order quiz needs at least two different chords`);
-    }
     if (item.role === 'step' && item.step.kind === 'quiz' && item.step.quiz.type === 'drill') {
       const { count, pass } = item.step.quiz;
       if (!(Number.isInteger(count) && Number.isInteger(pass) && pass >= 1 && pass <= count && count <= 10)) {
@@ -726,8 +711,6 @@ const playRules: Rule = (course) => {
     if (t.kind === 'interval' && !(Number.isInteger(t.semitones) && t.semitones !== 0 && Math.abs(t.semitones) <= 24)) {
       out.push(`${p}: interval semitones must be a non-zero whole number up to 24`);
     }
-    for (const c of play.chips ?? []) if (fails(() => parseChordSymbol(c))) out.push(`${p}: chip "${c}" does not parse`);
-    if (play.chips && play.chips.length > 8) out.push(`${p}: at most 8 chord chips`);
     out.push(...soundRuleProblems(play, p));
   }
   return out;
@@ -895,6 +878,51 @@ const seasonalRules: Rule = (course) => {
   return out;
 };
 
+/** Intro pages and band steps (Chord loops, Christmas carols). */
+const introBandRules: Rule = (course) => {
+  const out: string[] = [];
+  for (const { lesson } of lessonsOf(course)) {
+    for (const s of lesson.steps) {
+      const p = `${course.id} › ${lesson.id} › ${s.id}`;
+      if (s.kind === 'intro') {
+        if (!s.mood.trim()) out.push(`${p}: an intro needs a mood`);
+        if (s.text.length < 1 || s.text.length > 2) out.push(`${p}: an intro needs 1–2 short paragraphs`);
+        for (const t of s.text) if (!t.trim() || t.length > 300) out.push(`${p}: intro paragraphs must be 1–300 chars (${t.length})`);
+        if (s.chords.length < 2 || s.chords.length > 8) out.push(`${p}: an intro shows 2–8 chord chips`);
+        for (const c of s.chords) if (fails(() => parseChordSymbol(c))) out.push(`${p}: chip "${c}" does not parse`);
+        if (s.rhythms.length < 1 || s.rhythms.length > 4) out.push(`${p}: an intro suggests 1–4 rhythms`);
+        for (const r of s.rhythms) {
+          if (!hasStyle(r.styleId)) out.push(`${p}: unknown rhythm ${r.styleId}`);
+          if (!r.note.trim() || r.note.length > 40) out.push(`${p}: rhythm notes are 1–40 chars`);
+        }
+        if (s.styleId !== undefined && !hasStyle(s.styleId)) out.push(`${p}: unknown style ${s.styleId}`);
+        if ((s.heardIn?.length ?? 0) > 6) out.push(`${p}: at most 6 famous songs`);
+        for (const h of s.heardIn ?? []) if (!h.title.trim() || !h.artist.trim()) out.push(`${p}: a famous song needs a title and an artist`);
+        if (s.story !== undefined && (!s.story.trim() || s.story.length > 240)) out.push(`${p}: a story is one sentence (≤ 240 chars)`);
+        out.push(...chartSpecProblems(s.chart, s.styleId ?? s.rhythms[0]?.styleId, p));
+      }
+      if (s.kind === 'band') {
+        const song = resolve(s.song);
+        if (!song) out.push(`${p}: unknown song ${s.song}`);
+        for (const id of s.styles ?? []) if (!hasStyle(id)) out.push(`${p}: unknown rhythm ${id}`);
+        // The intro shows exactly the chords the band step plays (as written).
+        const intro = lesson.steps.find((x) => x.kind === 'intro');
+        if (song && intro && intro.kind === 'intro') {
+          const own = [...new Set(song.chart.events.map((e) => chordSymbol(e.chord, song.chart.key, song.chart.mode)))].sort();
+          const shown = [...new Set(intro.chords)].sort();
+          if (own.join(' ') !== shown.join(' ')) out.push(`${p}: the intro shows ${shown.join(' ')} but ${s.song} plays ${own.join(' ')}`);
+        }
+        // First carols: with easy chords (levels 1–2) every chord is a plain triad.
+        if (song && course.id === 'christmas-carols' && lesson.level === 1) {
+          const bad = easyChart(song.chart).events.find((e) => !['maj', 'min', 'dim'].includes(e.chord.quality));
+          if (bad) out.push(`${p}: with easy chords ${s.song} still has ${chordSymbol(bad.chord)}`);
+        }
+      }
+    }
+  }
+  return out;
+};
+
 const RULES: [string, Rule][] = [
   ['ids are kebab-case, prefixed and unique within a lesson', idRules],
   ['levels are valid and never go down within a unit', levelRules],
@@ -906,6 +934,7 @@ const RULES: [string, Rule][] = [
   ['chords are taught before they are played', chordsTaughtProblems],
   ['practice, memory and colour goals are reachable and fit the time', goalRules],
   ['seasonal content: carols resolve, first carols use triads', seasonalRules],
+  ['intro pages and band steps are valid', introBandRules],
 ];
 
 // ─── Tests ───────────────────────────────────────────────────────────────────

@@ -237,7 +237,7 @@ describe('common primitives', () => {
     expect(screen.getByText('days played this week')).toBeTruthy();
     expect(screen.getByLabelText('trending up')).toBeTruthy();
     expect(screen.getByText(STAGE_INFO.pattern.title)).toBeTruthy();
-    expect(screen.getByText('Lights off').getAttribute('title')).toContain(STAGE_INFO.noLights.goal);
+    expect(screen.getByText('From memory').getAttribute('title')).toContain(STAGE_INFO.noLights.goal);
     expect(screen.getByRole('heading', { name: 'No songs yet' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Open library' })).toBeTruthy();
   });
