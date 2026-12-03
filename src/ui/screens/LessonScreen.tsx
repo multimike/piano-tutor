@@ -11,9 +11,9 @@
  */
 import { useEffect, useRef, useState, type RefObject } from 'react';
 import { findSong } from '../../core/curriculum';
-import { lessonScore, nextLessonAfter } from '../../courses/model';
+import { lessonScore, nextLessonAfter, starsFor } from '../../courses/model';
 import { CATALOG } from '../../courses/registry';
-import type { LessonRef } from '../../courses/types';
+import type { Lesson, LessonRef } from '../../courses/types';
 import { useApp, useProfile } from '../AppContext';
 import { EmptyState, ProgressBar } from '../components/common';
 import { TodayNext } from '../components/TodayNext';
@@ -36,7 +36,35 @@ const COMPLETION_POINTERS: Record<string, { text: string; label?: string; to?: S
     label: 'Open Jam',
     to: { name: 'jam', progressionId: 'pop-axis' },
   },
+  'cl-pop-axis': {
+    text: 'Take the Pop Axis anywhere: any key, any rhythm, in Jam.',
+    label: 'Jam with the Pop Axis',
+    to: { name: 'jam', progressionId: 'pop-axis' },
+  },
 };
+
+/**
+ * The new lesson frame (goal line, step track with stars, star total) is a trial: only lessons that set
+ * `achievement` use it; every other lesson keeps the plain progress bar until the trial is approved.
+ */
+export function usesStarFrame(lesson: Lesson): boolean {
+  return lesson.achievement !== undefined;
+}
+
+/** The stars a step's result earns (practice steps score accuracy; the rest score tries). */
+export function stepStars(step: Lesson['steps'][number], score: number | undefined): 0 | 1 | 2 | 3 {
+  return step.kind === 'read' ? 0 : starsFor(score, step.kind === 'practice' ? 'practice' : 'task');
+}
+
+/** Stars earned over a lesson's steps. */
+export function lessonStars(lesson: Lesson, results: Record<string, number>): number {
+  return lesson.steps.reduce((sum, s) => sum + stepStars(s, results[s.id]), 0);
+}
+
+/** The goal is met when every required practice step was played (a lesson without practice: when finished). */
+function achievementMet(lesson: Lesson, results: Record<string, number>): boolean {
+  return lesson.steps.every(s => s.kind !== 'practice' || s.optional === true || (results[s.id] ?? 0) > 0);
+}
 
 export function LessonScreen({ courseId, lessonId, stepId }: LessonScreenProps): JSX.Element {
   const { navigate } = useApp();
@@ -61,7 +89,7 @@ export function LessonScreen({ courseId, lessonId, stepId }: LessonScreenProps):
   return <LessonPlayer lessonRef={ref} routeStepId={stepId} />;
 }
 
-interface Completion { score: number; due: string | null }
+interface Completion { score: number; due: string | null; stars: number; met: boolean; results: Record<string, number> }
 
 function scoreLine(score: number): string {
   if (score >= 0.85) return 'Lovely work.';
@@ -136,7 +164,8 @@ function LessonPlayer({ lessonRef, routeStepId }: { lessonRef: LessonRef; routeS
     } catch (e) {
       toast(e instanceof Error ? e.message : 'Could not save your progress.', 'warn');
     }
-    setCompletion({ score, due });
+    // Keep the results the lesson finished with: completing it clears the stored ones.
+    setCompletion({ score, due, stars: lessonStars(lesson, final), met: achievementMet(lesson, final), results: { ...final } });
     services.audio.celebrate();
   };
 
@@ -165,7 +194,7 @@ function LessonPlayer({ lessonRef, routeStepId }: { lessonRef: LessonRef; routeS
   if (completion) {
     return (
       <div className="ls stack-lg">
-        <LessonHead eyebrow={eyebrow} title={lesson.title} courseTitle={course.title} onBack={backToCourse} value={1} label={`Step ${n} of ${n}`} />
+        <LessonHead eyebrow={eyebrow} title={lesson.title} courseTitle={course.title} onBack={backToCourse} label={`Step ${n} of ${n}`} lesson={lesson} results={completion.results} current={n} />
         <CompletionPanel
           lessonRef={lessonRef}
           completion={completion}
@@ -185,16 +214,24 @@ function LessonPlayer({ lessonRef, routeStepId }: { lessonRef: LessonRef; routeS
         eyebrow={eyebrow}
         title={lesson.title}
         summary={lesson.summary}
+        achievement={lesson.achievement}
         courseTitle={course.title}
         onBack={backToCourse}
-        value={(index + 1) / n}
         label={`Step ${index + 1} of ${n}`}
+        lesson={lesson}
+        results={results}
+        current={index}
       />
 
       <section className="card ls-step" aria-labelledby="ls-step-h" data-step-kind={step.kind}>
         <div className="ls-step-head">
           <h2 id="ls-step-h" ref={headingRef} tabIndex={-1}>{step.title}</h2>
-          {step.optional && <span className="chip chip-teal">Stretch — optional</span>}
+          {step.optional && <span className="chip chip-teal">{usesStarFrame(lesson) && isLast && step.kind === 'practice' ? 'Encore' : 'Stretch'} — optional</span>}
+          {usesStarFrame(lesson) && stepStars(step, results[step.id]) > 0 && (
+            <span className="ls-step-stars" role="img" aria-label={`${stepStars(step, results[step.id])} of 3 stars`}>
+              {'★'.repeat(stepStars(step, results[step.id]))}
+            </span>
+          )}
         </div>
         {KEY_STEPS.has(step.kind) && <NoMidiHint />}
         <StepView key={`${step.id}-${run}`} lessonRef={lessonRef} step={step} result={results[step.id]} isLast={isLast} onDone={onDone} />
@@ -216,13 +253,18 @@ interface HeadProps {
   eyebrow: string;
   title: string;
   summary?: string;
+  /** "You can …": the lesson's goal, shown under the title. */
+  achievement?: string;
   courseTitle: string;
   onBack(): void;
-  value: number;
   label: string;
+  lesson: Lesson;
+  results: Record<string, number>;
+  /** Index of the step on screen (steps.length once the lesson is complete). */
+  current: number;
 }
 
-function LessonHead({ eyebrow, title, summary, courseTitle, onBack, value, label }: HeadProps): JSX.Element {
+function LessonHead({ eyebrow, title, summary, achievement, courseTitle, onBack, label, lesson, results, current }: HeadProps): JSX.Element {
   return (
     <header className="ls-head">
       <button type="button" className="btn btn-ghost btn-sm ls-back" onClick={onBack}>
@@ -230,9 +272,46 @@ function LessonHead({ eyebrow, title, summary, courseTitle, onBack, value, label
       </button>
       <p className="ls-eyebrow">{eyebrow}</p>
       <h1 className="ls-title">{title}</h1>
-      {summary && <p className="muted ls-summary">{summary}</p>}
-      <ProgressBar value={value} label={label} />
+      {achievement ? (
+        <p className="ls-achievement"><span className="ls-achievement-label">Your goal</span> {achievement}</p>
+      ) : summary && <p className="muted ls-summary">{summary}</p>}
+      {usesStarFrame(lesson)
+        ? <StepTrack lesson={lesson} results={results} current={current} label={label} />
+        : <ProgressBar value={Math.min(n(lesson), current + 1) / n(lesson)} label={label} />}
     </header>
+  );
+}
+
+/**
+ * The lesson's steps as a row of segments (the progress bar): done ones fill, the one on screen is
+ * marked, and each finished step shows its stars. Screen only — never the piano's lights.
+ */
+const n = (lesson: Lesson): number => Math.max(1, lesson.steps.length);
+
+function StepTrack({ lesson, results, current, label }: { lesson: Lesson; results: Record<string, number>; current: number; label: string }): JSX.Element {
+  const n = lesson.steps.length;
+  const pct = Math.round((Math.min(n, current + 1) / Math.max(1, n)) * 100);
+  return (
+    <div className="ls-track-wrap">
+      <div className="ls-track" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={pct} aria-label={label}>
+        {lesson.steps.map((s, i) => {
+          // A skipped step (a 0 result) is passed, not done: it does not fill.
+          const done = (results[s.id] ?? 0) > 0 || (s.kind === 'read' && i < current);
+          const skipped = !done && results[s.id] === 0;
+          const stars = stepStars(s, results[s.id]);
+          return (
+            <span
+              key={s.id}
+              className={`ls-seg${done ? ' is-done' : ''}${skipped ? ' is-skipped' : ''}${i === current ? ' is-current' : ''}${s.optional ? ' is-optional' : ''}`}
+              aria-hidden="true"
+            >
+              {stars > 0 && <span className="ls-seg-stars">{'★'.repeat(stars)}</span>}
+            </span>
+          );
+        })}
+      </div>
+      <p className="small muted ls-track-label" aria-hidden="true">{label}</p>
+    </div>
   );
 }
 
@@ -269,6 +348,14 @@ function CompletionPanel({ lessonRef, completion, today, headingRef, onAgain, on
     <section className="card ls-done" role="status" aria-labelledby="ls-done-h">
       <p className="ls-done-mark" aria-hidden="true">✓</p>
       <h2 id="ls-done-h" ref={headingRef} tabIndex={-1}>Lesson complete</h2>
+      {usesStarFrame(lesson) && completion.stars > 0 && (
+        <p className="ls-done-stars" role="img" aria-label={`${completion.stars} stars`}>
+          <span aria-hidden="true">★</span> {completion.stars} <span className="muted">stars</span>
+        </p>
+      )}
+      {lesson.achievement && (completion.met
+        ? <p className="ls-done-achievement"><span aria-hidden="true">✓ </span>{lesson.achievement}</p>
+        : <p className="small muted">Play the band steps next time to reach your goal: {lesson.achievement}</p>)}
       <p className="ls-done-line">{scoreLine(completion.score)}</p>
       {completion.due && <p className="small muted">We'll check in on this {onDayText(completion.due, today)}.</p>}
       {pointer && (

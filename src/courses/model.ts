@@ -345,6 +345,19 @@ function isScored(step: Step): boolean {
 }
 
 /**
+ * Gentle stars for a finished step's score (0–1). Finishing always earns ★; no score (or 0, a skipped
+ * step) = none. Practice steps score their accuracy: 85% ★★, 95% ★★★. Play, quiz and game steps score
+ * by tries (play: no miss 1, one or two misses 0.7; quiz and order game: first go 1, second go 0.7), so
+ * one slip still earns ★★. Stars only describe a result; nothing is ever taken away.
+ */
+export function starsFor(score: number | undefined, kind: 'practice' | 'task' = 'task'): 0 | 1 | 2 | 3 {
+  if (score === undefined || !Number.isFinite(score) || score <= 0) return 0;
+  if (score >= 0.95 - 1e-9) return 3;
+  if (score >= (kind === 'practice' ? 0.85 : 0.65) - 1e-9) return 2;
+  return 1;
+}
+
+/**
  * Mean step score over non-read steps (2 dp). An optional step without a result is left out; a
  * required step without a result counts 0. A lesson with nothing scored gets 1.
  */

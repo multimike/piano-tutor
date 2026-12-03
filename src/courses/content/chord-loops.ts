@@ -87,7 +87,7 @@ function practice(
   styleId: string,
   hands: PracticeStep['hands'],
   goal: PracticeGoal,
-  extra: Partial<Pick<PracticeStep, 'optional' | 'simplify' | 'lhSimple'>> = {},
+  extra: Partial<Pick<PracticeStep, 'optional' | 'simplify' | 'lhSimple' | 'listenFirst'>> = {},
 ): PracticeStep {
   return { id, kind: 'practice', title, text, chart, styleId, hands, goal, ...extra };
 }
@@ -153,53 +153,67 @@ const CL_POP_AXIS: Lesson = {
   id: 'cl-pop-axis',
   title: 'The Pop Axis',
   level: 1,
-  minutes: 9,
+  minutes: 8,
   summary: 'Four chords behind countless pop songs: C, G, A minor and F.',
+  achievement: 'You can play the Pop Axis with a band.',
   helpfulFirst: ['fs-f-g-am'],
   steps: [
     {
-      id: 'r1',
-      kind: 'read',
-      title: 'Four chords, one loop',
-      text: [
-        'A chord loop is a short row of chords that repeats again and again. The most famous one is C, G, A minor and F, one chord per bar. It is behind countless pop songs, so it has a nickname: the Pop Axis.',
-        'It starts at home on C, moves away to G, dips into the darker A minor, then F leads you gently back to C. All white keys, and your hand only moves a little each time.',
-      ],
-      chords: ['C', 'G', 'Am', 'F'],
-      sound: groove(POP_C, 'pulse'),
-      refs: [{ label: 'Hear the chords', sound: chordsSound(['C', 'G', 'Am', 'F']) }],
+      id: 'hook',
+      kind: 'quiz',
+      title: 'Find the dark chord',
+      quiz: {
+        type: 'fixed',
+        spec: {
+          question: 'This loop goes round four chords, and one of them sounds darker. Listen, then tap ▶ on each answer to hear it after C. Which one is the dark one?',
+          options: ['G', 'A minor', 'F'],
+          answer: 1,
+          explain: 'A minor is the only minor chord. C, G, A minor, F is the Pop Axis, the loop behind countless pop songs.',
+          sound: groove(POP_C, 'pulse'),
+          optionSounds: [chordsSound(['C', 'G']), chordsSound(['C', 'Am']), chordsSound(['C', 'F'])],
+          hook: true,
+        },
+      },
     },
-    {
-      id: 'r2',
-      kind: 'read',
-      title: 'Chords by number',
-      text: [
-        'Musicians often name the chords of a loop by number. Count up the white keys from C: C is 1, F is 4, G is 5 and A is 6. Written in Roman numerals, the Pop Axis is I – V – vi – IV.',
-        'A small numeral, like vi, means a minor chord. The numbers stay the same in every key, so once you know a loop by number you can play it anywhere.',
-      ],
-    },
-    playStep('p1', 'The four chords', chordRow(
-      'Play the Pop Axis: C, then G, then A minor, then F.',
-      ['C', 'G', 'Am', 'F'],
-      ['C E G, then B D G', 'Then A C E, then C F A'],
-      'That is the Pop Axis.',
-    )),
-    quizStep('q1', 'Quick question', {
-      question: 'Which chord gives the Pop Axis its darker colour?',
-      options: ['A minor', 'G', 'F'],
-      answer: 0,
-      explain: 'A minor is the only minor chord in the loop: the vi.',
+    playStep('ticks', 'Get all four ticks', {
+      prompt: 'Home on C, away to G, dark A minor, then F leads back. Play them in order.',
+      target: { kind: 'sequence', items: ['C', 'G', 'Am', 'F'].map((chord) => ({ chord })) },
+      chips: ['C', 'G', 'Am', 'F'],
+      show: 'hint',
+      hints: ['C E G, then slide your hand down a little: B D G', 'A C E, then keep your thumb on C: C F A'],
+      success: "That's the loop under your fingers.",
     }),
-    practice('pr1', 'Whole notes', 'Right hand only. Press each chord once at the start of the bar and hold it while you count to 4.', POP_C, 'whole', 'right', WAIT),
-    practice('pr2', 'Ballad pulse', 'Right hand only, now on every count: 1 2 3 4. Keep your hand soft and bouncy.', POP_C, 'pulse', 'right', WAIT),
-    practice('pr3', 'Both hands with the band', 'Both hands with the band. The left hand plays one low note on count 1; the right hand plays on every count.', POP_C, 'pulse', 'both', ALONG, { lhSimple: true }),
+    playStep('ring', 'Let each chord ring', {
+      prompt: 'Round once more. Hold each chord while you count to 4, then move on.',
+      target: { kind: 'sequence', items: ['C', 'G', 'Am', 'F'].map((chord) => ({ chord })) },
+      length: { kind: 'held', ms: 1500 },
+      show: 'hint',
+      hints: ['Press, then count 1 2 3 4 before you let go', 'Same four chords: C, G, A minor, F'],
+      success: 'Lovely and smooth.',
+    }),
+    {
+      id: 'order',
+      kind: 'quiz',
+      title: 'Put the loop in order',
+      quiz: {
+        type: 'order',
+        order: {
+          question: 'Listen to the loop, then tap the chords into the order you hear.',
+          chords: ['C', 'G', 'Am', 'F'],
+          sound: groove(POP_C, 'pulse'),
+          explain: 'Home, away, dark, back. Count up the white keys from C — C is 1, G is 5, A is 6, F is 4 — and you get I – V – vi – IV (a small vi means minor).',
+        },
+      },
+    },
+    practice('rehearsal', 'Join the band', 'The band waits for you. Press on every count, 1 2 3 4, soft and bouncy.', POP_C, 'pulse', 'right', WAIT, { listenFirst: true }),
+    practice('gig', 'The gig', 'Your turn to shine: only the chord changes light up now. Missed one? Just catch the next.', POP_C, 'pulse', 'right', { ...ALONG, minGuideLevel: 1 }),
+    practice('encore', 'Add your left hand', 'With a piano: one low note on count 1 in your left hand, the right hand as before. On the computer keys the band plays the left hand for you.', POP_C, 'pulse', 'both', { ...ALONG, minGuideLevel: 1 }, { optional: true, lhSimple: true }),
   ],
   recap: [
     rowCard('play-pop-axis', 'Play the Pop Axis in C: C, G, A minor, F.', ['C', 'G', 'Am', 'F']),
     quizCard('pop-axis-numbers', POP_AXIS_NUMBERS),
   ],
 };
-
 const SAD_AXIS_START: QuizSpec = {
   question: 'The Sad Axis loop starts on…',
   options: ['vi, the minor chord', 'I, the home chord', 'V'],

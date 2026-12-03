@@ -32,6 +32,7 @@ import { useHeldNotes, useScreenKeys } from '../../hooks';
 import { chordLoop, practiceRange } from '../practice/helpers';
 import { LiveFeedback } from '../practice/LiveFeedback';
 import { usePracticeSession } from '../practice/usePracticeSession';
+import { HearButton } from './HearButton';
 import { isNarrow } from './StepPlay';
 
 export interface StepPracticeProps {
@@ -78,7 +79,7 @@ interface PanelProps extends StepPracticeProps {
   midi: boolean;
 }
 
-function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.Element {
+function PracticePanel({ lessonRef, step, onDone, songId, chart, midi }: PanelProps): JSX.Element {
   const profile = useProfile();
   const held = useHeldNotes();
   const screenKeys = useScreenKeys();
@@ -163,6 +164,8 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
   const usesPedal = step.goal.pedal !== undefined && step.goal.pedal !== 'dry';
   const feelText = step.goal.pedal !== undefined || step.goal.touch !== undefined ? feelLine(step.styleId) : null;
   const reduced = step.hands === 'both' && hands !== 'both';
+  // "Listen first": one time round the loop with the band — a sound only, so no keys light.
+  const listenBars = loop ? Math.max(1, Math.round(loop.beats / Math.max(1, loop.chart.beatsPerBar))) : 0;
   const frame = busy ? keysToPressOnly(view.frame) : undefined;
 
   if (!arrangement || !loop || !playable) {
@@ -173,6 +176,11 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
     <div className="stack ls-practice">
       <p className="ls-para">{step.text}</p>
       <p className="small ls-goal"><strong>{goalLine(step.goal, ctx)}</strong></p>
+      {lessonRef.lesson.achievement !== undefined && (
+        <p className="small muted ls-star-goal" role="img" aria-label="Stars: one for passing, two at 85 percent, three at 95 percent">
+          ★ pass · ★★ 85% · ★★★ 95%
+        </p>
+      )}
       <p className="small muted ls-hands">
         {reduced ? 'Right hand only for now — the band plays the left' : `Hands: ${HANDS_TEXT[hands]}`}
       </p>
@@ -246,7 +254,16 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
         ) : outcome?.kind === 'pass' ? (
           <button type="button" className="btn" onClick={tryAgain}>Play it once more</button>
         ) : (
-          <button type="button" className="btn btn-primary" onClick={start}>Start</button>
+          <>
+            {step.listenFirst && !busy && (
+              <HearButton
+                sound={{ kind: 'groove', chart: step.chart, styleId: step.styleId, bars: listenBars }}
+                label="Listen first"
+                className="btn"
+              />
+            )}
+            <button type="button" className="btn btn-primary" onClick={start}>Start</button>
+          </>
         )}
       </div>
 

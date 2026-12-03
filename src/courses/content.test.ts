@@ -150,6 +150,7 @@ function textsOf(item: Item): string[] {
     out.push(s.title);
     if (s.kind === 'read') out.push(...s.text, ...refLabels(s.refs));
     if (s.kind === 'practice' || s.kind === 'memory' || s.kind === 'colour') out.push(s.text);
+    if (s.kind === 'quiz' && s.quiz.type === 'order') out.push(s.quiz.order.question, s.quiz.order.explain);
   }
   return out.filter((t) => t !== '');
 }
@@ -164,8 +165,12 @@ function soundsOf(item: Item): SoundSpec[] {
   const play = playOf(item);
   const quiz = quizOf(item);
   if (play) add(play.sound, play.refs);
-  if (quiz) add(quiz.sound, quiz.refs);
+  if (quiz) {
+    add(quiz.sound, quiz.refs);
+    for (const o of quiz.optionSounds ?? []) out.push(o);
+  }
   if (item.role === 'step' && item.step.kind === 'read') add(item.step.sound, item.step.refs);
+  if (item.role === 'step' && item.step.kind === 'quiz' && item.step.quiz.type === 'order') out.push(item.step.quiz.order.sound);
   return out;
 }
 
@@ -326,7 +331,10 @@ function chordsTaughtIn(lesson: Lesson): Set<string> {
   };
   for (const s of lesson.steps) {
     if (s.kind === 'read') (s.chords ?? []).forEach(add);
-    if (s.kind === 'play') targetChords(s.play.target).forEach(add);
+    if (s.kind === 'play') {
+      targetChords(s.play.target).forEach(add);
+      (s.play.chips ?? []).forEach(add);
+    }
   }
   return out;
 }
@@ -342,7 +350,11 @@ function chordsTaughtProblems(course: Course): string[] {
   const out: string[] = [];
   const earlier = new Set<string>();
   const ownReadChords = (lesson: Lesson) =>
-    new Set(lesson.steps.flatMap((s) => (s.kind === 'read' ? (s.chords ?? []) : [])).map((c) => (fails(() => chordKey(c)) ? c : chordKey(c))));
+    new Set(
+      lesson.steps
+        .flatMap((s) => (s.kind === 'read' ? (s.chords ?? []) : s.kind === 'play' ? (s.play.chips ?? []) : []))
+        .map((c) => (fails(() => chordKey(c)) ? c : chordKey(c))),
+    );
   for (const unit of course.units) {
     for (const lesson of unit.lessons) {
       const available = new Set([...earlier, ...FIRST_STEPS_CHORDS, ...ownReadChords(lesson)]);
@@ -599,6 +611,8 @@ function quizSpecProblems(q: QuizSpec, p: string): string[] {
   if (!Number.isInteger(q.answer) || q.answer < 0 || q.answer >= q.options.length) out.push(`${p}: answer index out of range`);
   if (!q.explain.trim()) out.push(`${p}: explain is empty`);
   if ((q.refs?.length ?? 0) > 4) out.push(`${p}: at most 4 reference sounds`);
+  if (q.optionSounds && q.optionSounds.length !== q.options.length) out.push(`${p}: optionSounds needs one sound per option`);
+  if (q.hook && !q.sound && !q.optionSounds) out.push(`${p}: a hook is answered by ear — give it a sound or optionSounds`);
   return out;
 }
 
@@ -656,6 +670,14 @@ const quizRules: Rule = (course) => {
     if (q) out.push(...quizSpecProblems(q, p));
     const g = genOf(item);
     if (g) out.push(...generatorProblems(g, p));
+    if (item.role !== 'step' && q?.hook) out.push(`${p}: hooks belong in lesson steps, not recap or check cards`);
+    if (item.role === 'step' && item.step.kind === 'quiz' && item.step.quiz.type === 'order') {
+      const o = item.step.quiz.order;
+      if (!o.question.trim() || !o.explain.trim()) out.push(`${p}: an order quiz needs a question and an explain line`);
+      if (o.chords.length < 3 || o.chords.length > 8) out.push(`${p}: an order quiz needs 3–8 chords`);
+      for (const c of o.chords) if (fails(() => parseChordSymbol(c))) out.push(`${p}: order chord "${c}" does not parse`);
+      if (new Set(o.chords).size < 2) out.push(`${p}: an order quiz needs at least two different chords`);
+    }
     if (item.role === 'step' && item.step.kind === 'quiz' && item.step.quiz.type === 'drill') {
       const { count, pass } = item.step.quiz;
       if (!(Number.isInteger(count) && Number.isInteger(pass) && pass >= 1 && pass <= count && count <= 10)) {
@@ -704,6 +726,8 @@ const playRules: Rule = (course) => {
     if (t.kind === 'interval' && !(Number.isInteger(t.semitones) && t.semitones !== 0 && Math.abs(t.semitones) <= 24)) {
       out.push(`${p}: interval semitones must be a non-zero whole number up to 24`);
     }
+    for (const c of play.chips ?? []) if (fails(() => parseChordSymbol(c))) out.push(`${p}: chip "${c}" does not parse`);
+    if (play.chips && play.chips.length > 8) out.push(`${p}: at most 8 chord chips`);
     out.push(...soundRuleProblems(play, p));
   }
   return out;

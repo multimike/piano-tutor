@@ -1,7 +1,7 @@
 /**
  * "Hear it": plays a lesson SoundSpec through the audio engine. Never autoplays; aria-disabled and
  * aria-busy while its sound plays (not the disabled attribute, so keyboard focus stays on it); stops
- * phrases on unmount. Sound only — it never touches the lights.
+ * its own phrase on unmount (never another button's). Sound only — it never touches the lights.
  *
  * One preview at a time: starting one stops any phrase already playing (another Hear button's, which
  * then resets to its label), and when the `sound` changes while it plays (Jam: a new key or chords)
@@ -17,9 +17,11 @@ export interface HearButtonProps {
   sound: SoundSpec;
   label?: string;
   className?: string;
+  /** Show only ▶ (♪ while playing); `label` becomes the accessible name. */
+  compact?: boolean;
 }
 
-export function HearButton({ sound, label = 'Hear it', className = 'btn' }: HearButtonProps): JSX.Element {
+export function HearButton({ sound, label = 'Hear it', className = 'btn', compact = false }: HearButtonProps): JSX.Element {
   const { services, profile, unlockAudio, toast } = useApp();
   const [playing, setPlaying] = useState(false);
   const mounted = useRef(true);
@@ -33,7 +35,8 @@ export function HearButton({ sound, label = 'Hear it', className = 'btn' }: Hear
     mounted.current = true;
     return () => {
       mounted.current = false;
-      audio.stopPhrases();
+      // Only cut the sound off if it is this button's: another button's phrase keeps playing.
+      if (playingRef.current) audio.stopPhrases();
     };
   }, [audio]);
 
@@ -70,9 +73,17 @@ export function HearButton({ sound, label = 'Hear it', className = 'btn' }: Hear
   };
 
   return (
-    <button type="button" className={className} onClick={hear} aria-disabled={playing || undefined} aria-busy={playing || undefined}>
-      <span aria-hidden="true">{playing ? '♪ ' : '▶ '}</span>
-      {playing ? 'Playing…' : label}
+    <button
+      type="button"
+      className={className}
+      onClick={hear}
+      aria-disabled={playing || undefined}
+      aria-busy={playing || undefined}
+      aria-label={compact ? label : undefined}
+      title={compact ? label : undefined}
+    >
+      <span aria-hidden="true">{playing ? '♪' : '▶'}{compact ? '' : ' '}</span>
+      {compact ? null : playing ? 'Playing…' : label}
     </button>
   );
 }

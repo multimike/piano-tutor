@@ -105,6 +105,11 @@ export interface PlaySpec {
   sound?: SoundSpec;                               // "Hear it"
   refs?: RefSound[];                               // extra reference buttons (≤ 4)
   success?: string;
+  /**
+   * Chord chips above the keys: tap one to hear it; on a sequence of chords each chip ticks ✓ as you
+   * play its chord. Sound only — chips never light keys. Chips count as taught chords.
+   */
+  chips?: ChordSymbol[];
 }
 
 export interface QuizSpec {
@@ -116,6 +121,24 @@ export interface QuizSpec {
   refs?: RefSound[];
   diagram?: KeyboardDiagram;
   shuffle?: boolean;          // default true (seeded)
+  /** One sound per option (same length as `options`): each option gets its own ▶ to compare before picking. */
+  optionSounds?: SoundSpec[];
+  /**
+   * A hook (lesson steps only): any answer completes the step at full score — a wrong pick simply shows
+   * the answer and the explain line. Needs a `sound` or `optionSounds` (it is answered by ear).
+   */
+  hook?: boolean;
+}
+
+/**
+ * Build the loop: hear a loop, then tap its chords into the order you heard (each tap plays the chord).
+ * Check compares; a second try is allowed, then the order is shown. Lesson steps only.
+ */
+export interface OrderQuiz {
+  question: string;
+  chords: ChordSymbol[];      // 3–8, the right order
+  sound: SoundSpec;           // the loop to listen to
+  explain: string;            // shown after checking
 }
 
 export type GeneratedQuiz =
@@ -132,7 +155,8 @@ export type GeneratedQuiz =
 
 export type QuizSource =
   | { type: 'fixed'; spec: QuizSpec }
-  | { type: 'drill'; gen: GeneratedQuiz; count: number; pass: number };   // 1 ≤ pass ≤ count ≤ 10
+  | { type: 'drill'; gen: GeneratedQuiz; count: number; pass: number }   // 1 ≤ pass ≤ count ≤ 10
+  | { type: 'order'; order: OrderQuiz };
 
 export interface PracticeGoal {
   accuracy: number;                    // 0.5–0.95
@@ -172,6 +196,8 @@ export interface QuizStep extends StepBase { kind: 'quiz'; quiz: QuizSource }
 export interface PracticeStep extends StepBase {
   kind: 'practice'; text: string; chart: ChartSpec; styleId: string;
   hands: 'both' | 'left' | 'right'; goal: PracticeGoal;
+  /** "Listen first": one time through the loop with the band, before Start. Sound only — no keys light. */
+  listenFirst?: boolean;
   simplify?: boolean;     // RH reduced to 2 notes (existing ArrangeOptions.simplify)
   lhSimple?: boolean;     // LH single roots instead of octaves (new ArrangeOptions.lhSimple)
 }
@@ -213,6 +239,8 @@ export interface Lesson {
   helpfulFirst?: string[];
   /** A built-in song this lesson teaches (carols): the completion panel offers "Add to my songs". */
   song?: string;
+  /** What you can do by the end, shown at the top of the lesson and ticked on completion: "You can …" (≤ 80 chars). */
+  achievement?: string;
 }
 export interface UnitCheck { intro: string; items: RecapCard[]; pass?: number }   // 2–6 items, pass default 0.8
 export interface Unit {

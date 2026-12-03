@@ -3,10 +3,14 @@
  * legend is the question. Lights nothing (a diagram uses the static on-screen colour layer only).
  *
  * - lesson, fixed: right → "Right — <explain>"; wrong → "Not quite — have another go" (that option is
- *   aria-disabled — never the disabled attribute, so keyboard focus is not dropped); a second wrong answer shows the answer. Score 1 / 0.5 / 0.
+ *   aria-disabled — never the disabled attribute, so keyboard focus is not dropped); a second wrong answer shows the answer. Score 1 / 0.7 / 0.25.
  * - lesson, drill: `count` questions, one try each, "Question 2 of 4". Score = right / count. Below
  *   `pass` it offers "Want a fresh set?" — Next stays enabled either way.
  * - recap / check: one try; correct = right the first time.
+ * - optionSounds: each option gets its own ▶ (compare by ear, then pick). Sound only.
+ * - hook (lesson, fixed): any answer completes the step at full score; a wrong pick shows the answer and
+ *   the explain line — it is a listening warm-up, never a test.
+ * - order (lesson): build the loop by ear (OrderGame).
  */
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { generateQuiz, seedOf } from '../../../courses/generators';
@@ -14,6 +18,7 @@ import type { QuizSource, QuizSpec } from '../../../courses/types';
 import { mulberry32 } from '../../../practice/memoryGame';
 import { HearButton } from './HearButton';
 import { KeyboardDiagram } from './KeyboardDiagram';
+import { OrderGame } from './OrderGame';
 import { RefButtons } from './RefButtons';
 import type { ItemMode } from './StepPlay';
 
@@ -45,6 +50,8 @@ interface QuestionProps {
   seed: number;
   /** Lesson fixed questions allow a second try. */
   secondTry: boolean;
+  /** A hook: any answer ends the question (and counts as right). */
+  hook?: boolean;
   /** firstTry: right the first time; final: right in the end. */
   onAnswered(firstTry: boolean, final: boolean): void;
   counter?: string;
@@ -52,7 +59,7 @@ interface QuestionProps {
   focusOnMount?: boolean;
 }
 
-function Question({ spec, seed, secondTry, onAnswered, counter, focusOnMount }: QuestionProps): JSX.Element {
+function Question({ spec, seed, secondTry, hook = false, onAnswered, counter, focusOnMount }: QuestionProps): JSX.Element {
   const fieldRef = useRef<HTMLFieldSetElement>(null);
   useEffect(() => { if (focusOnMount) fieldRef.current?.focus(); }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const order = useMemo(() => optionOrder(spec.options.length, spec.shuffle ?? true, seed), [spec, seed]);
@@ -64,9 +71,10 @@ function Question({ spec, seed, secondTry, onAnswered, counter, focusOnMount }: 
   const choose = (i: number) => {
     if (over || wrong.includes(i)) return;
     setPicked(i);
-    if (i === spec.answer) {
+    if (i === spec.answer || hook) {
+      // A hook never marks a pick wrong: it just shows the answer.
       setOver(true);
-      onAnswered(wrong.length === 0, true);
+      onAnswered(hook || wrong.length === 0, true);
       return;
     }
     if (secondTry && wrong.length === 0) {
@@ -80,6 +88,7 @@ function Question({ spec, seed, secondTry, onAnswered, counter, focusOnMount }: 
 
   let feedback = '';
   if (over && right) feedback = `Right — ${spec.explain}`;
+  else if (over && hook) feedback = `Good try — it's “${spec.options[spec.answer]}”. ${spec.explain}`;
   else if (over) feedback = `Not quite — it's “${spec.options[spec.answer]}”. ${spec.explain}`;
   else if (wrong.length > 0) feedback = 'Not quite — have another go.';
 
@@ -92,15 +101,15 @@ function Question({ spec, seed, secondTry, onAnswered, counter, focusOnMount }: 
       {spec.diagram && <KeyboardDiagram diagram={spec.diagram} held={[]} quiz />}
       {(spec.sound || (spec.refs && spec.refs.length > 0)) && (
         <div className="row ls-sounds">
-          {spec.sound && <HearButton sound={spec.sound} />}
+          {spec.sound && <HearButton sound={spec.sound} label={spec.optionSounds ? 'Listen' : 'Hear it'} />}
           <RefButtons refs={spec.refs} />
         </div>
       )}
-      <div className="ls-opts">
+      <div className={`ls-opts${spec.optionSounds ? ' has-sounds' : ''}`}>
         {order.map(i => {
           const isAnswer = over && i === spec.answer;
           const isWrong = wrong.includes(i);
-          return (
+          const button = (
             <button
               key={i}
               type="button"
@@ -114,9 +123,17 @@ function Question({ spec, seed, secondTry, onAnswered, counter, focusOnMount }: 
               {spec.options[i]}
             </button>
           );
+          const sound = spec.optionSounds?.[i];
+          if (!sound) return button;
+          return (
+            <div key={i} className="ls-opt-pair">
+              <HearButton sound={sound} label={`Hear ${spec.options[i]}`} compact className="btn ls-opt-hear" />
+              {button}
+            </div>
+          );
         })}
       </div>
-      <p className={`ls-feedback${over && right ? ' is-good' : over ? ' is-warn' : ''}`} role="status" aria-live="polite">{feedback}</p>
+      <p className={`ls-feedback${over && (right || hook) ? ' is-good' : over ? ' is-warn' : ''}`} role="status" aria-live="polite">{feedback}</p>
     </fieldset>
   );
 }
@@ -128,12 +145,17 @@ export function StepQuiz({ source, seedText, mode, onDone }: StepQuizProps): JSX
         spec={source.spec}
         seed={seedOf(`${seedText}:order`)}
         secondTry={mode === 'lesson'}
+        hook={mode === 'lesson' && source.spec.hook === true}
         onAnswered={(first, final) => {
-          if (mode === 'lesson') onDone(first ? 1 : final ? 0.5 : 0, first);
+          // Lesson: first go 1, second go 0.7, shown 0.25 (finished — it still earns a star).
+          if (mode === 'lesson') onDone(first ? 1 : final ? 0.7 : 0.25, first);
           else onDone(first ? 1 : 0, first);
         }}
       />
     );
+  }
+  if (source.type === 'order') {
+    return <OrderGame order={source.order} seed={seedOf(`${seedText}:order`)} onDone={onDone} />;
   }
   return <Drill source={source} seedText={seedText} mode={mode} onDone={onDone} />;
 }
