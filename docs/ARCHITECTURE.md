@@ -40,6 +40,7 @@ profiles locally on the computer (localStorage + IndexedDB, with JSON export/imp
 | `core/types.ts` | Shared domain types (the contract) |
 | `core/theory.ts` | Notes, chords, keys, roman numerals, chord recognition, key detection |
 | `core/voicing.ts` | Voice-led RH voicings, bass notes, inversions |
+| `core/keyboardFit.ts` | Keyboards under 61 keys (49, 37, custom): fit an arrangement or imported part onto the keys (octave folding, one note per key); a no-op on 61 keys and up |
 | `core/patterns.ts` | Style library (22 styles, incl. the 5 sheet patterns; `STYLE_GROUPS`, `STYLE_LADDER`) + arrangement engine (chart × style → notes + steps; sheet voicing); each style's feel record (`styleFeel`, `feelLine`: accents, held / short, pedal advice) |
 | `core/curriculum.ts` | Progressions (path tier `PROGRESSIONS` + `ALL_PROGRESSIONS`), built-in songs, learning path, `findSong` (incl. jam songs, `jamSong`, `jamBpm`) |
 | `core/progressionLibrary.ts` | The 26 library-only progressions (`MORE_PROGRESSIONS`), `PROGRESSION_GROUPS`, `PROGRESSION_META` for all 36 (data) |

@@ -37,8 +37,9 @@ export interface VoiceOptions {
 export const DEFAULT_CENTRE: Midi = 62;
 export const DEFAULT_RH_RANGE: [Midi, Midi] = [53, 79];
 /**
- * Lowest default LH note: C2, the lowest key of a 61-key keyboard (the smallest size the app
- * supports), so every default arrangement can be played on it.
+ * Lowest default LH note: C2, the lowest key of a 61-key keyboard (the smallest size the arrangements
+ * are written for; smaller keyboards are fitted by core/keyboardFit), so every default arrangement can
+ * be played on it.
  */
 export const DEFAULT_BASS_LOWEST: Midi = 36;
 

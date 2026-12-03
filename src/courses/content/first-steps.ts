@@ -274,7 +274,7 @@ export const FIRST_STEPS: Course = {
               kind: 'read',
               title: 'Middle C',
               text: [
-                "Middle C is the C nearest the middle — on an 88-key piano it's the 4th C from the left, on a 61-key keyboard (like the LK-280) the 3rd; usually right in front of the brand name.",
+                "Middle C is the C nearest the middle — on an 88-key piano it's the 4th C from the left, on a 61- or 49-key keyboard (like the LK-280) the 3rd, on 37 keys the 2nd; usually right in front of the brand name.",
               ],
               diagram: { from: 'C3', to: 'C5', keys: [{ note: 'C4', label: 'C' }] },
             },

@@ -300,3 +300,38 @@ describe('answerKeys, playScore, playRange', () => {
     }
   });
 });
+
+describe('a keyboard under 61 keys', () => {
+  const K37 = [48, 84] as const; // C3–C6
+  const K61 = [36, 96] as const;
+
+  it('a written note the keyboard does not have is judged by pitch class; one it has stays exact', () => {
+    const low = new PlayChecker(spec({ kind: 'note', note: 'C2', octave: 'exact' }), K37);
+    expect(on(low, 48)?.status).toBe('done');
+    const onKeys = new PlayChecker(spec({ kind: 'note', note: 'C4', octave: 'exact' }), K37);
+    expect(on(onKeys, 72)?.status).toBe('miss');
+    expect(on(onKeys, 60)?.status).toBe('done');
+  });
+
+  it('61 keys and up: unchanged (C2 needs C2)', () => {
+    const c = new PlayChecker(spec({ kind: 'note', note: 'C2', octave: 'exact' }), K61);
+    expect(on(c, 48)?.status).toBe('miss');
+    expect(on(c, 36)?.status).toBe('done');
+  });
+
+  it('a boogie bass sequence (C2 G2, C2 A2) works an octave up', () => {
+    const c = new PlayChecker(spec({ kind: 'sequence', items: [{ notes: ['C2', 'G2'] }, { notes: ['C2', 'A2'] }], octave: 'exact' }), K37);
+    on(c, 48); on(c, 55); off(c, 48); off(c, 55);
+    on(c, 48);
+    expect(on(c, 57)?.status).toBe('done');
+    expect(c.state().misses).toBe(0);
+  });
+
+  it('"a low key" below C3 means the bottom octave of a keyboard that starts at C3', () => {
+    const low = new PlayChecker(spec({ kind: 'zone', below: 'C3' }), K37);
+    expect(on(low, 60)?.message).toBe('A bit further left');
+    expect(on(low, 50)?.status).toBe('done');
+    const big = new PlayChecker(spec({ kind: 'zone', below: 'C3' }), K61);
+    expect(on(big, 50)?.message).toBe('A bit further left');
+  });
+});

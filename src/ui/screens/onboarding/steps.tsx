@@ -139,6 +139,8 @@ export function ConnectStep({ headingId, onNext }: StepProps): JSX.Element {
 // ─── 2. Your keyboard ────────────────────────────────────────────────────────
 
 const SIZES = [
+  { keys: 37, lowest: 48, highest: 84 },
+  { keys: 49, lowest: 36, highest: 84 },
   { keys: 61, lowest: 36, highest: 96 },
   { keys: 76, lowest: 28, highest: 103 },
   { keys: 88, lowest: 21, highest: 108 },

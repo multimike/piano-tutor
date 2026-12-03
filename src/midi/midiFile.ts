@@ -10,6 +10,7 @@ import type {
 } from '../core/types';
 import { chordsEqual, chordsEqualIgnoringBass, detectKey, identifyChord, keyToPc, noteName, pc, pcToKey } from '../core/theory';
 import { buildSteps } from '../core/patterns';
+import { fitNotesToKeyboard, type KeyboardRange } from '../core/keyboardFit';
 
 export interface ParsedMidi {
   format: number;
@@ -1280,8 +1281,11 @@ export function assignStepBacking(steps: Step[], backing: NoteEvent[], loopBeats
  * The learner's notes and backingNotes together are exactly the reference: no note lost, none doubled.
  * Steps via core/patterns buildSteps (learner's notes only, so lights and scoring never see the
  * backing). styleId = 'reference'; id = `<song.id>-ref<level>`.
+ *
+ * `keyboard`: on a keyboard under 61 keys the learner's notes move by octaves onto it (core/keyboardFit
+ * fitNotesToKeyboard; the backing the app plays is left as written). On 61 keys and up it changes nothing.
  */
-export function reduceReference(song: Song, level: RefLevel): Arrangement {
+export function reduceReference(song: Song, level: RefLevel, keyboard?: KeyboardRange): Arrangement {
   const ref = song.reference ?? [];
   const rh = ref.filter((n) => n.hand === 'R');
   const lh = ref.filter((n) => n.hand === 'L');
@@ -1292,7 +1296,7 @@ export function reduceReference(song: Song, level: RefLevel): Arrangement {
   // Kept notes are the reference's own objects, so identity tells kept from left out exactly (two
   // identical notes in the file stay two notes).
   const keptSet = new Set(kept);
-  const notes = kept.map((n) => ({ ...n })).sort(byStartHandPitch);
+  const notes = fitNotesToKeyboard(kept.map((n) => ({ ...n })).sort(byStartHandPitch), keyboard);
   const backingNotes = ref.filter((n) => !keptSet.has(n)).map((n) => ({ ...n })).sort(byStartHandPitch);
   const lastEnd = ref.reduce((m, n) => Math.max(m, n.startBeat + n.beats), 0);
   const steps = buildSteps(notes, song.chart);

@@ -10,8 +10,13 @@ export interface RangePreset {
   highest: Midi;
 }
 
-/** Common keyboard sizes (lowest/highest key as on most models). */
+/**
+ * Common keyboard sizes (lowest/highest key as on most models: 37 keys C3–C6, 49 keys C2–C6). Under 61
+ * keys the songs are fitted onto the keyboard (core/keyboardFit).
+ */
 export const KEYBOARD_PRESETS: RangePreset[] = [
+  { id: '37', label: '37 keys', lowest: 48, highest: 84 },
+  { id: '49', label: '49 keys', lowest: 36, highest: 84 },
   { id: '61', label: '61 keys', lowest: 36, highest: 96 },
   { id: '76', label: '76 keys', lowest: 28, highest: 103 },
   { id: '88', label: '88 keys', lowest: 21, highest: 108 },

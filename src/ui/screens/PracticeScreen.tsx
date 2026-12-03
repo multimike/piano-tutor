@@ -145,10 +145,13 @@ function Practice({ song, writtenKey, styleIdProp, levelProp }: { song: Song; wr
   const styleId = hasStyle(wanted) ? wanted : defaultStyleId;
   const [refLevel, setRefLevel] = useState<RefLevel>(() => asRefLevel(levelProp) ?? defaultRefLevel(progress.stage));
 
+  // The player's keyboard: under 61 keys the notes are fitted onto it (core/keyboardFit); otherwise unchanged.
+  const { keyboardLowest, keyboardHighest } = profile.settings;
   const arrangement = useMemo<Arrangement>(() => {
-    if (imported) return reduceReference(song, refLevel);
-    return arrange(song.chart, styleId);
-  }, [song, imported, refLevel, styleId]);
+    const keyboard = [keyboardLowest, keyboardHighest] as const;
+    if (imported) return reduceReference(song, refLevel, keyboard);
+    return arrange(song.chart, styleId, { keyboard });
+  }, [song, imported, refLevel, styleId, keyboardLowest, keyboardHighest]);
   const chart = arrangement.chart;
   const loop = useMemo(() => chordLoop(chart), [chart]);
   const symbols = useMemo(() => chart.events.map(e => chordSymbol(e.chord, chart.key, chart.mode)), [chart]);

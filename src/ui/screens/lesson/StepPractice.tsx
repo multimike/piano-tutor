@@ -88,10 +88,12 @@ function PracticePanel({ step, onDone, songId, chart, midi }: PanelProps): JSX.E
   const hands = practiceHands(step, ctx);
   const tempoId = useId();
 
+  const { keyboardLowest, keyboardHighest } = profile.settings;
   const arrangement = useMemo<Arrangement | null>(() => {
-    const opts: ArrangeOptions = { simplify: step.simplify, lhSimple: step.lhSimple };
+    // Under 61 keys the notes are fitted onto the player's keyboard (core/keyboardFit); otherwise unchanged.
+    const opts: ArrangeOptions = { simplify: step.simplify, lhSimple: step.lhSimple, keyboard: [keyboardLowest, keyboardHighest] };
     try { return arrange(chart, step.styleId, opts); } catch { return null; }
-  }, [chart, step.styleId, step.simplify, step.lhSimple]);
+  }, [chart, step.styleId, step.simplify, step.lhSimple, keyboardLowest, keyboardHighest]);
   const loop = useMemo(() => (arrangement ? chordLoop(arrangement.chart) : null), [arrangement]);
   // Only the learner's own notes (not the band's other hand), and narrower on a phone.
   const [narrow] = useState(isNarrow);

@@ -26,8 +26,14 @@
  *   window has passed).
  * - Length 'held': the key that completes an item stays down at least `ms` (tick() completes it while it
  *   is still down). 'short': every key of the item is let go within `ms` of being pressed.
+ *
+ * A keyboard under 61 keys (the constructor's `keyboard`, see core/keyboardFit): a written note that is
+ * not on it is judged by pitch class, so the C2 of a boogie bass is played as the nearest C the keyboard
+ * has; "a low key" / "a high key" (zone) means the keyboard's own bottom / top octave when the written
+ * line is not on it. On 61 keys and up nothing changes.
  */
 import type { Chord, Midi, PitchClass } from '../core/types';
+import { isSmallKeyboard, type KeyboardRange } from '../core/keyboardFit';
 import {
   CHORD_INTERVALS,
   chordPitchClasses,
@@ -345,9 +351,13 @@ export class PlayChecker {
   private pedalDown = false;
   private pedalEvents: PedalEvent[] = [];
 
-  constructor(spec: PlaySpec) {
+  /** The player's keyboard when it has fewer than 61 keys (else undefined: nothing is relaxed for it). */
+  private readonly small: KeyboardRange | undefined;
+
+  constructor(spec: PlaySpec, keyboard?: KeyboardRange) {
     this.spec = spec;
-    this.items = compile(spec.target);
+    this.small = isSmallKeyboard(keyboard) ? keyboard : undefined;
+    this.items = compile(spec.target).map((it) => this.fitZone(it));
     const single = this.items.length === 1 && spec.target.kind !== 'sequence';
     const k = this.items[0]?.kind;
     this.higherLower = single && spec.feedback === 'higher-lower' && (k === 'note' || k === 'interval' || k === 'pitch');
@@ -743,9 +753,27 @@ export class PlayChecker {
     return source === 'keyboard';
   }
 
+  /** False only for a note a small keyboard does not have. */
+  private onKeyboard(m: Midi): boolean {
+    return !this.small || (m >= this.small[0] && m <= this.small[1]);
+  }
+
+  /** A small keyboard: "below C3" / "above C5" that it cannot reach becomes its bottom / top octave. */
+  private fitZone(it: Item): Item {
+    if (!this.small || it.kind !== 'zone') return it;
+    if (it.below !== undefined) return { ...it, below: Math.max(it.below, this.small[0] + 12) };
+    if (it.above !== undefined) return { ...it, above: Math.min(it.above, this.small[1] - 12) };
+    return it;
+  }
+
+  /** Keys judged by pitch class: 'any', the computer keyboard, or a target the keyboard does not have. */
+  private keysByPc(item: Extract<Item, { kind: 'keys' }>, source: PlayInput['source']): boolean {
+    return item.octave === 'any' || this.relaxed(source) || !item.targets.every((t) => this.onKeyboard(t));
+  }
+
   /** Index of the not-yet-found keys target this press matches, or -1. */
   private keysMatch(item: Extract<Item, { kind: 'keys' }>, m: Midi, source: PlayInput['source']): number {
-    const byPc = item.octave === 'any' || this.relaxed(source);
+    const byPc = this.keysByPc(item, source);
     return item.targets.findIndex((t, i) => !this.found.has(i) && (byPc ? pc(t) === pc(m) : t === m));
   }
 
@@ -762,7 +790,7 @@ export class PlayChecker {
         if (item.below !== undefined) return m < item.below ? { type: 'itemDone' } : { type: 'neutral', message: zoneHint('left') };
         return item.above !== undefined && m > item.above ? { type: 'itemDone' } : { type: 'neutral', message: zoneHint('right') };
       case 'note': {
-        const exact = item.octave === 'exact' && !relaxed;
+        const exact = item.octave === 'exact' && !relaxed && this.onKeyboard(item.midi);
         if (exact ? m === item.midi : pc(m) === pc(item.midi)) return { type: 'itemDone' };
         if (this.higherLower) {
           return { type: 'neutral', message: direction(m, exact ? item.midi : nearestInstance(pc(item.midi), m)) };
@@ -781,9 +809,10 @@ export class PlayChecker {
       }
       case 'interval': {
         if (m === item.from) return { type: 'neutral', message: 'That’s the starting key — now find the other one.' };
-        if (relaxed ? pc(m) === pc(item.target) : m === item.target) return { type: 'itemDone' };
+        const byPc = relaxed || !this.onKeyboard(item.target);
+        if (byPc ? pc(m) === pc(item.target) : m === item.target) return { type: 'itemDone' };
         if (this.higherLower) {
-          return { type: 'neutral', message: direction(m, relaxed ? nearestInstance(pc(item.target), m) : item.target) };
+          return { type: 'neutral', message: direction(m, byPc ? nearestInstance(pc(item.target), m) : item.target) };
         }
         return { type: 'miss', message: 'Not quite — count the half steps again.' };
       }
@@ -793,7 +822,7 @@ export class PlayChecker {
           this.found.set(i, { midi: m, carried: false });
           return this.found.size >= item.targets.length ? { type: 'itemDone' } : { type: 'progress' };
         }
-        const byPc = item.octave === 'any' || relaxed;
+        const byPc = this.keysByPc(item, e.source);
         const already = [...this.found.values()].some((f) => (byPc ? pc(f.midi) === pc(m) : f.midi === m));
         if (already) return { type: 'neutral' };
         return { type: 'miss', message: 'Not that one — start again' };

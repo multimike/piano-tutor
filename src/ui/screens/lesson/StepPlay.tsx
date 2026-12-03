@@ -23,7 +23,7 @@ import type { PlaySpec, PlayTarget } from '../../../courses/types';
 import { pcName } from '../../../core/theory';
 import type { GuideFrame, KeyName, Midi } from '../../../core/types';
 import { EMPTY_FRAME } from '../../../lights/guide';
-import { useApp } from '../../AppContext';
+import { useApp, useProfile } from '../../AppContext';
 import { PedalControl } from '../../components/PedalControl';
 import { PianoKeyboard } from '../../components/PianoKeyboard';
 import { useHeldNotes, useNoteInput, useScreenKeys } from '../../hooks';
@@ -90,7 +90,9 @@ type Finished = 'done' | 'wrong' | 'skipped' | null;
 export function StepPlay({ spec, mode, onDone }: StepPlayProps): JSX.Element {
   const { services, midiStatus } = useApp();
   const midi = services.midi;
-  const [checker] = useState(() => new PlayChecker(spec));
+  const { keyboardLowest, keyboardHighest } = useProfile().settings;
+  // The player's keyboard: under 61 keys a written note it does not have is judged by pitch class.
+  const [checker] = useState(() => new PlayChecker(spec, [keyboardLowest, keyboardHighest]));
   const [fb, setFb] = useState<PlayFeedback>(() => checker.state());
   const [revealed, setRevealed] = useState(false);
   const [finished, setFinished] = useState<Finished>(null);

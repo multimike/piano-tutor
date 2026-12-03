@@ -77,6 +77,7 @@ import type {
 } from './types';
 import { CHORD_INTERVALS, chordAtBeat, chordsEqual, pc } from './theory';
 import { DEFAULT_BASS_LOWEST, DEFAULT_RH_RANGE, bassNotes, voiceChord, voiceSequence, voicingTones } from './voicing';
+import { fitNotesToKeyboard, isSmallKeyboard, type KeyboardRange } from './keyboardFit';
 
 // ─── Cells ──────────────────────────────────────────────────────────────────
 
@@ -750,6 +751,13 @@ export interface ArrangeOptions {
   lhSimple?: boolean;
   /** Default true: the five sheet styles play the sheets' own RH voicings when every chord is G, D, Em or C. */
   sheetVoicing?: boolean;
+  /**
+   * The player's keyboard [lowest, highest]. Only a keyboard under 61 keys changes anything (see
+   * core/keyboardFit): the bass starts no lower than its lowest key, the RH range ends at its highest,
+   * and any note still outside moves by octaves onto it. On 61 keys and up the arrangement (and its id)
+   * is exactly as without it.
+   */
+  keyboard?: KeyboardRange;
 }
 
 // ─── Helpers ────────────────────────────────────────────────────────────────
@@ -1062,9 +1070,14 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
   const swing = opts.swing ?? style.swing;
   const simplify = opts.simplify ?? false;
   const lhSimple = opts.lhSimple ?? false;
-  const rhRange = opts.rhRange ?? DEFAULT_RH_RANGE;
+  const small = isSmallKeyboard(opts.keyboard) ? opts.keyboard : undefined;
+  const baseRh = opts.rhRange ?? DEFAULT_RH_RANGE;
+  // A small keyboard: the RH stays under its top key (an octave of room at least).
+  const rhRange: [Midi, Midi] = small && small[1] < baseRh[1] ? [baseRh[0], Math.max(baseRh[0] + 12, small[1])] : baseRh;
   const sheet = sheetVoicingApplies(work, styleId, opts);
-  const lowest = opts.lhLowest ?? (sheet ? SHEET_STYLES[styleId].lhLowest : undefined) ?? DEFAULT_BASS_LOWEST;
+  const baseLowest = opts.lhLowest ?? (sheet ? SHEET_STYLES[styleId].lhLowest : undefined) ?? DEFAULT_BASS_LOWEST;
+  // A small keyboard: the bass starts no lower than its bottom key.
+  const lowest = small ? Math.max(baseLowest, small[0]) : baseLowest;
   const cells = simplify ? singleLhCells(def.cells(bpb)) : def.cells(bpb);
 
   const events = work.events;
@@ -1229,12 +1242,13 @@ export function arrange(chart: ChordChart, styleId: string, opts: ArrangeOptions
     }
   });
 
-  const cleaned = cleanNotes(notes);
-  // (lhSimple and noSheet are appended only when set, so ids of existing option sets are unchanged.)
+  const cleaned = fitNotesToKeyboard(cleanNotes(notes), small);
+  // (lhSimple, noSheet and the small keyboard are appended only when set, so ids of existing option
+  // sets are unchanged.)
   const extra =
     (opts.simplify || opts.rhRange || opts.lhLowest !== undefined || opts.swing !== undefined || lhSimple
-      ? JSON.stringify(lhSimple ? [simplify, rhRange, lowest, swing, 'lhSimple'] : [simplify, rhRange, lowest, swing])
-      : '') + (opts.sheetVoicing === false ? 'noSheet' : '');
+      ? JSON.stringify(lhSimple ? [simplify, baseRh, baseLowest, swing, 'lhSimple'] : [simplify, baseRh, baseLowest, swing])
+      : '') + (opts.sheetVoicing === false ? 'noSheet' : '') + (small ? `kb${small[0]}-${small[1]}` : '');
   const modeName = chart.mode === 'minor' ? 'minor' : 'major';
   return {
     id: `${styleId}-${chart.key}-${chartHash(chart, extra)}`,

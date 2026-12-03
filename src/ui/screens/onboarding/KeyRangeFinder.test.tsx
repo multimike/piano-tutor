@@ -42,9 +42,22 @@ describe('KeyboardStep: find the size by pressing two keys', () => {
     expect(screen.getByText('Found it: 49 keys')).toBeTruthy();
     expect(settings()).toMatchObject({ keyboardLowest: 36, keyboardHighest: 84 });
     expect(settings().lights).toMatchObject({ lowest: 36, highest: 84 });
-    // Not one of the three buttons: the range is spelled out, and no size button is pressed.
-    expect(screen.getByText(/Your keyboard: C2–C6 · 49 keys/)).toBeTruthy();
+    // One of the size buttons: that one is pressed, and no range is spelled out.
+    expect(screen.getByRole('button', { name: '49 keys' }).getAttribute('aria-pressed')).toBe('true');
     expect(screen.getByRole('button', { name: '61 keys' }).getAttribute('aria-pressed')).toBe('false');
+    expect(screen.queryByText(/Your keyboard:/)).toBeNull();
+  });
+
+  it('a size that is not a button is spelled out (F2–C6, 44 keys)', async () => {
+    const r = renderWithApp(<KeyboardStep headingId="h" onNext={() => undefined} />);
+    await settle();
+    fireEvent.click(screen.getByRole('button', { name: /Find it by pressing two keys/ }));
+    piano(r.services, 41);
+    piano(r.services, 84);
+    expect(screen.getByText(/Your keyboard: F2–C6 · 44 keys/)).toBeTruthy();
+    for (const name of ['37 keys', '49 keys', '61 keys']) {
+      expect(screen.getByRole('button', { name }).getAttribute('aria-pressed')).toBe('false');
+    }
   });
 
   it('a 61-key piano lights up the 61 keys button; a bad pair asks again', async () => {
