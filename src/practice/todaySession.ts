@@ -345,8 +345,8 @@ export function planStatus(profile: Profile, catalog: Catalog, today: string): P
 // ─── Flowing through the plan ────────────────────────────────────────────────
 
 export interface PlanFlow {
-  /** The item this screen is (done or not); null when the screen is not part of today's plan. */
-  current: TodayItem | null;
+  /** The item this screen is (done or not). */
+  current: TodayItem;
   /** The next item not done yet, other than this screen's own. */
   next: TodayItem | null;
   /** This screen is a plan item and nothing else is left. */
@@ -355,15 +355,16 @@ export interface PlanFlow {
 
 /**
  * What a screen that just finished something shows about today's session. Only a plan the profile has
- * stored for `today` counts (Home makes it); otherwise null and the screen shows nothing new.
+ * stored for `today` counts (Home makes it), and only on a screen that is one of its items: a lesson or
+ * song started outside the plan shows nothing new (null), so its own buttons are the only way on.
  */
 export function planFlow(profile: Profile, catalog: Catalog, today: string, here: { name: string; songId?: string; lessonId?: string }): PlanFlow | null {
   if (!profile.today || profile.today.date !== today) return null;
   const status = planStatus(profile, catalog, today);
   const current = status.entries.find((e) => sameTarget(e.item.target, here))?.item ?? null;
   const next = status.entries.find((e) => !e.done && e.item !== current)?.item ?? null;
-  if (!current && !next) return null;
-  return { current, next, finished: current !== null && next === null };
+  if (!current) return null;
+  return { current, next, finished: next === null };
 }
 
 /**

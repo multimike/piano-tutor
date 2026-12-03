@@ -185,7 +185,9 @@ records (a session on that song today, a lesson finished or moved on today, no r
 game and a finished recap run have no such record, so their screens mark the item (`markTodayDone`). An item
 whose song or lesson no longer exists is skipped. Where an item finishes — practice summary, lesson
 completion, recap end, a won memory round — `components/TodayNext` adds one button, "Today's session: next —
-<item> (N min)", or "That's today's session done." after the last one; every other exit stays. Practice's
+<item> (N min)", or "That's today's session done." after the last one; every other exit stays. Only a
+screen that is itself one of today's items shows it: a lesson or song started outside the plan ends with
+its own buttons only. Practice's
 "that's your time" nudge uses the item's minutes when the song was opened as a plan item. The plan only
 suggests: no timers that cut anything off, no streaks, and it never touches the lit keys.
 

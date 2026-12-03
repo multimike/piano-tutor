@@ -1,7 +1,8 @@
 /**
  * "Today's session" on the screens where a plan item finishes (practice summary, lesson completion,
  * recap end, memory game): one compact, tinted button straight to the next item ("Today's session: next —
- * <item> (N min)"; never a second primary button), or a warm closing line with a way home after the last one. It shows only while the profile holds a plan for today (Home makes it),
+ * <item> (N min)"; never a second primary button), or a warm closing line with a way home after the last one. It shows only while the profile holds a plan for today (Home makes it) and
+ * the screen is one of its items (a lesson or song started on its own shows nothing),
  * it is an extra — every existing button on those screens stays — and it never touches the lights.
  */
 import { CATALOG } from '../../courses/registry';

@@ -389,10 +389,8 @@ describe('flowing through the plan', () => {
     expect(onNew?.current?.kind).toBe('new');
     expect(onNew?.next?.kind).toBe('song');
     expect(onNew?.finished).toBe(false);
-    // A screen that is not part of the plan still shows what is next.
-    const elsewhere = planFlow(p, FIXTURE_CATALOG, TODAY, { name: 'practice', songId: 'prog-folk' });
-    expect(elsewhere).toMatchObject({ current: null, finished: false });
-    expect(elsewhere?.next?.kind).toBe('new');
+    // A screen that is not part of the plan shows nothing (it was started on its own).
+    expect(planFlow(p, FIXTURE_CATALOG, TODAY, { name: 'practice', songId: 'prog-folk' })).toBeNull();
   });
 
   it('after the last item: finished on a plan screen, nothing on any other screen', () => {

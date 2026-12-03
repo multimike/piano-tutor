@@ -119,14 +119,14 @@ describe("Today's session: practice", () => {
     noStrip();
   });
 
-  it('a song that is not in the plan keeps the usual nudge, but its summary still offers what is next', async () => {
+  it('a song that is not in the plan keeps the usual nudge, and its summary offers nothing from the plan', async () => {
     const { services } = setup(<PracticeScreen songId={PATH_SONG} />, plan(ITEMS.song));
     await settle();
     playFor(services, 4);
     expect(screen.queryByRole('status', { name: 'End on a high' })).toBeNull();
     await act(async () => { fireEvent.click(screen.getByRole('button', { name: 'Stop' })); });
     await waitFor(() => expect(screen.getByRole('button', { name: 'Again' })).toBeTruthy());
-    expect(nextButton('The Pop Axis loop', 4)).toBeTruthy();
+    noStrip();
   });
 
   it('after the last item: "That\'s today\'s session done." with a way home', async () => {
@@ -176,6 +176,15 @@ describe("Today's session: lesson completion", () => {
     expect(screen.getByRole('heading', { name: 'Lesson complete' })).toBeTruthy();
     noStrip();
   });
+
+  it('a lesson started outside today\'s plan: only the lesson\'s own buttons', async () => {
+    setup(<LessonScreen courseId="tc" lessonId="tc-basics" stepId="d1" />, plan(ITEMS.song));
+    await settle();
+    finishLesson();
+    expect(screen.getByRole('heading', { name: 'Lesson complete' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /^Next lesson:/ })).toBeTruthy();
+    noStrip();
+  });
 });
 
 // ─── Recap ───────────────────────────────────────────────────────────────────
@@ -214,8 +223,8 @@ describe("Today's session: recap end", () => {
     fireEvent.click(screen.getByRole('button', { name: 'Finish' }));
     expect(screen.getByRole('heading', { name: 'All done' })).toBeTruthy();
     expect(services.profiles.get(id)!.today?.done).toEqual([]);
-    // Not a plan item itself, so it simply points at what is next in the plan.
-    expect(nextButton('Memory game: The Pop Axis loop', 2)).toBeTruthy();
+    // Not a plan item (the plan has no recap), so nothing from the plan is offered.
+    noStrip();
   });
 });
 
