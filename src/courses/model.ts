@@ -17,7 +17,7 @@ import { TOUCH_BASS_MIN, TOUCH_LEAN_MIN, TOUCH_MIN_STRIKES } from '../practice/t
 import { GUIDE_LEVELS } from '../lights/guide';
 import { generatorSignature } from './generators';
 import { daysBetween, dueKeys, MAX_RECAP_SESSION } from './recap';
-import type { Catalog, Course, KnownIf, Lesson, Level, PracticeGoal, PracticeStep, RecapCard, SeasonWindow, Step, Unit } from './types';
+import type { Catalog, Course, KnownIf, Lesson, LessonRef, Level, PracticeGoal, PracticeStep, RecapCard, SeasonWindow, Step, Unit } from './types';
 
 // ─── Level ──────────────────────────────────────────────────────────────────
 
@@ -186,7 +186,13 @@ export function nextLessonAfter(course: Course, lessonId: string): Lesson | null
 
 // ─── Courses ────────────────────────────────────────────────────────────────
 
-export type CourseFit = 'fit' | 'review' | 'stretch';
+/**
+ * 'fit': the player's level is inside the course's span (and nothing it builds on is missing);
+ * 'after': it would fit, but the lesson it starts with points to lessons not done yet (helpfulFirst,
+ * e.g. Colour Your Chords → First Steps' "F, G and A minor"); 'review': below the player's level;
+ * 'stretch': above it.
+ */
+export type CourseFit = 'fit' | 'after' | 'review' | 'stretch';
 
 export interface CourseSummary {
   courseId: string;
@@ -195,6 +201,8 @@ export interface CourseSummary {
   fraction: number;
   levels: [Level, Level];
   fit: CourseFit;
+  /** fit 'after': the course holding the first lesson to do before this one (e.g. 'first-steps'). */
+  afterCourseId?: string;
   /** True for a seasonal course in its window, and for every course without a season. */
   inSeason: boolean;
   started: boolean;
@@ -223,6 +231,29 @@ function fitOf(levels: [Level, Level], level: Level): CourseFit {
   return 'fit';
 }
 
+/**
+ * The first lesson the course's starting lesson (recommendedStart, else its first) points to as
+ * helpful first that is neither done nor probably known; undefined when there is none.
+ */
+function missingFirst(course: Course, profile: Profile, catalog: Catalog): LessonRef | undefined {
+  const lessons = allLessonsOf(course);
+  const startId = recommendedStart(course, profile)?.lessonId;
+  const start = lessons.find((l) => l.id === startId) ?? lessons[0];
+  for (const id of start?.helpfulFirst ?? []) {
+    const ref = catalog.findLesson(id);
+    if (ref && !isLessonDone(profile, id) && !isProbablyKnown(ref.lesson, profile)) return ref;
+  }
+  return undefined;
+}
+
+/** The course's fit for this player: by level, then 'after' when a 'fit' still misses a lesson it builds on. */
+function courseFit(course: Course, profile: Profile, level: Level, catalog: Catalog): { fit: CourseFit; afterCourseId?: string } {
+  const byLevel = fitOf(levelSpan(course), level);
+  if (byLevel !== 'fit') return { fit: byLevel };
+  const missing = missingFirst(course, profile, catalog);
+  return missing ? { fit: 'after', afterCourseId: missing.course.id } : { fit: 'fit' };
+}
+
 function courseDueKeys(profile: Profile, catalog: Catalog, today: string, courseId: string | undefined, limit?: number): string[] {
   return dueKeys(
     profile.recap,
@@ -246,7 +277,7 @@ export function summarizeCourse(course: Course, profile: Profile, level: PlayerL
     total,
     fraction: total ? done / total : 0,
     levels,
-    fit: fitOf(levels, level.level),
+    ...courseFit(course, profile, level.level, catalog),
     inSeason: inSeason(course.season, today),
     started: Object.prototype.hasOwnProperty.call(profile.courses, course.id),
     recommendedLessonId: recommendedStart(course, profile)?.lessonId ?? null,
@@ -257,7 +288,7 @@ export function summarizeCourse(course: Course, profile: Profile, level: PlayerL
 /**
  * Courses in display order:
  * 1. a beginner's First Steps; 2. courses active in the last 30 days (most recent first);
- * 3. seasonal courses in season; 4. unfinished courses, 'fit' first, then review/stretch;
+ * 3. seasonal courses in season; 4. unfinished courses, 'fit' first, then after/review/stretch;
  * 5. finished courses; 6. seasonal courses out of season. Registry order within each group.
  */
 export function orderCourses(catalog: Catalog, profile: Profile, level: PlayerLevel, today: string): Course[] {
@@ -279,7 +310,7 @@ export function orderCourses(catalog: Catalog, profile: Profile, level: PlayerLe
     else if (cp && age <= 30) recent.push({ course, lastActive: cp.lastActive });
     else if (course.season && inSeason(course.season, today)) groups[2].push(course);
     else if (course.season) groups[6].push(course);
-    else if (!complete) groups[fitOf(levelSpan(course), level.level) === 'fit' ? 3 : 4].push(course);
+    else if (!complete) groups[courseFit(course, profile, level.level, catalog).fit === 'fit' ? 3 : 4].push(course);
     else groups[5].push(course);
   }
   // Stable sort keeps registry order for equal dates.

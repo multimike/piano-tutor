@@ -73,7 +73,8 @@ Optional fields:
   path steps done, style mastery, other lessons done). Probably-known lessons are skipped by the
   recommended start and offered a Quick check.
 - `helpfulFirst`: lesson ids that help first. It is a soft pointer shown as a link, never a lock. The ids
-  must exist.
+  must exist. On the Courses screen, a course whose starting lesson points to lessons not done yet (nor
+  probably known) says "Best after <that course>" instead of "Good fit".
 - `song`: a built-in song the lesson teaches (carols). The completion panel offers "Add to my songs".
 
 ### Step kinds

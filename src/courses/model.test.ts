@@ -275,6 +275,17 @@ describe('courses: season, fit, summary, order', () => {
     expect(carols).toMatchObject({ levels: [2, 3], fit: 'stretch', inSeason: false, started: false });
   });
 
+  it('summarizeCourse: a fit by level is "after" while its first lesson\'s helpful-first lessons are not done', () => {
+    // The carols start with xm-fx-four, which points to First Steps' fs-fx-loop.
+    const before = summarizeCourse(FIXTURE_CAROLS, fixtureProfile({}), lvl(2), TODAY, FIXTURE_CATALOG);
+    expect(before).toMatchObject({ fit: 'after', afterCourseId: 'first-steps' });
+    const after = summarizeCourse(FIXTURE_CAROLS, fixtureProfile({ lessons: { 'fs-fx-loop': rec() } }), lvl(2), TODAY, FIXTURE_CATALOG);
+    expect(after.fit).toBe('fit');
+    expect(after.afterCourseId).toBeUndefined();
+    // Out of level stays out of level: stretch and review are not turned into "after".
+    expect(summarizeCourse(FIXTURE_CAROLS, fixtureProfile({}), lvl(1), TODAY, FIXTURE_CATALOG).fit).toBe('stretch');
+  });
+
   it('orderCourses: beginner First Steps, recent, in season, fit, review, complete, out of season', () => {
     const big = makeCatalog([
       { ...FIXTURE_CAROLS, id: 'carols-a', units: FIXTURE_CAROLS.units.map((u) => ({ ...u, id: `a-${u.id}`, lessons: u.lessons.map((l) => ({ ...l, id: `a-${l.id}` })) })) },

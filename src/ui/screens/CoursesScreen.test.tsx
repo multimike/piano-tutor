@@ -84,6 +84,18 @@ describe('CoursesScreen', () => {
     expect(current()).toEqual({ name: 'course', courseId: 'theory-basics' });
   });
 
+  it('a beginner sees "Best after First Steps" on a course that builds on First Steps, "Good fit" on one that does not', () => {
+    // The carols' first lesson points to First Steps' C chord lesson.
+    const { unmount } = setup();
+    expect(within(card('christmas-carols')).getByText('Best after First Steps')).toBeTruthy();
+    expect(within(card('christmas-carols')).queryByText('Good fit')).toBeNull();
+    expect(within(card('theory-basics')).getByText('Good fit')).toBeTruthy();
+    unmount();
+    // With that lesson done, the carols are a good fit.
+    setup(p => ({ ...p, lessons: { 'fs-c-chord': { done: '2026-11-01', score: 1, attempts: 1 } } }));
+    expect(within(card('christmas-carols')).getByText('Good fit')).toBeTruthy();
+  });
+
   it('marks the carols "Seasonal" in season and says when they start out of season', () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     vi.setSystemTime(new Date('2026-11-20T12:00:00'));

@@ -131,6 +131,7 @@ export const COURSE_ICON: Record<CourseIcon, string> = {
 
 const FIT_CHIP: Record<CourseSummary['fit'], { text: string; cls: string }> = {
   fit: { text: 'Good fit', cls: 'chip-good' },
+  after: { text: 'Best after First Steps', cls: '' }, // the course is named from summary.afterCourseId
   review: { text: 'Mostly review', cls: 'chip-teal' },
   stretch: { text: 'A stretch — try First Steps first', cls: 'chip-warn' },
 };
@@ -142,7 +143,9 @@ function CourseCard({ course, summary, hero = false, onOpen }: {
   onOpen: (courseId: string) => void;
 }): JSX.Element {
   const titleId = `co-${hero ? 'rec' : 'card'}-${course.id}`;
-  const fit = FIT_CHIP[summary.fit];
+  const fit = summary.fit === 'after'
+    ? { ...FIT_CHIP.after, text: `Best after ${CATALOG.getCourse(summary.afterCourseId ?? '')?.title ?? 'First Steps'}` }
+    : FIT_CHIP[summary.fit];
   const label = course.id === 'first-steps' ? 'Open First Steps' : 'Open course';
   return (
     <article
@@ -165,7 +168,7 @@ function CourseCard({ course, summary, hero = false, onOpen }: {
       {hero && <p className="co-desc">{course.description}</p>}
       <ul className="co-chips" aria-label="About this course">
         <li className="chip">{levelSpan(summary.levels)}</li>
-        {summary.fraction < 1 && <li className={`chip ${fit.cls}`}>{fit.text}</li>}
+        {summary.fraction < 1 && <li className={fit.cls ? `chip ${fit.cls}` : 'chip'}>{fit.text}</li>}
         {course.season && (summary.inSeason
           ? <li className="chip chip-accent">Seasonal</li>
           : <li className="chip">{seasonStartLabel(course.season)}</li>)}

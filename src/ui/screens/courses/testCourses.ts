@@ -96,7 +96,7 @@ export const TEST_CAROLS: Course = {
       id: 'xm-first',
       title: 'First carols',
       summary: 'Three chords, lots of carols.',
-      lessons: [lesson('xm-jingle', 'Jingle Bells chords', 1)],
+      lessons: [lesson('xm-jingle', 'Jingle Bells chords', 1, { helpfulFirst: ['fs-c-chord'] })],
     },
   ],
 };
